@@ -1,6 +1,6 @@
 # Audit dimensions
 
-All audit commands are read-only; the baseline test/build/lint commands in the Stack detection table are not (see SKILL.md phase 0 step 5). Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it. Never use a command that downloads a tool (`npx` without `--no-install`, `pnpm dlx`, `uvx`, `pipx run`); run a tool only if it is already installed, else record `tool unavailable`.
+All audit commands are read-only; the baseline test/build/lint commands in the Stack detection table, and any evidence command that runs tests, builds, benchmarks or coverage, are not; they follow the trust rule in SKILL.md phase 0 step 5. Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it. Never use a command that downloads a tool (`npx` without `--no-install`, `pnpm dlx`, `uvx`, `pipx run`); run a tool only if it is already installed, else record `tool unavailable`.
 
 Run evidence commands with the Bash tool (Git Bash on Windows). They use POSIX syntax (`2>/dev/null`, brace expansion, `grep -P`) and fail in PowerShell.
 
@@ -55,7 +55,7 @@ Signals: string-concatenated queries, `eval`/`exec`/`shell=True`, `innerHTML`/`d
 
 Evidence:
 - Node: `npm audit --json`; Python: `pip-audit`; Go: `govulncheck ./...`; Rust: `cargo audit`; PHP: `composer audit`; .NET: `dotnet list package --vulnerable --include-transitive`; Flutter: `flutter pub outdated`; Ruby: `bundle audit`.
-- Secrets: `gitleaks detect --no-banner --redact` or `grep -rnoP "(api[_-]?key|secret|passwd|password|token)\s*[:=]\s*['\"][^'\"]{4}(?=[^'\"]{4,})" --exclude-dir={node_modules,.git,vendor}` (prints only the key and the first 4 value chars; never print whole matching lines); `git ls-files | grep -iE "\.env|\.pem|id_rsa"`.
+- Secrets: `gitleaks detect --no-banner --redact` or `LC_ALL=C.UTF-8 grep -rnoiP "(api[_-]?key|secret|passwd|password|token)\s*[:=]\s*['\"][^'\"]{4}(?=[^'\"]{4,})" --exclude-dir={node_modules,.git,vendor}` (prints only the key and the first 4 value chars; never print whole matching lines); `git ls-files | grep -iE "\.env|\.pem|id_rsa"`.
 - Injection: `grep -rnE "(execute|query|raw)\(.*(\+|f\"|\$\{)" src`; `grep -rnE "eval\(|shell=True|child_process|innerHTML"`.
 - Headers/CORS: `grep -rniE "cors|helmet|csp|csrf" src config`.
 - Authz coverage (Express-style; adapt to the framework): `grep -rnE "(app|router)\.(get|post|put|patch|delete)\(" src` then check each route has auth middleware.
