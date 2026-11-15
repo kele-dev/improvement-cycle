@@ -1,0 +1,141 @@
+---
+name: improvement-cycle
+description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, or continue a previous improvement cycle. Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki".
+---
+
+# Improvement Cycle
+
+Reply to the user in the user's language. Write skill state files in English.
+
+`<skill-dir>` = the directory containing this SKILL.md; always pass absolute paths `<skill-dir>/references/...` to agents (they run in the project repo, not here).
+
+## Core principle
+
+Audit first, prove with evidence, let the user choose, then execute. Never change project code before the user picks items. Every finding needs evidence (`file:line` or command output); no evidence means drop it. State lives in the repo under `docs/improvement/` so each cycle continues the last.
+
+References: `references/dimensions.md` (what to inspect, commands, stack table), `references/scoring.md` (rubric), `templates/backlog.md`, `templates/cycle-report.md`.
+
+State files (allowed to be written in phases 0-2, and only under `docs/improvement/`):
+- `docs/improvement/BACKLOG.md`
+- `docs/improvement/cycles/NNN-YYYY-MM-DD.md`
+
+## Phase 0 - Load state and baseline
+
+1. If `docs/improvement/BACKLOG.md` exists: read it and the latest cycle report. This is cycle N+1. Items with status `done` are never re-proposed. Items `proposed`/`deferred`/`blocked` are re-validated in phase 2 (still present?) before re-ranking.
+2. Otherwise create `docs/improvement/` from `templates/backlog.md` and `templates/cycle-report.md`. This is cycle 001.
+3. Detect the stack from manifests using the "Stack detection" table in `references/dimensions.md`. Note whether the project has a UI.
+4. Check `git status`. If the repo is dirty or not a git repo, ask the user how to proceed (stash, commit, continue without git). Do not decide silently. Uncommitted changes under `docs/improvement/` made by this skill do not count as dirty.
+5. Run baseline commands read-only (test, build, lint, typecheck, dependency audit). Record exact numbers (pass/fail counts, coverage, warnings, vulnerability counts, bundle size, build time) in the new cycle report. A command that does not exist or cannot run is recorded `n/a: <reason>` and becomes a DX finding (e.g. "no test suite", "no lockfile"). Always record at least one runnable smoke check per stack (smoke column in the Stack detection table) so phase 5 is never vacuous.
+
+EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, no project code touched.
+
+## Phase 1 - Audit (parallel Explore agents)
+
+0. If the project has <= ~15 source files and under ~1500 lines of source, audit all 9 dimensions yourself, sequentially, with the same output contract below; otherwise launch the agents.
+1. Launch up to 3 agents in ONE message so they run in parallel. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
+   - (a) Security + Stability/reliability + Observability/ops. Agent type `general-purpose`, model `sonnet` (Explore only locates code; it does not audit deeply).
+   - (b) Performance + Code quality & tests + DX/CI-CD/dependencies. Agent type `Explore`, model `haiku`.
+   - (c) UI + UX & accessibility + New features. Agent type `Explore`, model `haiku`. If the project has no UI, group (c) covers New features only.
+2. Give each agent this brief, filled in with its dimensions, stack, and baseline numbers:
+
+```
+Read-only audit. Do NOT edit files. Dimensions: <list>. Stack: <stack>.
+Read <skill-dir>/references/dimensions.md (absolute path) sections for your dimensions and run only read-only commands.
+Return a list of findings. REQUIRED fields per finding:
+- id: temporary (A1, A2, ...)
+- dimension: one of the 9 names
+- title: one line, specific
+- evidence: file:line OR exact command output excerpt (no evidence = do not report)
+- impact: who/what is hurt and how
+- suggested fix: concrete, one or two sentences
+- effort: S | M | L
+- confidence: 1-3 (3 = reproduced or read in code, 1 = suspicion)
+Feature ideas come only from code, README, TODO/FIXME, and gaps; label them "proposal".
+Cap at 15 findings, highest impact first. Report dimensions with no findings explicitly.
+```
+
+3. Collect the results. Drop any finding missing evidence or a required field; re-query the agent once if many are incomplete.
+
+EXIT: findings from all dimension groups collected (empty dimensions stated), each with all required fields.
+
+## Phase 2 - Triage
+
+1. Normalize each finding with the dedupe key (dimension + location + title) per `references/scoring.md`; merge duplicates and match against the backlog.
+2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it.
+3. Score each finding: Impact x Confidence / Effort. Apply P0 overrides (by nature, not dimension label), the feature cap, and the dimension cap (P0 by score only for Security/Stability/data integrity; others cap at P1) from `references/scoring.md`.
+4. Write all findings to `docs/improvement/BACKLOG.md` with status `proposed`. New items get the current cycle number in the Cycle column; carried-over items keep the cycle they were found in. Assign stable IDs (`IC-001`, continuing from the highest existing ID).
+5. Fill "Findings summary" in the cycle report.
+
+EXIT: BACKLOG.md updated, every open item scored with priority, no project code touched.
+
+## Phase 3 - Propose (HARD STOP)
+
+1. Show the top 10 items in chat as a table: ID, priority, dimension, title, effort, evidence.
+2. Ask with `AskUserQuestion` multiSelect. Options: (1) "Recommended set: <3-5 IDs>", chosen by priority, with a mix across dimensions when priorities are close; (2-4) the next highest individual items not in that set. "Other" lets the user type any IDs.
+3. STOP. Make no file edits outside `docs/improvement/` until the user answers. If the user asks for more detail, answer from the findings without editing anything.
+
+After the user answers:
+4. Mark chosen items `picked` in BACKLOG.md and list them in the cycle report.
+
+EXIT: user has explicitly chosen items (or chose none, then go to phase 6).
+
+## Phase 4 - Execute
+
+1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying the uncommitted state files; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (see phase 0 step 4).
+2. For each picked item, one at a time, highest priority first:
+   - If skill `orchestrator:on` is available, load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change).
+   - Otherwise do the work directly: use `superpowers:systematic-debugging` for bugs and `superpowers:test-driven-development` for features and fixes if available; else write a failing check first, then fix.
+3. Run the item's verify command. Pass is required before commit.
+4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Record the commit hash in the cycle report.
+5. Never push, open a PR, or run migrations/deploys without asking.
+
+EXIT: each picked item is committed with passing verify, or marked `blocked` with a reason. No unpicked work was done.
+
+## Phase 5 - Verify
+
+1. Rerun every baseline command from phase 0. Compare against recorded numbers.
+2. Fill "After metrics vs baseline" in the cycle report.
+3. On any regression, identify the responsible item. Fix it once and rerun. If still regressed, `git revert` that item's commit and mark it `blocked` with the reason.
+
+EXIT: no unexplained regression versus baseline; every revert recorded.
+
+## Phase 6 - Record
+
+1. Update BACKLOG.md statuses: `done`, `blocked`, `deferred`, and the cycle column.
+2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates). Commit state files in a separate commit `docs(improvement): cycle NNN report`.
+3. Ask whether to push and/or open a PR. Offer to start the next cycle.
+
+EXIT: BACKLOG and cycle report match reality; user asked about push/PR.
+
+## Quick reference
+
+| Phase | Action | Writes | Exit |
+|-------|--------|--------|------|
+| 0 Load | Read state, detect stack, baseline | docs/improvement only | Baseline recorded |
+| 1 Audit | 3 parallel Explore agents | nothing | Findings with evidence |
+| 2 Triage | Dedupe, validate, score | docs/improvement only | BACKLOG updated |
+| 3 Propose | Top-10 table, ask user | nothing | User picked items |
+| 4 Execute | Branch, per-item commit | project code | Items committed or blocked |
+| 5 Verify | Rerun baseline, compare | report | No regression |
+| 6 Record | Update statuses, report | docs/improvement | Push/PR question asked |
+
+## Red flags - stop and correct
+
+- Editing project code before the user picks items.
+- A finding without `file:line` or command output.
+- Skipping the baseline, or comparing without numbers.
+- Re-proposing a `done` item, or trusting an old backlog item without re-validating.
+- Mixing two items in one commit, or touching files outside the item's scope.
+- Scope creep: fixing "one more thing" that was not picked.
+- Running mutating commands during audit (installs, migrations, `npm audit fix`).
+- Pushing, opening PRs, or deploying without asking.
+- Auditing only the easy dimensions; each of the 9 must be covered or reported empty.
+
+## Common mistakes
+
+- Vague findings ("improve performance"); require a specific location and measurable impact.
+- Proposing features as top priority when the user did not ask for them (cap in `references/scoring.md`).
+- Letting one agent audit all 9 dimensions; split into the 3 groups.
+- Forgetting to record the commit hash and verify result per item.
+- Leaving a dirty tree between items; commit or revert before the next one.
+- Writing state files in the user's language; state files are English, only chat replies follow the user's language.

@@ -1,0 +1,76 @@
+# Scoring and prioritization
+
+## Formula
+
+score = Impact x Confidence / Effort
+
+Round to one decimal. Higher is better.
+
+## Impact (1-5)
+
+| Level | Anchor |
+|-------|--------|
+| 5 | Breaks the main flow, loses data, or exposes users/secrets; affects everyone |
+| 4 | Serious degradation or risk for many users or the whole system (major slowness, auth gap with limited reach) |
+| 3 | Noticeable problem for a meaningful group, or clear maintainability/ops cost |
+| 2 | Minor annoyance, edge case, or small gain |
+| 1 | Cosmetic or nice-to-have |
+
+## Confidence (1-3)
+
+| Level | Anchor |
+|-------|--------|
+| 3 | Reproduced, or the problem is plainly visible in code or command output |
+| 2 | Strong indication; one assumption unverified |
+| 1 | Suspicion or heuristic match; needs investigation |
+
+## Effort
+
+S = 1 (under ~1 hour, one or two files), M = 2 (a few hours, several files, tests needed), L = 3 (a day or more, cross-cutting, migration or design needed).
+
+## Priority bands
+
+| Band | Condition | Meaning |
+|------|-----------|---------|
+| P0 | score >= 8.0 (Security, Stability, data integrity only), or any override below | Do this cycle |
+| P1 | 4.0 <= score < 8.0 (or score >= 8.0 in other dimensions: capped) | Strong candidate |
+| P2 | 2.0 <= score < 4.0 | Worth doing when capacity allows |
+| P3 | score < 2.0 | Defer or drop |
+
+Max score is 15 (5 x 3 / 1); P0 by score therefore needs roughly Impact 4-5 with Confidence 2-3 and Effort S.
+
+## Dimension cap
+
+P0 is reachable only via the overrides below, or by score band when the dimension is Security, Stability or data integrity. Every other dimension caps at P1 unless an override applies. Overrides apply by nature, not by dimension label: e.g. secrets or passwords written to logs are a secret leak = P0 even if filed under Observability.
+
+## P0 overrides
+
+Regardless of score, set P0 when evidence shows:
+- Exploitable security issue (injection, auth bypass, exposed admin, SSRF with reachable input).
+- Secret or credential leaked in repo or logs (flag also for rotation; never print the full value).
+- Data loss or corruption risk (missing transaction on critical write, destructive migration, no backup for the only copy).
+- Crash or hard failure in the main user flow.
+
+An override needs Confidence >= 2. With Confidence 1, keep the computed band and add "needs investigation".
+
+## Feature cap
+
+Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle. Keep the computed score visible; only the band is capped.
+
+## Dedupe
+
+Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation).
+
+- Same key as an existing backlog item: do not create a new row. Update evidence and re-score.
+- Status `done` with the same key: do not re-propose. If the problem reappears with new evidence, create a new item that references the old ID ("regression of IC-012").
+- Same root cause reported by several dimensions: keep one item under the dimension where the fix lives; mention the others in Evidence.
+- Items of the same fix across many files: one item listing the pattern and count, not one row per file.
+
+## Tie-breakers
+
+Order: overrides first, then band and score, then Security > Stability > others, then lower effort.
+
+## Carry-over rules
+
+- `proposed` / `deferred` / `blocked` items: re-check that the evidence still exists. Gone: mark `stale`. Present: re-score with the current rules (including the dimension cap and overrides) and keep.
+- Items deferred twice move to P3 unless an override applies.
