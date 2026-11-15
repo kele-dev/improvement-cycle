@@ -2,6 +2,8 @@
 
 All commands are read-only. Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it. Never use a command that downloads a tool (`npx` without `--no-install`, `pnpm dlx`, `uvx`, `pipx run`); run a tool only if it is already installed, else record `tool unavailable`.
 
+Run evidence commands with the Bash tool (Git Bash on Windows). They use POSIX syntax (`2>/dev/null`, brace expansion, `grep -P`) and fail in PowerShell.
+
 ## Stack detection
 
 | Manifest | Stack | Test | Build | Lint / typecheck | Smoke check |
