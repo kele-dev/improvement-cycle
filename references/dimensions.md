@@ -1,12 +1,12 @@
 # Audit dimensions
 
-All commands are read-only. Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it.
+All commands are read-only. Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it. Never use a command that downloads a tool (`npx` without `--no-install`, `pnpm dlx`, `uvx`, `pipx run`); run a tool only if it is already installed, else record `tool unavailable`.
 
 ## Stack detection
 
 | Manifest | Stack | Test | Build | Lint / typecheck | Smoke check |
 |----------|-------|------|-------|------------------|-------------|
-| package.json | Node / JS / TS | `npm test` (check `scripts`) | `npm run build` | `npm run lint`, `npx tsc --noEmit` | `node --check <entry>`; `npx tsc --noEmit` |
+| package.json | Node / JS / TS | `npm test` (check `scripts`) | `npm run build` | `npm run lint`, `npx --no-install tsc --noEmit` | `node --check <entry>`; `npx --no-install tsc --noEmit` |
 | pnpm-lock.yaml / yarn.lock | Node (pnpm/yarn) | `pnpm test` / `yarn test` | `pnpm build` / `yarn build` | `pnpm lint` / `yarn lint` | `pnpm exec tsc --noEmit` or `node --check <entry>` |
 | pyproject.toml / requirements.txt | Python | `pytest -q` | `python -m build` | `ruff check .`, `mypy .` | `python -m compileall -q .` |
 | go.mod | Go | `go test ./...` | `go build ./...` | `go vet ./...`, `golangci-lint run` | `go vet ./...` |
@@ -16,7 +16,7 @@ All commands are read-only. Never run fix/install/migrate variants (`npm audit f
 | *.csproj / *.sln | .NET | `dotnet test` | `dotnet build` | `dotnet format --verify-no-changes` | `dotnet build --no-restore` |
 | pom.xml / build.gradle | Java / Kotlin | `mvn test` / `gradle test` | `mvn package` / `gradle build` | `mvn verify` | `mvn -q compile` |
 | Gemfile | Ruby | `bundle exec rspec` | n/a | `bundle exec rubocop` | `ruby -c <entry>` |
-| Dockerfile / docker-compose.yml | Container | n/a | `docker build` (only if asked) | `hadolint Dockerfile` | `docker compose config` |
+| Dockerfile / docker-compose.yml | Container | n/a | `docker build` (only if asked) | `hadolint Dockerfile` | `docker compose config --quiet` |
 | .github/workflows, .gitlab-ci.yml | CI | read files | n/a | n/a | parse YAML (`python -c "import yaml,sys;yaml.safe_load(open(sys.argv[1]))" <file>`) |
 
 If a Test/Build/Lint command does not exist, record `n/a: <reason>` and raise a DX finding; the smoke check is always recorded.
@@ -34,7 +34,7 @@ Inspect:
 Signals: queries inside loops, `await` in loops over independent work, large JSON payloads, huge bundles (>500 KB gzip main), slow tests.
 
 Evidence:
-- Node: `npm run build` (read bundle sizes), `npx depcheck`, `grep -rn "await" --include=*.ts` near loops.
+- Node: `npm run build` (read bundle sizes), `npx --no-install depcheck`, `grep -rn "await" --include=*.ts` near loops.
 - Python: `grep -rn "for .* in .*:" -A3` near ORM calls; `python -X importtime`.
 - Go: `go test -bench . -run ^$ ./...` if benchmarks exist.
 - SQL: `grep -rniE "select \*|\.all\(\)|findAll\(" src`; list migrations for missing `index`.
@@ -118,7 +118,7 @@ Evidence:
 - `grep -rnE "<img(?![^>]*alt=)" -P src`; `grep -rnE "onClick" src | grep -E "<div|<span"`
 - `grep -rn "outline:\s*none\|outline: 0" src`
 - `grep -rnE "<input|<select|<textarea" src` then check for label/aria-label.
-- If a linter exists: `npx eslint --plugin jsx-a11y` config check; `npx pa11y <url>` or `npx lighthouse <url> --only-categories=accessibility` only when a dev server is already running.
+- If a linter exists: `npx --no-install eslint --plugin jsx-a11y` config check; `npx --no-install pa11y <url>` or `npx --no-install lighthouse <url> --only-categories=accessibility` only when a dev server is already running.
 
 ## 7. Code quality and tests
 
@@ -150,7 +150,7 @@ Signals: no CI config, tests not run in CI, major versions behind, missing lockf
 Evidence:
 - `ls .github/workflows .gitlab-ci.yml Jenkinsfile 2>/dev/null`; read workflows for test/lint/audit steps.
 - Outdated: `npm outdated`, `pip list --outdated`, `go list -u -m all`, `cargo outdated`, `composer outdated`, `flutter pub outdated`, `dotnet list package --outdated`.
-- Unused: `npx depcheck`, `npx knip`.
+- Unused: `npx --no-install depcheck`, `npx --no-install knip`.
 - `git ls-files | grep -E "lock|\.env\.example|\.editorconfig|\.pre-commit"`.
 - Verify README setup commands match `package.json`/Makefile scripts.
 
