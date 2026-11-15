@@ -32,7 +32,7 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 
 7. Options in the request: `audit-only` (also "audit saja", "tanpa eksekusi") runs phases 0-3 and then phase 6; phases 4-5 are skipped. In audit-only the cycle report states `Branch: none (audit-only)`, the phase 3 question is replaced by a note that no items were picked, the state files are committed only if the user agrees (otherwise they stay uncommitted), and the push/PR question in phase 6 is skipped. `max N items` (also "maksimal N item") limits the picked set to N: the Recommended set in phase 3 has at most N IDs, and if the user picks more than N, ask again with `AskUserQuestion` instead of trimming. Dimension words and `audit-only` combine ("security, audit saja" sets FOCUS=Security and audit-only). Record the options in the `- Options:` line of the cycle report header.
 
-8. Incremental audit: if the request says `incremental` (also "inkremental", "hanya perubahan"), read `- Base commit:` from the latest cycle report and audit only the files in `git diff --name-only <base>..HEAD`, plus uncommitted files from `git status --short`, excluding `docs/improvement/`. Repo-wide checks (dependency audit, CI configuration) still run in full. Carried-over items are re-validated in phase 2 as usual. If no base commit is recorded, it is not in history, or the target is not a git repo, run the full audit and say so; an empty changed list means there is nothing to audit (say so and go to phase 6). Always record `git rev-parse --short HEAD` as `- Base commit:` in the new cycle report header (`n/a` when the target is not a git repo).
+8. Incremental audit: if the request says `incremental` (also "inkremental", "hanya perubahan"), read `- Base commit:` from the previous cycle report and audit only the files in `git diff --name-only <base>..HEAD`, plus uncommitted files from `git status --short`, excluding `docs/improvement/`. Repo-wide checks (dependency audit, CI configuration) still run in full. Carried-over items are re-validated in phase 2 as usual. If no base commit is recorded, it is not in history, or the target is not a git repo, run the full audit and say so; an empty changed list means there is nothing to audit (say so and go to phase 6). Always record `git rev-parse --short HEAD` as `- Base commit:` in the new cycle report header (`n/a` when the target is not a git repo). Add `incremental` to the `- Options:` line.
 
 EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, FOCUS recorded, no project code touched.
 
@@ -112,10 +112,10 @@ EXIT: no unexplained regression versus baseline; every revert recorded.
 ## Phase 6 - Record
 
 1. Update BACKLOG.md statuses: `done`, `blocked`, `deferred`, and the cycle column.
-2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates). Commit state files in a separate commit `docs(improvement): cycle NNN report`.
+2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates). Commit state files in a separate commit `docs(improvement): cycle NNN report` (in audit-only: only if the user agrees; a scheduled run never commits).
 3. Unless the mode is audit-only, ask whether to push and/or open a PR. Offer to start the next cycle, and offer to schedule a recurring audit-only cycle (for example weekly). Create the schedule only after the user agrees, using the schedule or cron tools available in the session, and tell the user if the tool is session-only (it may not outlive the session). The schedule prompt must fix the absolute target path, the confirmed trust state, `audit-only` and the FOCUS. A scheduled run has nobody to answer questions: if any phase 0 question would be asked (target, dirty git, trust, unclear focus), it writes a note in the report, commits nothing and stops. It never executes items.
 
-EXIT: BACKLOG and cycle report match reality; user asked about push/PR.
+EXIT: BACKLOG and cycle report match reality; user asked about push/PR (not in audit-only).
 
 ## Quick reference
 

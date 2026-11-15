@@ -4,7 +4,7 @@
 - Date: <YYYY-MM-DD>
 - Branch: (set in phase 4)
 - Focus: <dimensions | all>
-- Options: <audit-only | max N items | none>
+- Options: <audit-only | max N items | incremental | none>
 - Base commit: <hash at audit time, n/a if not git>
 
 ## Stack
