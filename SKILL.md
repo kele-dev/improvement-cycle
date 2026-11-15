@@ -71,7 +71,7 @@ EXIT: findings from all FOCUS dimensions collected (empty dimensions stated), ea
 ## Phase 2 - Triage
 
 1. Normalize each finding with the dedupe key (dimension + location + title) per `references/scoring.md`; merge duplicates and match against the backlog.
-2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it. Items outside FOCUS are left untouched (status and cycle unchanged, not re-validated).
+2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it. Items outside FOCUS are left untouched (status and cycle unchanged, not re-validated). Count how often an ID appears in the "Blocked / deferred" tables of earlier cycle reports: two appearances mean P3 (rule in `references/scoring.md`).
 3. Score each finding: Impact x Confidence / Effort. Apply P0 overrides (by nature, not dimension label), the feature cap, and the dimension cap (P0 by score only for Security/Stability/data integrity; others cap at P1) from `references/scoring.md`.
 4. Write all findings to `docs/improvement/BACKLOG.md` with status `proposed`. New items get the current cycle number in the Cycle column; carried-over items keep the cycle they were found in. Assign stable IDs (`IC-001`, continuing from the highest existing ID).
 5. Fill "Findings summary" in the cycle report.
@@ -85,7 +85,7 @@ EXIT: BACKLOG.md updated, every open item scored with priority, no project code 
 3. STOP. Make no file edits outside `docs/improvement/` until the user answers. If the user asks for more detail, answer from the findings without editing anything.
 
 After the user answers:
-4. Mark chosen items `picked` in BACKLOG.md and list them in the cycle report.
+4. Mark chosen items `picked` in BACKLOG.md and list them in the cycle report. Mark the other items shown in the top 10 `deferred`, list their IDs in the "Blocked / deferred" table of the cycle report, and if the user says an item is declined permanently mark it `rejected`.
 
 EXIT: user has explicitly chosen items (or chose none, or the mode is audit-only; then go to phase 6).
 
