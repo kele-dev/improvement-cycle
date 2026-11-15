@@ -1,6 +1,6 @@
 ---
 name: improvement-cycle
-description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, or continue a previous improvement cycle. Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki".
+description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, continue a previous improvement cycle, or focus a cycle on chosen dimensions (e.g. "security saja", "focus on performance"). Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki".
 ---
 
 # Improvement Cycle
@@ -26,14 +26,16 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 2. Otherwise create `docs/improvement/` from `templates/backlog.md` and `templates/cycle-report.md`. This is cycle 001.
 3. Detect the stack from manifests using the "Stack detection" table in `references/dimensions.md`. Note whether the project has a UI.
 4. Check `git status`. If the repo is dirty or not a git repo, ask the user how to proceed (stash, commit, continue without git). Do not decide silently. Uncommitted changes under `docs/improvement/` made by this skill do not count as dirty.
-5. Run baseline commands read-only (test, build, lint, typecheck, dependency audit). Record exact numbers (pass/fail counts, coverage, warnings, vulnerability counts, bundle size, build time) in the new cycle report. A command that does not exist or cannot run is recorded `n/a: <reason>` and becomes a DX finding (e.g. "no test suite", "no lockfile"). Always record at least one runnable smoke check per stack (smoke column in the Stack detection table) so phase 5 is never vacuous.
+5. Run baseline commands read-only (test, build, lint, typecheck, dependency audit). Record exact numbers (pass/fail counts, coverage, warnings, vulnerability counts, bundle size, build time) in the new cycle report. A command that does not exist or cannot run is recorded `n/a: <reason>` and becomes a DX finding when DX is in FOCUS, otherwise it is only noted in the baseline (e.g. "no test suite", "no lockfile"). Always record at least one runnable smoke check per stack (smoke column in the Stack detection table) so phase 5 is never vacuous.
 
-EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, no project code touched.
+6. Focus mode: if the request names specific dimensions (e.g. "security saja", "only performance and stability", "fokus UI"), set FOCUS to those of the 9 dimensions; otherwise FOCUS = all 9. If it is unclear which dimension is meant, ask with `AskUserQuestion`. Record it in the `- Focus:` line of the cycle report header; write `out of focus` (not 0) in the "Findings summary" rows of dimensions outside FOCUS. A FOCUS dimension that does not apply (e.g. UI on a project with no UI) is reported `n/a` and the user is told in phase 3. The baseline in step 5 still runs in full so phase 5 can detect regressions anywhere.
+
+EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, FOCUS recorded, no project code touched.
 
 ## Phase 1 - Audit (parallel Explore agents)
 
-0. If the project has <= ~15 source files and under ~1500 lines of source, audit all 9 dimensions yourself, sequentially, with the same output contract below; otherwise launch the agents.
-1. Launch up to 3 agents in ONE message so they run in parallel. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
+0. Audit only the FOCUS dimensions (all 9 when there is no focus). If the project has <= ~15 source files and under ~1500 lines of source, audit them yourself, sequentially, with the same output contract below; otherwise launch the agents.
+1. Launch up to 3 agents in ONE message so they run in parallel, but only those whose group contains a FOCUS dimension; each audits only its FOCUS dimensions. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
    - (a) Security + Stability/reliability + Observability/ops. Agent type `general-purpose`, model `sonnet` (Explore only locates code; it does not audit deeply).
    - (b) Performance + Code quality & tests + DX/CI-CD/dependencies. Agent type `Explore`, model `haiku`.
    - (c) UI + UX & accessibility + New features. Agent type `Explore`, model `haiku`. If the project has no UI, group (c) covers New features only.
@@ -57,12 +59,12 @@ Cap at 15 findings, highest impact first. Report dimensions with no findings exp
 
 3. Collect the results. Drop any finding missing evidence or a required field; re-query the agent once if many are incomplete.
 
-EXIT: findings from all dimension groups collected (empty dimensions stated), each with all required fields.
+EXIT: findings from all FOCUS dimensions collected (empty dimensions stated), each with all required fields.
 
 ## Phase 2 - Triage
 
 1. Normalize each finding with the dedupe key (dimension + location + title) per `references/scoring.md`; merge duplicates and match against the backlog.
-2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it.
+2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it. Items outside FOCUS are left untouched (status and cycle unchanged, not re-validated).
 3. Score each finding: Impact x Confidence / Effort. Apply P0 overrides (by nature, not dimension label), the feature cap, and the dimension cap (P0 by score only for Security/Stability/data integrity; others cap at P1) from `references/scoring.md`.
 4. Write all findings to `docs/improvement/BACKLOG.md` with status `proposed`. New items get the current cycle number in the Cycle column; carried-over items keep the cycle they were found in. Assign stable IDs (`IC-001`, continuing from the highest existing ID).
 5. Fill "Findings summary" in the cycle report.
@@ -71,7 +73,7 @@ EXIT: BACKLOG.md updated, every open item scored with priority, no project code 
 
 ## Phase 3 - Propose (HARD STOP)
 
-1. Show the top 10 items in chat as a table: ID, priority, dimension, title, effort, evidence.
+1. Show the top 10 items within FOCUS in chat as a table: ID, priority, dimension, title, effort, evidence. If open P0 items exist outside FOCUS, add one line naming their IDs.
 2. Ask with `AskUserQuestion` multiSelect. Options: (1) "Recommended set: <3-5 IDs>", chosen by priority, with a mix across dimensions when priorities are close; (2-4) the next highest individual items not in that set. "Other" lets the user type any IDs.
 3. STOP. Make no file edits outside `docs/improvement/` until the user answers. If the user asks for more detail, answer from the findings without editing anything.
 
@@ -130,7 +132,7 @@ EXIT: BACKLOG and cycle report match reality; user asked about push/PR.
 - Scope creep: fixing "one more thing" that was not picked.
 - Running mutating commands during audit (installs, migrations, `npm audit fix`).
 - Pushing, opening PRs, or deploying without asking.
-- Auditing only the easy dimensions; each of the 9 must be covered or reported empty.
+- Auditing only the easy dimensions; each dimension in FOCUS (all 9 by default) must be covered or reported empty.
 
 ## Common mistakes
 

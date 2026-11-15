@@ -3,6 +3,7 @@
 - Cycle: <NNN>
 - Date: <YYYY-MM-DD>
 - Branch: (set in phase 4)
+- Focus: <dimensions | all>
 
 ## Stack
 
