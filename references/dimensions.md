@@ -55,7 +55,7 @@ Signals: string-concatenated queries, `eval`/`exec`/`shell=True`, `innerHTML`/`d
 
 Evidence:
 - Node: `npm audit --json`; Python: `pip-audit`; Go: `govulncheck ./...`; Rust: `cargo audit`; PHP: `composer audit`; .NET: `dotnet list package --vulnerable --include-transitive`; Flutter: `flutter pub outdated`; Ruby: `bundle audit`.
-- Secrets: `gitleaks detect --no-banner` or `grep -rnEi "(api[_-]?key|secret|passwd|password|token)\s*[:=]\s*['\"][^'\"]{8,}" --exclude-dir={node_modules,.git,vendor}`; `git ls-files | grep -iE "\.env|\.pem|id_rsa"`.
+- Secrets: `gitleaks detect --no-banner --redact` or `grep -rnoP "(api[_-]?key|secret|passwd|password|token)\s*[:=]\s*['\"][^'\"]{4}(?=[^'\"]{4,})" --exclude-dir={node_modules,.git,vendor}` (prints only the key and the first 4 value chars; never print whole matching lines); `git ls-files | grep -iE "\.env|\.pem|id_rsa"`.
 - Injection: `grep -rnE "(execute|query|raw)\(.*(\+|f\"|\$\{)" src`; `grep -rnE "eval\(|shell=True|child_process|innerHTML"`.
 - Headers/CORS: `grep -rniE "cors|helmet|csp|csrf" src config`.
 - Authz coverage (Express-style; adapt to the framework): `grep -rnE "(app|router)\.(get|post|put|patch|delete)\(" src` then check each route has auth middleware.
