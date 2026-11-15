@@ -29,7 +29,7 @@ If no web tool is available or all searches fail, tell the user, continue with c
 
 Combine Step 1 with Step 3. Make 8-12 candidates and keep the best 5-8, in tiers: safe bet (fits the code now), ambitious (needs a new component), moonshot (changes the product's category); keep at least one of each when the research supports it. Drop an idea that fails any check:
 - Not generic: it would not appear in every app of this type (no "add login", "dark mode", "export CSV").
-- Anchored twice: a code anchor (file:line) and a source URL.
+- Anchored twice: a code anchor (file:line) and a source URL (the URL is waived for ideas labelled `no web research`).
 - Novel: grep and the backlog show it is not implemented or listed.
 - Feasible: fits the stack, with a first slice shippable in one cycle.
 - Honest: the main risk (cost, privacy, licence, maturity) is stated.
@@ -44,6 +44,6 @@ Impact = user value (5 = changes the main flow for all users, 1 = nice-to-have).
 
 ## Output
 
-- BACKLOG.md: one `proposal` row per idea (Evidence = code anchor + first source URL).
+- BACKLOG.md: one `proposal` row per idea (Evidence = code anchor + first source URL; code anchor only for `no web research` ideas).
 - Cycle report: `## New ideas` (one block per IC-ID with every record field) and `## Sources` (the questions and every URL with title and date).
 - Phase 3 shows the top 10 as usual. A picked idea is executed only through its first slice, one commit per idea.
