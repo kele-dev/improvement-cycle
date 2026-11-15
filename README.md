@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 1.4.0 (after cycle 004)
+Version: 1.5.0 (new-idea mode)
 
 ## Install
 
@@ -15,6 +15,7 @@ Copy this folder to `~/.claude/skills/improvement-cycle`.
 - Audit only: "audit saja" (no code changes)
 - Limit: "maksimal 3 item" (at most 3 picked items)
 - Incremental: "incremental" (only files changed since the last cycle's base commit)
+- New ideas: "new idea" (deep web research for extraordinary feature ideas)
 - Monorepo: detected automatically; each package gets a smoke check
 
 ## State
@@ -52,3 +53,4 @@ Stored in the target repo:
 - 1.2.0: security hardening (cycle 002)
 - 1.3.0: audit-only, max N items, incremental, monorepo, scheduled audit-only offer (cycle 003)
 - 1.4.0: base-commit validation, deleted-file filter, caps in backlog template, deferral of unpicked items, cost section, README (cycle 004)
+- 1.5.0: new-idea mode: deep web research for extraordinary feature ideas (references/new-idea.md).
