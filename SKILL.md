@@ -112,7 +112,7 @@ EXIT: no unexplained regression versus baseline; every revert recorded.
 ## Phase 6 - Record
 
 1. Update BACKLOG.md statuses: `done`, `blocked`, `deferred`, and the cycle column.
-2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates). Commit state files in a separate commit `docs(improvement): cycle NNN report` (in audit-only: only if the user agrees; a scheduled run never commits).
+2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates, cost). Commit state files in a separate commit `docs(improvement): cycle NNN report` (in audit-only: only if the user agrees; a scheduled run never commits).
 3. Unless the mode is audit-only, ask whether to push and/or open a PR. Offer to start the next cycle, and offer to schedule a recurring audit-only cycle (for example weekly). Create the schedule only after the user agrees, using the schedule or cron tools available in the session, and tell the user if the tool is session-only (it may not outlive the session). The schedule prompt must fix the absolute target path, the confirmed trust state, `audit-only` and the FOCUS. A scheduled run has nobody to answer questions: if any phase 0 question would be asked (target, dirty git, trust, unclear focus), it writes a note in the report, commits nothing and stops. It never executes items.
 
 EXIT: BACKLOG and cycle report match reality; user asked about push/PR (not in audit-only).

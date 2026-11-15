@@ -68,3 +68,9 @@ Regressions and how they were handled: <none | description, fix or revert commit
 ## Next-cycle candidates
 
 - <IC-NNN title, priority, why it is next>
+
+## Cost
+
+- Agents launched: <count and types; 0 (inline audit) when none>
+- Tokens (from completion notices): <per agent and total; ? when no usage was shown>
+- Duration: <approximate minutes>
