@@ -36,7 +36,7 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 
 EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, FOCUS recorded, no project code touched.
 
-## Phase 1 - Audit (parallel Explore agents)
+## Phase 1 - Audit (parallel agents)
 
 0. Audit only the FOCUS dimensions (all 9 when there is no focus). If the project has <= ~15 source files and under ~1500 lines of source, audit them yourself, sequentially, with the same output contract below; otherwise launch the agents. In incremental mode the size threshold applies to the changed-file list, and the agents receive only that list.
 1. Launch up to 3 agents in ONE message so they run in parallel, but only those whose group contains a FOCUS dimension; each audits only its FOCUS dimensions. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
@@ -122,7 +122,7 @@ EXIT: BACKLOG and cycle report match reality; user asked about push/PR (not in a
 | Phase | Action | Writes | Exit |
 |-------|--------|--------|------|
 | 0 Load | Read state, detect stack, baseline | docs/improvement only | Baseline recorded |
-| 1 Audit | 3 parallel Explore agents | nothing | Findings with evidence |
+| 1 Audit | Up to 3 parallel agents (inline for small projects) | nothing | Findings with evidence |
 | 2 Triage | Dedupe, validate, score | docs/improvement only | BACKLOG updated |
 | 3 Propose | Top-10 table, ask user | nothing | User picked items |
 | 4 Execute | Branch, per-item commit (skipped in audit-only) | project code | Items committed or blocked |
@@ -146,7 +146,7 @@ EXIT: BACKLOG and cycle report match reality; user asked about push/PR (not in a
 
 - Vague findings ("improve performance"); require a specific location and measurable impact.
 - Proposing features as top priority when the user did not ask for them (cap in `references/scoring.md`).
-- Letting one agent audit all 9 dimensions; split into the 3 groups.
+- Letting one agent audit all 9 dimensions on a project above the small-project threshold; split into the 3 groups.
 - Forgetting to record the commit hash and verify result per item.
 - Leaving a dirty tree between items; commit or revert before the next one.
 - Writing state files in the user's language; state files are English, only chat replies follow the user's language.
