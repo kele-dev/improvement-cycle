@@ -4,6 +4,7 @@
 - Date: <YYYY-MM-DD>
 - Branch: (set in phase 4)
 - Focus: <dimensions | all>
+- Options: <audit-only | max N items | none>
 
 ## Stack
 

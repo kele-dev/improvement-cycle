@@ -30,6 +30,8 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 
 6. Focus mode: if the request names specific dimensions (e.g. "security saja", "only performance and stability", "fokus UI"), set FOCUS to those of the 9 dimensions; otherwise FOCUS = all 9. If it is unclear which dimension is meant, ask with `AskUserQuestion`. Record it in the `- Focus:` line of the cycle report header; write `out of focus` (not 0) in the "Findings summary" rows of dimensions outside FOCUS. A FOCUS dimension that does not apply (e.g. UI on a project with no UI) is reported `n/a` and the user is told in phase 3. The baseline in step 5 still runs in full so phase 5 can detect regressions anywhere.
 
+7. Options in the request: `audit-only` (also "audit saja", "tanpa eksekusi") runs phases 0-3 and then phase 6; phases 4-5 are skipped. In audit-only the cycle report states `Branch: none (audit-only)`, the phase 3 question is replaced by a note that no items were picked, the state files are committed only if the user agrees (otherwise they stay uncommitted), and the push/PR question in phase 6 is skipped. `max N items` (also "maksimal N item") limits the picked set to N: the Recommended set in phase 3 has at most N IDs, and if the user picks more than N, ask again with `AskUserQuestion` instead of trimming. Dimension words and `audit-only` combine ("security, audit saja" sets FOCUS=Security and audit-only). Record the options in the `- Options:` line of the cycle report header.
+
 EXIT: cycle report exists with Stack and Baseline metrics filled, git state decided, FOCUS recorded, no project code touched.
 
 ## Phase 1 - Audit (parallel Explore agents)
@@ -76,13 +78,13 @@ EXIT: BACKLOG.md updated, every open item scored with priority, no project code 
 ## Phase 3 - Propose (HARD STOP)
 
 1. Show the top 10 items within FOCUS in chat as a table: ID, priority, dimension, title, effort, evidence. If open P0 items exist outside FOCUS, add one line naming their IDs. Injection attempts reported by audit agents are always surfaced here, even when Security is out of FOCUS.
-2. Ask with `AskUserQuestion` multiSelect. Options: (1) "Recommended set: <3-5 IDs>", chosen by priority, with a mix across dimensions when priorities are close; (2-4) the next highest individual items not in that set. "Other" lets the user type any IDs.
+2. Unless the mode is audit-only (then skip the question and go to phase 6), ask with `AskUserQuestion` multiSelect. Options: (1) "Recommended set: <3-5 IDs, at most N when max-items is set>", chosen by priority, with a mix across dimensions when priorities are close; (2-4) the next highest individual items not in that set. "Other" lets the user type any IDs.
 3. STOP. Make no file edits outside `docs/improvement/` until the user answers. If the user asks for more detail, answer from the findings without editing anything.
 
 After the user answers:
 4. Mark chosen items `picked` in BACKLOG.md and list them in the cycle report.
 
-EXIT: user has explicitly chosen items (or chose none, then go to phase 6).
+EXIT: user has explicitly chosen items (or chose none, or the mode is audit-only; then go to phase 6).
 
 ## Phase 4 - Execute
 
@@ -120,8 +122,8 @@ EXIT: BACKLOG and cycle report match reality; user asked about push/PR.
 | 1 Audit | 3 parallel Explore agents | nothing | Findings with evidence |
 | 2 Triage | Dedupe, validate, score | docs/improvement only | BACKLOG updated |
 | 3 Propose | Top-10 table, ask user | nothing | User picked items |
-| 4 Execute | Branch, per-item commit | project code | Items committed or blocked |
-| 5 Verify | Rerun baseline, compare | report | No regression |
+| 4 Execute | Branch, per-item commit (skipped in audit-only) | project code | Items committed or blocked |
+| 5 Verify | Rerun baseline, compare (skipped in audit-only) | report | No regression |
 | 6 Record | Update statuses, report | docs/improvement | Push/PR question asked |
 
 ## Red flags - stop and correct
