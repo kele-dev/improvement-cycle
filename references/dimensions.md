@@ -74,8 +74,8 @@ Signals: empty `catch {}`, `except: pass`, HTTP calls without timeout, multi-ste
 Evidence:
 - `grep -rnE "catch\s*\([^)]*\)\s*\{\s*\}|except\s*:\s*pass|_ = err" src`
 - `grep -rnE "fetch\(|axios\.|requests\.(get|post)|http\.Get" src` then check timeout options.
-- Test failures from baseline; flaky tests: rerun failing test twice (`npm test -- --runInBand`, `pytest -x --count`) if configured.
-- `git log --since="3 months ago" --grep -iE "fix|crash|hotfix" --oneline` for recurring failure areas.
+- Test failures from baseline; flaky tests: rerun failing test twice (`npm test -- --runInBand`, `pytest -x` twice, or `pytest --count=2` only if pytest-repeat is installed) if configured.
+- `git log --since="3 months ago" -i -E --grep="fix|crash|hotfix" --oneline` for recurring failure areas.
 
 ## 4. New features
 
@@ -117,7 +117,7 @@ Inspect:
 Signals: `<img>` without `alt`, clickable `div`s, `outline: none`, inputs without labels, generic "Something went wrong".
 
 Evidence:
-- `grep -rnE "<img(?![^>]*alt=)" -P src`; `grep -rnE "onClick" src | grep -E "<div|<span"`
+- `grep -rnP "<img(?![^>]*alt=)" src`; `grep -rnE "onClick" src | grep -E "<div|<span"`
 - `grep -rn "outline:\s*none\|outline: 0" src`
 - `grep -rnE "<input|<select|<textarea" src` then check for label/aria-label.
 - If a linter exists: `npx --no-install eslint --plugin jsx-a11y` config check; `npx --no-install pa11y <url>` or `npx --no-install lighthouse <url> --only-categories=accessibility` only when a dev server is already running.
