@@ -58,6 +58,8 @@ Evidence:
 - Secrets: `gitleaks detect --no-banner` or `grep -rnEi "(api[_-]?key|secret|passwd|password|token)\s*[:=]\s*['\"][^'\"]{8,}" --exclude-dir={node_modules,.git,vendor}`; `git ls-files | grep -iE "\.env|\.pem|id_rsa"`.
 - Injection: `grep -rnE "(execute|query|raw)\(.*(\+|f\"|\$\{)" src`; `grep -rnE "eval\(|shell=True|child_process|innerHTML"`.
 - Headers/CORS: `grep -rniE "cors|helmet|csp|csrf" src config`.
+- Authz coverage (Express-style; adapt to the framework): `grep -rnE "(app|router)\.(get|post|put|patch|delete)\(" src` then check each route has auth middleware.
+- Docker: `grep -nE "^USER|:latest|^FROM" Dockerfile*` (root user, unpinned tags).
 - Report secret VALUES redacted (first 4 chars only).
 
 ## 3. Stability / reliability
@@ -74,6 +76,8 @@ Signals: empty `catch {}`, `except: pass`, HTTP calls without timeout, multi-ste
 Evidence:
 - `grep -rnE "catch\s*\([^)]*\)\s*\{\s*\}|except\s*:\s*pass|_ = err" src`
 - `grep -rnE "fetch\(|axios\.|requests\.(get|post)|http\.Get" src` then check timeout options.
+- Shutdown: `grep -rniE "SIGTERM|SIGINT|graceful|shutdown" src`
+- Transactions: `grep -rniE "transaction|commit\(|rollback" src` compared with multi-step writes.
 - Test failures from baseline; flaky tests: rerun failing test twice (`npm test -- --runInBand`, `pytest -x` twice, or `pytest --count=2` only if pytest-repeat is installed) if configured.
 - `git log --since="3 months ago" -i -E --grep="fix|crash|hotfix" --oneline` for recurring failure areas.
 
@@ -90,6 +94,7 @@ Evidence:
 - `grep -rnE "TODO|FIXME|HACK|XXX|NotImplemented|501" --exclude-dir={node_modules,.git,vendor}`
 - Read `README*`, `docs/`, route/screen listings.
 - Label every item "proposal"; evidence is the gap (file:line of the TODO or README line), not opinion.
+- Stalled work: `git branch -a --no-merged`; `git for-each-ref --sort=committerdate refs/heads --format="%(committerdate:short) %(refname:short)"`; `git log -i -E --grep="wip|todo|temp" --oneline | head -10`
 
 ## 5. UI
 
@@ -104,6 +109,7 @@ Evidence:
 - `grep -rnoE "#[0-9a-fA-F]{3,8}\b" src | sort | uniq -c | sort -rn | head -30`
 - `grep -rn "style=\{\{" src | wc -l`; list component dirs for duplicates.
 - Check for viewport meta and media queries: `grep -rnE "viewport|@media|useMediaQuery" src public`.
+- Dark mode: `grep -rniE "prefers-color-scheme|dark:|data-theme" src`
 - If skills `modern-web-guidance` or `antislop:*` exist, they may be consulted for recommendations; the audit itself stays read-only.
 
 ## 6. UX and accessibility
