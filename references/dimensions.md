@@ -25,6 +25,8 @@ If a Test/Build/Lint command does not exist, record `n/a: <reason>` and raise a 
 
 UI present if: React/Vue/Svelte/Angular deps, `*.html`, templates (blade, erb, jinja), Flutter, mobile projects. Otherwise skip UI and UX/a11y dimensions.
 
+Monorepo / multi-stack: if the repo declares workspaces (`workspaces` in package.json, `pnpm-workspace.yaml`, `go.work`, Cargo `[workspace]`, `lerna.json`, `nx.json`, `turbo.json`) or has manifests under `packages/*`, `apps/*` or `services/*`, treat each package as its own row of the table above. Ignore dependency and build directories (`node_modules`, `vendor`, `.venv`, `target`, `dist`, `build`). Run test/build/lint per package from its directory, record each command as `cd <pkg> && <cmd>` in the Command column, prefix each metric with the package path, give each audit agent the package list, and record one smoke check per package.
+
 ## 1. Performance / optimization
 
 Inspect:
