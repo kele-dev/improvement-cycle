@@ -21,6 +21,7 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 
 ## Phase 0 - Load state and baseline
 
+0. Determine the target project: the path given in the request, else the cwd. If the cwd has no manifest or source files, or the target is not application code (docs, a skill, config), confirm the target path with `AskUserQuestion`. If the target is not a git repo, also ask where state lives (target `docs/improvement/` or the cwd) and record the target and state location in the cycle report.
 1. If `docs/improvement/BACKLOG.md` exists: read it and the latest cycle report. This is cycle N+1. Items with status `done` are never re-proposed. Items `proposed`/`deferred`/`blocked` are re-validated in phase 2 (still present?) before re-ranking.
 2. Otherwise create `docs/improvement/` from `templates/backlog.md` and `templates/cycle-report.md`. This is cycle 001.
 3. Detect the stack from manifests using the "Stack detection" table in `references/dimensions.md`. Note whether the project has a UI.
