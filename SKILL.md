@@ -83,7 +83,7 @@ EXIT: user has explicitly chosen items (or chose none, then go to phase 6).
 
 1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying the uncommitted state files; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (see phase 0 step 4).
 2. For each picked item, one at a time, highest priority first:
-   - If skill `orchestrator:on` is available, load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change).
+   - If skill `orchestrator:on` is available, load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change). The per-item commit in step 4 is an explicit instruction of this workflow and overrides orchestrator's default "do not commit"; commit through a `haiku-coder` `TYPE: COMMIT` brief.
    - Otherwise do the work directly: use `superpowers:systematic-debugging` for bugs and `superpowers:test-driven-development` for features and fixes if available; else write a failing check first, then fix.
 3. Run the item's verify command. Pass is required before commit.
 4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Record the commit hash in the cycle report.
