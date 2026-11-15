@@ -4,7 +4,7 @@
 - Date: <YYYY-MM-DD>
 - Branch: (set in phase 4)
 - Focus: <dimensions | all>
-- Options: <audit-only | max N items | incremental | none>
+- Options: <audit-only | max N items | incremental | new-idea | none>
 - Base commit: <hash at audit time, n/a if not git>
 
 ## Stack
@@ -74,3 +74,11 @@ Regressions and how they were handled: <none | description, fix or revert commit
 - Agents launched: <count and types; 0 (inline audit) when none>
 - Tokens (from completion notices): <per agent and total; ? when no usage was shown>
 - Duration: <approximate minutes>
+
+## New ideas
+
+(new-idea mode only) One block per IC-ID: title, tier, why extraordinary, code anchor, sources, first slice and verify command, full effort, confidence, risks, licence note.
+
+## Sources
+
+(new-idea mode only) The research questions, verbatim, then one line per source: `- <title> (<date>) - <URL> - used for <ID>`

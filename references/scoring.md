@@ -55,7 +55,7 @@ An override needs Confidence >= 2. With Confidence 1, keep the computed band and
 
 ## Feature cap
 
-Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle. Keep the computed score visible; only the band is capped.
+Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle. New-idea mode counts as asking for features. For ideas, Impact means user value and Effort means the first slice (see `references/new-idea.md`). Keep the computed score visible; only the band is capped.
 
 ## Dedupe
 
