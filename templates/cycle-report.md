@@ -5,6 +5,7 @@
 - Branch: (set in phase 4)
 - Focus: <dimensions | all>
 - Options: <audit-only | max N items | none>
+- Base commit: <hash at audit time, n/a if not git>
 
 ## Stack
 
