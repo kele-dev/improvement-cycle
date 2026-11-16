@@ -9,7 +9,9 @@ check() { # check <name> <condition-exit-status> <reason>
 	if [ "$2" -eq 0 ]; then pass "$1"; else fail "$1" "$3"; fi
 }
 
-SKILL=SKILL.md
+SKILLDIR=skills/improvement-cycle
+SKILL=$SKILLDIR/SKILL.md
+PLUGIN=.claude-plugin/plugin.json
 README=README.md
 
 # Frontmatter
@@ -30,10 +32,10 @@ len=$(printf '%s' "$desc" | wc -c | tr -d ' ')
 check "description-length" "$([ "$len" -le 1024 ]; echo $?)" "description is $len chars (max 1024)"
 
 # Referenced files
-refs=$( (grep -h -o -E '(references|templates|evals)/[A-Za-z0-9_.-]+\.(md|sh)' "$SKILL" "$README" references/*.md 2>/dev/null) | sort -u)
+refs=$( (grep -h -o -E '(references|templates|evals)/[A-Za-z0-9_.-]+\.(md|sh)' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
 missing=""
 for p in $refs; do
-	[ -f "$p" ] || missing="$missing $p"
+	case "$p" in evals/*) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
 done
 check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
 
@@ -46,6 +48,29 @@ if [ -n "$version" ] && grep -q "^- $version:" "$README"; then
 else
 	fail "changelog-version" "no changelog line starting '- $version:' in README.md"
 fi
+
+# Plugin manifest
+if command -v node >/dev/null 2>&1; then
+	node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$PLUGIN" 2>/dev/null
+	check "plugin-json-parses" "$?" "$PLUGIN is not valid JSON"
+	pname=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).name||"")' "$PLUGIN" 2>/dev/null)
+	pver=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version||"")' "$PLUGIN" 2>/dev/null)
+else
+	[ -f "$PLUGIN" ] && grep -q '"name"' "$PLUGIN"
+	check "plugin-json-parses" "$?" "$PLUGIN missing or has no name"
+	pname=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$PLUGIN" | head -n 1)
+	pver=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PLUGIN" | head -n 1)
+fi
+check "plugin-name" "$([ "$pname" = "improvement-cycle" ]; echo $?)" "plugin name is '$pname'"
+check "plugin-version" "$([ -n "$version" ] && [ "$pver" = "$version" ]; echo $?)" "plugin version '$pver' != README '$version'"
+
+# Agent references
+agents=$(grep -rh -o -E 'improvement-cycle:[a-z][a-z0-9-]*' skills --include='*.md' 2>/dev/null | sed 's/^improvement-cycle://' | sort -u)
+missing=""
+for a in $agents; do
+	[ -f "agents/$a.md" ] || missing="$missing $a"
+done
+check "agent-files" "$([ -z "$missing" ]; echo $?)" "no agents/<name>.md for:$missing"
 
 # Phase headings
 for n in 0 1 2 3 4 5 6; do
