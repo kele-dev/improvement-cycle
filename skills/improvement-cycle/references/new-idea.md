@@ -17,7 +17,7 @@ Show the exact questions in chat and write them verbatim under `## Sources` in t
 
 ## Step 3 - Deep research on the web
 
-Before launching agents, look up WebSearch and WebFetch with ToolSearch (subagents may not see deferred tools); use skill `anthropic-skills:deep-research` instead if it is installed. Launch up to 3 research agents in ONE message (agent type `Explore`, model `sonnet`: it has no Edit or Write tools), 2-3 questions each, covering:
+Before launching agents, look up WebSearch and WebFetch with ToolSearch (subagents may not see deferred tools); use skill `anthropic-skills:deep-research` instead if it is installed. Launch up to 3 research agents in ONE message (agent type `improvement-cycle:web-researcher`, WebSearch and WebFetch only; fallback `Explore` model `sonnet`), 2-3 questions each, covering:
 - (a) leading products and open-source projects in the domain and what they ship that others do not;
 - (b) emerging technology, standards and APIs from the last 18 months;
 - (c) real user pain points (forums, issue trackers, reviews, papers) and adjacent domains whose patterns transfer.
