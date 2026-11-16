@@ -42,7 +42,7 @@ EXIT: cycle report exists with Stack and Baseline metrics filled, git state deci
 
 0. Audit only the FOCUS dimensions (all 9 when there is no focus). If the project has <= ~15 source files and under ~1500 lines of source, audit them yourself, sequentially, with the same output contract below; otherwise launch the agents. In incremental mode the size threshold applies to the changed-file list, and the agents receive only that list.
 1. Launch up to 3 agents in ONE message so they run in parallel, but only those whose group contains a FOCUS dimension; each audits only its FOCUS dimensions. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
-   - (a) Security + Stability/reliability + Observability/ops. Agent type `general-purpose`, model `sonnet` (Explore only locates code; it does not audit deeply).
+   - (a) Security + Stability/reliability + Observability/ops. Agent type `Plan`, model `sonnet`: read-only (no Edit or Write tools) and able to reason deeply; Bash stays available for the read-only commands in `dimensions.md`. If `Plan` is not available use `Explore` with model `sonnet`; use `general-purpose` only if neither exists, and tell the user.
    - (b) Performance + Code quality & tests + DX/CI-CD/dependencies. Agent type `Explore`, model `haiku`.
    - (c) UI + UX & accessibility + New features. Agent type `Explore`, model `haiku`. If the project has no UI, group (c) covers New features only. In new-idea mode drop New features from (c)'s brief (do not launch (c) if nothing remains); the main session runs `<skill-dir>/references/new-idea.md` itself.
 2. Give each agent this brief, filled in with its dimensions, stack, baseline numbers, and trust state:
