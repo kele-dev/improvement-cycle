@@ -1,7 +1,7 @@
 {
   "name": "improvement-cycle",
   "description": "Audits a project across 9 dimensions with evidence, lets the user pick items, and executes them one commit each.",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": { "name": "kele-dev" },
   "homepage": "https://github.com/kele-dev/improvement-cycle",
   "repository": "https://github.com/kele-dev/improvement-cycle",
