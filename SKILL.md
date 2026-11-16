@@ -9,9 +9,11 @@ Reply to the user in the user's language. Write skill state files in English.
 
 `<skill-dir>` = the directory containing this SKILL.md; always pass absolute paths `<skill-dir>/references/...` to agents (they run in the project repo, not here).
 
+`<state>` = the state directory: `docs/improvement/` in the target repo by default, or the location chosen in phase 0 step 0 and recorded in the cycle report's `- State location:` line. Every `docs/improvement/` below means `<state>`.
+
 ## Core principle
 
-Audit first, prove with evidence, let the user choose, then execute. Never change project code before the user picks items. Every finding needs evidence (`file:line` or command output); no evidence means drop it. State lives in the repo under `docs/improvement/` so each cycle continues the last.
+Audit first, prove with evidence, let the user choose, then execute. Never change project code before the user picks items. Every finding needs evidence (`file:line` or command output); no evidence means drop it. State lives in `<state>` so each cycle continues the last.
 
 References: `references/dimensions.md` (what to inspect, commands, stack table), `references/scoring.md` (rubric), `references/new-idea.md` (deep-research mode for feature ideas), `templates/backlog.md`, `templates/cycle-report.md`.
 
@@ -21,7 +23,7 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 
 ## Phase 0 - Load state and baseline
 
-0. Determine the target project: the path given in the request, else the cwd. If the cwd has no manifest or source files, or the target is not application code (docs, a skill, config), confirm the target path with `AskUserQuestion`. If the target is not a git repo, also ask where state lives (target `docs/improvement/` or the cwd) and record the target and state location in the cycle report.
+0. Determine the target project: the path given in the request, else the cwd. If the cwd has no manifest or source files, or the target is not application code (docs, a skill, config), confirm the target path with `AskUserQuestion`. Look for existing state in the target's `docs/improvement/`, then in the cwd's; use the first found. If none exists, use a state location named in the request; otherwise, if the target is not a git repo, ask where state lives (target `docs/improvement/` or the cwd). Record the target and state location in the cycle report.
 1. If `docs/improvement/BACKLOG.md` exists: read it and the latest cycle report. This is cycle N+1. Items with status `done` are never re-proposed. Items `proposed`/`deferred`/`blocked` are re-validated in phase 2 (still present?) before re-ranking. Compare the latest report's `- Branch:` line with git (`git branch -a --contains <its last item commit>`) and correct it if the branch has since been merged or pushed.
 2. Otherwise create `docs/improvement/` from `templates/backlog.md` and `templates/cycle-report.md`. This is cycle 001.
 3. Detect the stack from manifests using the "Stack detection" table in `references/dimensions.md`. Note whether the project has a UI. For a monorepo follow the "Monorepo / multi-stack" paragraph there.
@@ -93,7 +95,7 @@ EXIT: user has explicitly chosen items (or chose none, or the mode is audit-only
 
 ## Phase 4 - Execute
 
-1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying the uncommitted state files; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (see phase 0 step 4).
+1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying the uncommitted state files when `<state>` is inside the target repo; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (see phase 0 step 4).
 2. For each picked item, one at a time, highest priority first:
    - If skill `orchestrator:on` is available, load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change). The per-item commit in step 4 is an explicit instruction of this workflow and overrides orchestrator's default "do not commit"; commit through a `haiku-coder` `TYPE: COMMIT` brief.
    - Otherwise do the work directly: use `superpowers:systematic-debugging` for bugs and `superpowers:test-driven-development` for features and fixes if available; else write a failing check first, then fix.
@@ -114,7 +116,7 @@ EXIT: no unexplained regression versus baseline; every revert recorded.
 ## Phase 6 - Record
 
 1. Update BACKLOG.md statuses: `done`, `blocked`, `deferred`, and the cycle column.
-2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates, cost). Commit state files in a separate commit `docs(improvement): cycle NNN report` (in audit-only: only if the user agrees; a scheduled run never commits).
+2. Finish the cycle report (results per item, blocked/deferred, next-cycle candidates, cost). Commit state files in a separate commit `docs(improvement): cycle NNN report` in the repo that holds `<state>` (if `<state>` is in no git repo, commit nothing and say so in the report) (in audit-only: only if the user agrees; a scheduled run never commits).
 3. Unless the mode is audit-only, ask whether to push and/or open a PR. Record the outcome in the cycle report's `- Branch:` line (for example `improve/cycle-NNN, merged into master at <hash>, pushed to origin` or `improve/cycle-NNN, not merged, not pushed`), and update it again if the branch is merged or pushed later in the session. Offer to start the next cycle, and offer to schedule a recurring audit-only cycle (for example weekly). Create the schedule only after the user agrees, using the schedule or cron tools available in the session, and tell the user if the tool is session-only (it may not outlive the session). The schedule prompt must fix the absolute target path, the confirmed trust state, `audit-only` and the FOCUS. A scheduled run has nobody to answer questions: if any phase 0 question would be asked (target, dirty git, trust, unclear focus), it writes a note in the report, commits nothing and stops. It never executes items.
 
 EXIT: BACKLOG and cycle report match reality; user asked about push/PR (not in audit-only).

@@ -20,7 +20,7 @@ Copy this folder to `~/.claude/skills/improvement-cycle`.
 
 ## State
 
-Stored in the target repo:
+Stored in `docs/improvement/` in the target repo by default; another location (for example when the target is not a git repo) can be chosen in phase 0 and is recorded in each cycle report:
 - `docs/improvement/BACKLOG.md` (all items and statuses)
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle)
 
