@@ -21,6 +21,8 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 - `docs/improvement/BACKLOG.md`
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md`
 
+If a hook or rule forbids the main session from writing files (for example the orchestrator main-session rule), write and update state files through an executor agent (`orchestrator:haiku-coder` with `TYPE: CREATE` or `TYPE: EDIT`, absolute paths, full content or exact edits). Never postpone state writes past the phase that owns them: BACKLOG.md and the cycle report must exist before phase 3 asks the user.
+
 ## Phase 0 - Load state and baseline
 
 0. Determine the target project: the path given in the request, else the cwd. If the cwd has no manifest or source files, or the target is not application code (docs, a skill, config), confirm the target path with `AskUserQuestion`. Look for existing state in the target's `docs/improvement/`, then in the cwd's; use the first found. If none exists, use a state location named in the request; otherwise, if the target is not a git repo, ask where state lives (target `docs/improvement/` or the cwd). Record the target and state location in the cycle report.
