@@ -2,23 +2,40 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 1.6.0 (read-only agents, resume, evals)
+Version: 2.0.0 (plugin)
 
 ## Install
 
 ```bash
-git clone https://github.com/kele-dev/improvement-cycle.git ~/.claude/skills/improvement-cycle
+/plugin marketplace add kele-dev/Claude-Orchestrator-Skill
 ```
 
-The repository is private; you need read access to it.
+```bash
+/plugin install improvement-cycle@kele-dev
+```
+
+The repository is private, so git on the machine needs read access to it.
 
 ## Update
 
 ```bash
-git -C ~/.claude/skills/improvement-cycle pull --ff-only
+/plugin marketplace update kele-dev
 ```
 
-If the fast-forward fails, the installed copy has local edits: commit or move them first.
+```bash
+/plugin update improvement-cycle@kele-dev
+```
+
+## Without the plugin system
+
+Copy `skills/improvement-cycle` to `~/.claude/skills`; the audit and research agents then fall back to Plan/Explore.
+
+## Layout
+
+- `.claude-plugin/` plugin manifest
+- `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
+- `agents/` read-only auditor and web-researcher agents
+- `evals/` static checks and manual scenarios
 
 ## Usage
 
@@ -67,3 +84,4 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - 1.4.0: base-commit validation, deleted-file filter, caps in backlog template, deferral of unpicked items, cost section, README (cycle 004)
 - 1.5.0: new-idea mode: deep web research for extraordinary feature ideas (references/new-idea.md).
 - 1.6.0: read-only audit and research agents, merge/push outcome in reports, state outside the target repo, resume of interrupted cycles, evals/ checks and scenarios, install via git clone (cycle 005)
+- 2.0.0: packaged as a Claude Code plugin with read-only auditor and web-researcher agents
