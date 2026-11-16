@@ -2,11 +2,23 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 1.5.0 (new-idea mode)
+Version: 1.6.0 (read-only agents, resume, evals)
 
 ## Install
 
-Copy this folder to `~/.claude/skills/improvement-cycle`.
+```bash
+git clone https://github.com/kele-dev/improvement-cycle.git ~/.claude/skills/improvement-cycle
+```
+
+The repository is private; you need read access to it.
+
+## Update
+
+```bash
+git -C ~/.claude/skills/improvement-cycle pull --ff-only
+```
+
+If the fast-forward fails, the installed copy has local edits: commit or move them first.
 
 ## Usage
 
@@ -54,3 +66,4 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - 1.3.0: audit-only, max N items, incremental, monorepo, scheduled audit-only offer (cycle 003)
 - 1.4.0: base-commit validation, deleted-file filter, caps in backlog template, deferral of unpicked items, cost section, README (cycle 004)
 - 1.5.0: new-idea mode: deep web research for extraordinary feature ideas (references/new-idea.md).
+- 1.6.0: read-only audit and research agents, merge/push outcome in reports, state outside the target repo, resume of interrupted cycles, evals/ checks and scenarios, install via git clone (cycle 005)
