@@ -15,7 +15,7 @@ Reply to the user in the user's language. Write skill state files in English.
 
 Audit first, prove with evidence, let the user choose, then execute. Never change project code before the user picks items. Every finding needs evidence (`file:line` or command output); no evidence means drop it. State lives in `<state>` so each cycle continues the last.
 
-References: `references/dimensions.md` (what to inspect, commands, stack table), `references/scoring.md` (rubric), `references/new-idea.md` (deep-research mode for feature ideas), `templates/backlog.md`, `templates/cycle-report.md`.
+References: `references/dimensions.md` (what to inspect, commands, stack table), `references/scoring.md` (rubric), `references/new-idea.md` (deep-research mode for feature ideas), `templates/backlog.md`, `templates/cycle-report.md`. Read each from `<skill-dir>` before the phase that needs it (templates in phase 0, scoring.md in phase 2). If one cannot be read, stop and tell the user which file failed and why; never guess the scoring or the report format.
 
 State files (allowed to be written in phases 0-2, and only under `docs/improvement/`):
 - `docs/improvement/BACKLOG.md`
