@@ -21,7 +21,7 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 - `docs/improvement/BACKLOG.md`
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md`
 
-If a hook or rule forbids the main session from writing files (for example the orchestrator main-session rule), write and update state files through an executor agent (`orchestrator:haiku-coder` with `TYPE: CREATE` or `TYPE: EDIT`, absolute paths, full content or exact edits). Never postpone state writes past the phase that owns them: BACKLOG.md and the cycle report must exist before phase 3 asks the user.
+If a hook or rule forbids the main session from writing files (for example the orchestrator main-session rule), write and update state files through an executor agent (`orchestrator:haiku-coder` with `TYPE: CREATE` or `TYPE: EDIT`, absolute paths, full content or exact edits). Put the full file content (or exact old -> new edits) in the brief and require the Write or Edit tool; never ask the executor to copy, move or render a file drafted elsewhere (shell copies are often denied). Never postpone state writes past the phase that owns them: before phase 3 asks the user, confirm with Glob or Read that BACKLOG.md and the cycle report exist under the target's docs/improvement/; if either is missing, send the executor a new brief with the full content once, and if it is still missing, tell the user the state files could not be written.
 
 ## Phase 0 - Load state and baseline
 
