@@ -2,7 +2,7 @@
 
 - Cycle: <NNN>
 - Date: <YYYY-MM-DD>
-- Branch: (set in phase 4)
+- Branch: (set in phase 4; merge/push outcome recorded in phase 6)
 - Focus: <dimensions | all>
 - Options: <audit-only | max N items | incremental | new-idea | none>
 - Base commit: <hash at audit time, n/a if not git>
