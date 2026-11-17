@@ -23,7 +23,7 @@ Paths like `src` in the commands are examples: replace them with the project's r
 | Dockerfile / docker-compose.yml | Container | n/a | `docker build` (only if asked) | `hadolint Dockerfile` | `docker compose config --quiet` |
 | .github/workflows, .gitlab-ci.yml | CI | read files | n/a | n/a | parse YAML (`python -c "import yaml,sys;yaml.safe_load(open(sys.argv[1]))" <file>`) |
 
-If a Test/Build/Lint command does not exist, record `n/a: <reason>` and raise a DX finding; the smoke check is always recorded.
+If a Test/Build/Lint command does not exist, record `n/a: <reason>` and raise a DX finding when DX is in FOCUS (otherwise only note it in the baseline); the smoke check is always recorded.
 
 UI present if: React/Vue/Svelte/Angular deps, `*.html`, templates (blade, erb, jinja), Flutter, mobile projects. Otherwise skip UI and UX/a11y dimensions.
 
