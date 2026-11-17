@@ -4,6 +4,31 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
+# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it.
+[ -z "$(find "$marker" -mmin +240 2>/dev/null)" ] || exit 0
+
+tool=""
+path=""
+if command -v node >/dev/null 2>&1; then
+	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{};process.stdout.write((typeof j.tool_name==="string"?j.tool_name:"")+"\n"+(typeof t.file_path==="string"?t.file_path:typeof t.notebook_path==="string"?t.notebook_path:""))}catch(e){}})' 2>/dev/null)
+	tool=$(printf '%s\n' "$info" | sed -n 1p)
+	path=$(printf '%s\n' "$info" | sed -n 2p)
+else
+	flat=$(printf '%s' "$input" | tr '\n' ' ')
+	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
+	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+fi
+if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
+	tool=file-tool
+fi
+if [ -n "$tool" ] && [ "$tool" != Bash ]; then
+	base=${CLAUDE_PROJECT_DIR:-$PWD}
+	p=${path#"$base/"}
+	case "/$p/" in */../*) p="" ;; esac
+	case "$p" in docs/improvement/?*) exit 0 ;; esac
+	printf '%s\n' "improvement-cycle audit guard: file edits outside docs/improvement/ are blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	exit 2
+fi
 
 cmd=""
 if command -v node >/dev/null 2>&1; then
@@ -19,16 +44,28 @@ fi
 [ "$cmd" = "rm -f \"$marker\"" ] && exit 0
 
 deny=0
+interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
+writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"][wax]|system\(|exec\()'
 if printf '%s\n' "$cmd" | grep -Eq \
-	-e '(^|[;&| ])(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
+	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
+	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
 	-e 'sed -i' \
+	-e 'perl[^;&|]* -[a-zA-Z]*i' \
 	-e '(npm|pnpm|yarn|bun) (install|i|add|ci|update|remove|uninstall)( |$)' \
 	-e 'npm audit fix' \
 	-e 'pip3? install' \
 	-e '(cargo|go) (install|add|get)( |$)' \
 	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
-	-e 'git (commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore)( |$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore)( |$)' \
+	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
+	-e '(^|[;&|( ])eval ' \
+	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
+	-e '(^|[;&|( ])wget ' \
+	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
 	-e '(^|[ :])migrate([ :]|$)'; then
+	deny=1
+fi
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then
