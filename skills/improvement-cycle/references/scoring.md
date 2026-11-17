@@ -57,6 +57,10 @@ An override needs Confidence >= 2. With Confidence 1, keep the computed band and
 
 Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle. New-idea mode counts as asking for features. For ideas, Impact means user value and Effort means the first slice (see `references/new-idea.md`). Keep the computed score visible; only the band is capped.
 
+## Precision (effective false positives)
+
+A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Audit-only cycles count nothing (no choice was offered).
+
 ## Dedupe
 
 Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation).

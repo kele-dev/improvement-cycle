@@ -51,6 +51,27 @@ $fields
 EOF
 check "template-fields" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
 
+# Template sections required in cycle-report.md
+missing=""
+while IFS= read -r s; do
+	[ -n "$s" ] || continue
+	grep -qxF "## $s" "$tmpl" || missing="$missing $s"
+done <<EOF
+Stack
+Baseline metrics
+Findings summary
+Picked items
+Results per item
+After metrics vs baseline
+Blocked / deferred
+Precision
+Next-cycle candidates
+Cost
+New ideas
+Sources
+EOF
+check "template-sections" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+
 # Version and changelog
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 check "readme-version" "$([ -n "$version" ]; echo $?)" "README.md has no 'Version: X.Y.Z' line"
