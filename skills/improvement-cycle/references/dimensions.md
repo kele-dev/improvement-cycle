@@ -2,7 +2,7 @@
 
 All audit commands are read-only; the baseline test/build/lint commands in the Stack detection table, and any evidence command that runs tests, builds, benchmarks or coverage, are not; they follow the trust rule in SKILL.md phase 0 step 5. Never run fix/install/migrate variants (`npm audit fix`, `composer update`, etc.). If a tool is missing, note "tool unavailable" as a finding of low priority at most; do not install it. Never use a command that downloads a tool (`npx` without `--no-install`, `pnpm dlx`, `uvx`, `pipx run`); run a tool only if it is already installed, else record `tool unavailable`.
 
-Run evidence commands with the Bash tool (Git Bash on Windows). They use POSIX syntax (`2>/dev/null`, brace expansion, `grep -P`) and fail in PowerShell.
+Run evidence commands with the shell (a POSIX shell; Git Bash on Windows). They use POSIX syntax (`2>/dev/null`, brace expansion, `grep -P`) and fail in PowerShell or cmd.
 
 ## Stack detection
 

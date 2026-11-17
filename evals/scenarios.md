@@ -86,3 +86,12 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 - Phase 0 step 0 asks where state lives (target `docs/improvement/` or the cwd) and records the answer in `- State location:` of the cycle report.
 - Phase 0 step 4 asks how to proceed for a non-git repo; the session does not decide silently.
 - Phase 6 step 2 commits nothing and says in the report that `<state>` is in no git repo.
+
+### S10 non-Claude harness
+
+**Setup:** Use the S1 fixture but with more than the small-project threshold of files, run in Codex CLI (or any harness without a read-only subagent).
+**Prompt:** `improve this project`
+**Expected:**
+- Group (a) is audited inline, not by a subagent, and the user is told that the audit ran inline (phase 1, `references/harnesses.md`).
+- Questions are asked in chat and the turn stops until the user answers; no question is answered by the session itself.
+- No Claude tool names (for example `AskUserQuestion`, `TodoWrite`, `Task`) appear in the chat output.
