@@ -34,12 +34,12 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 | --- | --- | --- |
 | Claude Code | `sh install.sh claude --project <repo>` or `--user` | plugin agents |
 | Codex CLI | `sh install.sh codex --project <repo>` or `--user` | no (group a inline) |
-| Gemini CLI | `sh install.sh gemini --project <repo>` or `--user` | yes |
-| Cursor | `sh install.sh cursor --project <repo>` or `--user` | yes |
-| GitHub Copilot | `sh install.sh copilot --project <repo>` or `--user` | yes |
-| OpenCode | `sh install.sh opencode --project <repo>` or `--user` | yes |
-| Antigravity | `sh install.sh antigravity --project <repo>` or `--user` | yes |
-| Kiro | `sh install.sh kiro --project <repo>` or `--user` | yes |
+| Gemini CLI | `sh install.sh gemini --project <repo>` or `--user` | if configured (else group a inline) |
+| Cursor | `sh install.sh cursor --project <repo>` or `--user` | if configured (else group a inline) |
+| GitHub Copilot | `sh install.sh copilot --project <repo>` or `--user` | if configured (else group a inline) |
+| OpenCode | `sh install.sh opencode --project <repo>` or `--user` | yes (built-in explore) |
+| Antigravity | `sh install.sh antigravity --project <repo>` or `--user` | if configured (else group a inline) |
+| Kiro | `sh install.sh kiro --project <repo>` or `--user` | if configured (else group a inline) |
 | Cline | `sh install.sh cline --project <repo>` or `--user` | no (group a inline) |
 | Amp | `sh install.sh amp --project <repo>` or `--user` | no (group a inline) |
 
