@@ -194,6 +194,8 @@ guard_expect 0 'grep -rn foo . >/dev/null'
 guard_expect 0 'git merge-base --is-ancestor abc HEAD'
 guard_expect 0 'grep -rn \"=>\" src'
 guard_expect 0 'rm -f docs/improvement/.audit-active'
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 if command -v node >/dev/null 2>&1; then

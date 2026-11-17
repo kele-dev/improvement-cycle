@@ -4,6 +4,8 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
+# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it.
+[ -z "$(find "$marker" -mmin +240 2>/dev/null)" ] || exit 0
 
 cmd=""
 if command -v node >/dev/null 2>&1; then
