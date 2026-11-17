@@ -313,6 +313,12 @@ printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\tdb.js\tsql\nD1\tSecurity\tdb
 sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1
 check "scorer-invalid-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for an invalid answer key row"
 
+# A known-true extra defect counts for precision, not for recall
+cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
+printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
+sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'
+check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
+
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"
 	exit 0

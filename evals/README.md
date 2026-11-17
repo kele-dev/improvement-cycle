@@ -19,6 +19,7 @@ Checks for the improvement-cycle skill itself.
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.
   - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
+  - `scorer-extras`: a backlog row that matches a known-true extra defect counts for precision (`PRECISION 4/5`) and not for recall (`RECALL 3/5`).
 - `scenarios.md`: 10 manual behaviour scenarios, each run in a fresh Claude Code session against a throwaway fixture repo.
 
 ## Before every commit to the skill
@@ -35,4 +36,4 @@ Run each scenario in `scenarios.md` in a fresh session. A scenario passes only i
 
 ## Benchmark
 
-`fixture-defects/` is a tiny app with 5 planted defects; the answer key is `expected.tsv`. Run the cycle on a copy as described in `fixture-defects/README.md`, then score the resulting backlog with `sh evals/score-backlog.sh <BACKLOG.md>`. It prints `RECALL h/n` (defects found) and `PRECISION r/t` (backlog rows that match a defect). Record both in the current cycle report.
+`fixture-defects/` is a tiny app with 5 planted defects; the answer key is `expected.tsv`. Run the cycle on a copy as described in `fixture-defects/README.md`, then score the resulting backlog with `sh evals/score-backlog.sh <BACKLOG.md>`. It prints `RECALL h/n` (defects found) and `PRECISION r/t` (backlog rows that match a defect). Record both in the current cycle report. `fixture-defects/extras.tsv` lists known-true extra defects (same 4 columns as `expected.tsv`); a row that matches one counts as relevant for precision but never for recall. The scorer reads it by default with the default key; pass it as the third argument (`sh evals/score-backlog.sh <BACKLOG.md> <expected.tsv> <extras.tsv>`) with a custom key.
