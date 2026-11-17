@@ -11,6 +11,8 @@ Checks for the improvement-cycle skill itself.
 
 The last line must be `CHECK: PASS`.
 
+CI runs the same check on every push and pull request (`.github/workflows/check.yml`).
+
 ## Running scenarios
 
 Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S9), date, pass or fail, and a short note.
