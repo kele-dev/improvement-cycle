@@ -71,7 +71,7 @@ Open = status `proposed`, `deferred`, `picked`, `in-progress` or `blocked`. The 
 
 ## Dedupe
 
-Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation).
+Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation). Match against the main table and the Archive table of BACKLOG.md.
 
 - Same key as an existing backlog item: do not create a new row. Update evidence and re-score.
 - Status `done` with the same key: do not re-propose. If the problem reappears with new evidence, create a new item that references the old ID ("regression of IC-012").

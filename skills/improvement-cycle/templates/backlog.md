@@ -9,6 +9,13 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 |----|-----|-------|-----------|-------|----------|--------|--------|-------|
 | IC-001 | P1 | 6.0 | Security | <specific title> | <file:line or command> | S | proposed | 001 |
 
+## Archive
+
+When the main table has more than 40 rows, move rows with status `done`, `stale` or `rejected` whose Cycle is at least 2 cycles before the current one here, unchanged and in ID order. Archived rows keep their IDs, are never re-proposed, and still count for dedupe.
+
+| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |
+|----|-----|-------|-----------|-------|----------|--------|--------|-------|
+
 ## Status legend
 
 - `proposed`: found and scored, awaiting user choice.
