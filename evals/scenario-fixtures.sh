@@ -21,7 +21,7 @@ mkdir -p "$out"
 make_base() {
 	mkdir -p "$1/src" "$1/test"
 	cat > "$1/package.json" <<-'EOF'
-	{"name":"fixture-plain","version":"1.0.0","private":true,"scripts":{"test":"node --test test/"}}
+	{"name":"fixture-plain","version":"1.0.0","private":true,"scripts":{"test":"node --test"}}
 	EOF
 	printf '%s\n' "# fixture-plain" "" "A small plain project used as a scenario fixture." > "$1/README.md"
 	cat > "$1/src/index.js" <<-'EOF'
