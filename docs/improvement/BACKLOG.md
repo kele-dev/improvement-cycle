@@ -1,13 +1,13 @@
 # Improvement Backlog
 
 Project: improvement-cycle (Claude Code plugin)
-Last updated: 2026-11-17 (cycle 006)
+Last updated: 2026-11-17 (cycle 007)
 
 Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability/data integrity) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
 
 | ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |
 |----|-----|-------|-----------|-------|----------|--------|--------|-------|
-| IC-019 | P2 | 2.0 | Code quality & tests | Behaviour scenarios S1-S10 have no recorded results (benchmark part done in IC-008) | evals/README.md "Running scenarios" asks for results per scenario; docs/improvement/cycles/003-2026-11-17.md records none | L | blocked | 003 |
+| IC-019 | P2 | 2.0 | Code quality & tests | Behaviour scenarios S1-S10 have no recorded results (S1-S9 recorded in cycle 007 as simulated runs; S10 not run, needs another harness) | evals/README.md "Running scenarios" asks for results per scenario; docs/improvement/cycles/003-2026-11-17.md records none | L | done | 007 |
 | IC-024 | P1 | 9.0 | DX/CI-CD/dependencies | README claims read-only audit agents for six harnesses that ship no agent files | README.md:37-42 Gemini/Cursor/Copilot/OpenCode/Antigravity/Kiro rows end `\| yes \|`; references/harnesses.md:39 "this skill ships no agent files for them" | S | done | 005 |
 | IC-026 | P1 | 6.0 | Security | Skill does not mark prior state files as untrusted data, and the commit hash from the Branch line reaches git unvalidated | SKILL.md:32 `git branch -a --contains <its last item commit>` with no hex validation (only step 8 validates the base commit) | S | done | 005 |
 | IC-027 | P1 | 6.0 | Code quality & tests | dimensions.md says a missing baseline command always raises a DX finding; SKILL.md says only when DX is in FOCUS | references/dimensions.md:26 "raise a DX finding"; SKILL.md:36 "becomes a DX finding when DX is in FOCUS" | S | done | 005 |
@@ -32,6 +32,9 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 | IC-046 | P2 | 2.0 | DX/CI-CD/dependencies | Cycle 002 report After-metrics row has two delta cells | docs/improvement/cycles/002-2026-11-17.md:114 `\| +13 (...) \| +12 (...) \|` | S | done | 006 |
 | IC-047 | P2 | 2.0 | New features | proposal: store full new-idea records per item so carried-over ideas keep first slice and verify command | references/new-idea.md:40 requires a full record, :48-49 puts it only in that cycle's report; SKILL.md:32 loads only the latest report | M | done | 006 |
 | IC-048 | P1 | 9.0 | DX/CI-CD/dependencies | Version still 2.3.0 with no changelog entry for the cycle 004-006 work | .claude-plugin/plugin.json:4 "version": "2.3.0" before release; README.md top changelog line was 2.3.0 | S | done | 006 |
+| IC-049 | P1 | 6.0 | Code quality & tests | Audit-only phase 3 is ambiguous: scenario S3 run printed neither the top-10 table nor the no-items note | SKILL.md phase 3 step 1 shows the top 10, step 2 says audit-only skips the question; evals/scenarios.md S3 Expected expects a note that no items were picked; cycles/007-2026-11-17.md S3 | S | proposed | 007 |
+| IC-050 | P1 | 9.0 | Code quality & tests | Hotspot factor is applied inconsistently when every file has the same commit count | references/scoring.md:11 hot files = top max(3, ceil(10%)); cycle 007 runs S1, S3, S4, S5, S6, S7 had 1 commit per file: S1 applied x1.5 (IC-001 reached P0 only through it), the others used factor 1 | S | proposed | 007 |
+| IC-051 | P2 | 3.0 | UX & accessibility | Phase 0 step 0 asks for the state location even when target and cwd are the same folder, so both options are identical | SKILL.md phase 0 step 0 `target docs/improvement/ or the cwd`; cycle 007 run S9 offered two identical options | S | proposed | 007 |
 
 ## Archive
 
