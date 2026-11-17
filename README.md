@@ -61,6 +61,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 - Limit: "maksimal 3 item" (at most 3 picked items)
 - Incremental: "incremental" (only files changed since the last cycle's base commit)
 - Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
+- Status: "show backlog" (or "tampilkan backlog") prints open items and counts without running an audit
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
 - Monorepo: detected automatically; each package gets a smoke check
 

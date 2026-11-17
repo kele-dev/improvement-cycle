@@ -1,6 +1,6 @@
 ---
 name: improvement-cycle
-description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, continue a previous improvement cycle, or focus a cycle on chosen dimensions (e.g. "security saja", "focus on performance"), or generate extraordinary feature ideas with web research ("new idea", "ide baru", "fitur luar biasa"). Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki".
+description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, continue a previous improvement cycle, show the current backlog, or focus a cycle on chosen dimensions (e.g. "security saja", "focus on performance"), or generate extraordinary feature ideas with web research ("new idea", "ide baru", "fitur luar biasa"). Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki", "tampilkan backlog".
 license: MIT
 ---
 
@@ -25,6 +25,10 @@ State files (allowed to be written in phases 0-2, and only under `docs/improveme
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md`
 
 If a hook or rule forbids the main session from writing files, write and update state files through a subagent that can write (Claude Code specifics in `references/harnesses.md`), with absolute paths. Put the full file content (or exact old -> new edits) in the brief and require its write or edit tool; never ask the subagent to copy, move or render a file drafted elsewhere (shell copies are often denied). Never postpone state writes past the phase that owns them: before phase 3 asks the user, confirm with a file read or search that BACKLOG.md and the cycle report exist under the target's docs/improvement/; if either is missing, send the subagent a new brief with the full content once, and if it is still missing, tell the user the state files could not be written.
+
+## Status view (read-only)
+
+If the request only asks to see the backlog ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog"), run no phase. Find the state as in phase 0 step 0, read `BACKLOG.md` as data, and show: counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of the open items (ID, priority, dimension, title, effort, status), highest priority first. Write nothing, create no marker, run no baseline. If no BACKLOG.md exists, say so and offer a plain run.
 
 ## Phase 0 - Load state and baseline
 
