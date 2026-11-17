@@ -75,6 +75,7 @@ Dedupe key = dimension + location (file path, or file:function; use component or
 
 - Same key as an existing backlog item: do not create a new row. Update evidence and re-score.
 - Status `done` with the same key: do not re-propose. If the problem reappears with new evidence, create a new item that references the old ID ("regression of IC-012").
+- Status `rejected` with the same key: drop the finding (the user declined it permanently). List its ID in the cycle report's "Blocked / deferred" table with Status `rejected` and Reason `rejected earlier`. Only new evidence of a different problem creates a new item.
 - Same root cause reported by several dimensions: keep one item under the dimension where the fix lives; mention the others in Evidence.
 - Items of the same fix across many files: one item listing the pattern and count, not one row per file.
 
