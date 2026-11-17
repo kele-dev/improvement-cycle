@@ -29,7 +29,7 @@ UI present if: React/Vue/Svelte/Angular deps, `*.html`, templates (blade, erb, j
 
 Monorepo / multi-stack: if the repo declares workspaces (`workspaces` in package.json, `pnpm-workspace.yaml`, `go.work`, Cargo `[workspace]`, `lerna.json`, `nx.json`, `turbo.json`) or has manifests under `packages/*`, `apps/*` or `services/*`, treat each package as its own row of the table above. Ignore dependency and build directories (`node_modules`, `vendor`, `.venv`, `target`, `dist`, `build`). Run test/build/lint per package from its directory, record each command as `cd <pkg> && <cmd>` in the Command column, prefix each metric with the package path, give each audit agent the package list, and record one smoke check per package.
 
-## 1. Performance / optimization
+## 1. Performance
 
 Inspect:
 - Database access: N+1 queries, missing indexes, unbounded `SELECT *`, no pagination.
@@ -70,7 +70,7 @@ Evidence:
 - Report secret VALUES redacted (first 4 chars only).
 - Privacy: `grep -rniE "(email|phone|nik|address|birth|ssn).*(log|console|track|analytics)" src`; `grep -rniE "retention|delete.*(account|user)|gdpr|consent|audit.?log" src docs`.
 
-## 3. Stability / reliability
+## 3. Stability
 
 Inspect:
 - Error handling: swallowed exceptions, missing try/catch on I/O, unhandled promise rejections.
@@ -122,7 +122,7 @@ Evidence:
 - Dark mode: `grep -rniE "prefers-color-scheme|dark:|data-theme" src`
 - If skills `modern-web-guidance` or `antislop:*` exist, they may be consulted for recommendations; the audit itself stays read-only.
 
-## 6. UX and accessibility
+## 6. UX & accessibility
 
 Inspect:
 - Missing loading, empty, error, and success states; confusing flows; unclear error messages.
@@ -138,7 +138,7 @@ Evidence:
 - `grep -rnE "<input|<select|<textarea" src` then check for label/aria-label.
 - If a linter exists: `npx --no-install eslint --plugin jsx-a11y` config check; `npx --no-install pa11y <url>` or `npx --no-install lighthouse <url> --only-categories=accessibility` only when a dev server is already running.
 
-## 7. Code quality and tests
+## 7. Code quality & tests
 
 Inspect:
 - Test coverage gaps in critical paths; missing tests for recent bug fixes; flaky or skipped tests.
@@ -157,7 +157,7 @@ Evidence:
 - `git ls-files | grep -iE "test|spec"` to see whether tests exist at all.
 - Hotspots: `git log --since="6 months ago" --name-only --format= | grep -v '^$' | sort | uniq -c | sort -rn | head -15` cross-checked with the fix-commit list from Stability; files high in both are architecture findings.
 
-## 8. DX, CI/CD and dependencies
+## 8. DX/CI-CD/dependencies
 
 Inspect:
 - CI presence and steps (lint, test, build, audit, cache); required checks; deploy pipeline safety.
@@ -174,7 +174,7 @@ Evidence:
 - `git ls-files | grep -E "lock|\.env\.example|\.editorconfig|\.pre-commit"`.
 - Verify README setup commands match `package.json`/Makefile scripts.
 
-## 9. Observability and ops
+## 9. Observability & ops
 
 Inspect:
 - Logging: structured, levels, no secrets/PII in logs, request correlation IDs.

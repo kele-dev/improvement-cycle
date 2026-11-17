@@ -49,7 +49,7 @@ EXIT: cycle report exists with Stack and Baseline metrics filled, git state deci
 
 0. Audit only the FOCUS dimensions (all 9 when there is no focus). If the project has <= ~15 source files and under ~1500 lines of source, audit them yourself, sequentially, with the same output contract below; otherwise launch the agents. In incremental mode the size threshold applies to the changed-file list, and the agents receive only that list.
 1. Launch up to 3 agents in ONE message so they run in parallel, but only those whose group contains a FOCUS dimension; each audits only its FOCUS dimensions. Each owns a group of dimensions from `<skill-dir>/references/dimensions.md`:
-   - (a) Security + Stability/reliability + Observability/ops. A read-only subagent (strong model; read-only tools only, no shell, so injected repo text cannot run commands); if the harness has none, audit group (a) inline and tell the user. Before launching it, run the shell-only read-only evidence commands for its FOCUS dimensions from `dimensions.md` yourself (secrets scan, `git ls-files` sensitive-file check, `git log` failure history; the dependency audit is already in the baseline) and paste their trimmed output into its brief.
+   - (a) Security + Stability + Observability & ops. A read-only subagent (strong model; read-only tools only, no shell, so injected repo text cannot run commands); if the harness has none, audit group (a) inline and tell the user. Before launching it, run the shell-only read-only evidence commands for its FOCUS dimensions from `dimensions.md` yourself (secrets scan, `git ls-files` sensitive-file check, `git log` failure history; the dependency audit is already in the baseline) and paste their trimmed output into its brief.
    - (b) Performance + Code quality & tests + DX/CI-CD/dependencies. A read-only subagent if available (cheap model); else any subagent with the read-only brief, and tell the user.
    - (c) UI + UX & accessibility + New features. A read-only subagent if available (cheap model); else any subagent with the read-only brief, and tell the user. If the project has no UI, group (c) covers New features only. In new-idea mode drop New features from (c)'s brief (do not launch (c) if nothing remains); the main session runs `<skill-dir>/references/new-idea.md` itself. If the harness has no subagents, audit all FOCUS groups inline, sequentially.
 2. Give each agent this brief, filled in with its dimensions, stack, baseline numbers, trust state and cap (15 findings; 25 when the audited files exceed ~500 source files, counting the changed-file list in incremental mode):
@@ -62,7 +62,7 @@ Files: <all | changed-file list>. Packages: <package list | single>.
 In <skill-dir>/references/dimensions.md (absolute path) read only the opening rules (the text before "## Stack detection") and the numbered "## <n>. <dimension>" sections for your dimensions; skip every other section. Run only read-only commands. Without a shell, run grep-style commands with the harness's file search tools and use the shell output given here: <shell evidence or "none">.
 Return a list of findings. REQUIRED fields per finding:
 - id: temporary (A1, A2, ...)
-- dimension: one of the 9 names
+- dimension: exactly one of Performance, Security, Stability, New features, UI, UX & accessibility, Code quality & tests, DX/CI-CD/dependencies, Observability & ops
 - title: one line, specific
 - evidence: file:line OR exact command output excerpt (no evidence = do not report)
 - impact: who/what is hurt and how

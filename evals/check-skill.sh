@@ -78,6 +78,19 @@ dims=$SKILLDIR/references/dimensions.md
 ndims=$(grep -c -E '^## [1-9]\. ' "$dims")
 check "dimension-headings" "$([ "$ndims" -eq 9 ] && grep -qxF '## Stack detection' "$dims"; echo $?)" "dimensions.md needs 9 numbered '## <n>. ' sections and '## Stack detection'"
 
+# Dimension names: each dimensions.md heading name appears as a template row and in the SKILL.md brief
+dimnames=$(grep -E '^## [1-9]\. ' "$dims" | sed -E 's/^## [1-9]\. //')
+missing=""
+oldifs=$IFS
+IFS='
+'
+for n in $dimnames; do
+	grep -qF "| $n |" "$SKILLDIR/templates/cycle-report.md" || missing="$missing [$n: template]"
+	grep -qF "$n" "$SKILL" || missing="$missing [$n: SKILL.md]"
+done
+IFS=$oldifs
+check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
+
 # Version and changelog
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 check "readme-version" "$([ -n "$version" ]; echo $?)" "README.md has no 'Version: X.Y.Z' line"
