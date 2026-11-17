@@ -55,7 +55,7 @@ check "template-fields" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 check "readme-version" "$([ -n "$version" ]; echo $?)" "README.md has no 'Version: X.Y.Z' line"
 
-if [ -n "$version" ] && grep -q "^- $version:" "$README"; then
+if [ -n "$version" ] && awk -v p="- $version:" 'index($0,p)==1{f=1} END{exit !f}' "$README"; then
 	pass "changelog-version"
 else
 	fail "changelog-version" "no changelog line starting '- $version:' in README.md"
