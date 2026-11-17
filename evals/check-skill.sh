@@ -157,6 +157,39 @@ refuse_ok=0
 grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || refuse_ok=1
 check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder was not refused or the file changed"
 
+# Audit guard hook (cmd arguments are JSON-escaped command strings)
+guard_ok=0
+mkdir -p "$root/guard/docs/improvement"
+: > "$root/guard/docs/improvement/.audit-active"
+guard_rc() {
+	printf '%s' "{\"tool_input\":{\"command\":\"$1\",\"description\":\"d\"},\"tool_use_id\":\"toolu_1\"}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1
+	return $?
+}
+guard_expect() { # guard_expect <exit code> <json-escaped command>
+	guard_rc "$2"
+	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
+}
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'git commit -m x'
+guard_expect 2 'rm -rf src'
+guard_expect 2 'rm -f -rf src docs/improvement/.audit-active'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn foo . >/dev/null'
+guard_expect 0 'git merge-base --is-ancestor abc HEAD'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+rm -f "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+if command -v node >/dev/null 2>&1; then
+	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
+else
+	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
+fi
+check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
+
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"
 	exit 0
