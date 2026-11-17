@@ -32,10 +32,10 @@ len=$(printf '%s' "$desc" | wc -c | tr -d ' ')
 check "description-length" "$([ "$len" -le 1024 ]; echo $?)" "description is $len chars (max 1024)"
 
 # Referenced files
-refs=$( (grep -h -o -E '(references|templates|evals)/[A-Za-z0-9_.-]+\.(md|sh)' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
+refs=$( (grep -h -o -E '(references|templates|evals|hooks|agents)/[A-Za-z0-9_.-]+\.(md|sh|json)|install\.sh' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
 missing=""
 for p in $refs; do
-	case "$p" in evals/*) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
+	case "$p" in evals/*|hooks/*|agents/*|install.sh) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
 done
 check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
 
