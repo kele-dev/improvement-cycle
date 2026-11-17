@@ -21,16 +21,28 @@ fi
 [ "$cmd" = "rm -f \"$marker\"" ] && exit 0
 
 deny=0
+interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
+writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"][wax]|system\(|exec\()'
 if printf '%s\n' "$cmd" | grep -Eq \
-	-e '(^|[;&| ])(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
+	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
+	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
 	-e 'sed -i' \
+	-e 'perl[^;&|]* -[a-zA-Z]*i' \
 	-e '(npm|pnpm|yarn|bun) (install|i|add|ci|update|remove|uninstall)( |$)' \
 	-e 'npm audit fix' \
 	-e 'pip3? install' \
 	-e '(cargo|go) (install|add|get)( |$)' \
 	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
-	-e 'git (commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore)( |$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore)( |$)' \
+	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
+	-e '(^|[;&|( ])eval ' \
+	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
+	-e '(^|[;&|( ])wget ' \
+	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
 	-e '(^|[ :])migrate([ :]|$)'; then
+	deny=1
+fi
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then
