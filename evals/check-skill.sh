@@ -191,6 +191,13 @@ refuse_ok=0
 grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || refuse_ok=1
 check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder was not refused or the file changed"
 
+crlf_ok=0
+mkdir -p "$root/crlf/.agents/skills/improvement-cycle"
+printf 'name: improvement-cycle\r\n' > "$root/crlf/.agents/skills/improvement-cycle/SKILL.md"
+sh install.sh codex --project "$root/crlf" >/dev/null 2>&1 || crlf_ok=1
+cmp -s "$root/crlf/.agents/skills/improvement-cycle/SKILL.md" "$SKILL" || crlf_ok=1
+check "installer-crlf" "$crlf_ok" "install over a CRLF SKILL.md failed or the installed SKILL.md differs from the source"
+
 # Audit guard hook (cmd arguments are JSON-escaped command strings)
 guard_ok=0
 mkdir -p "$root/guard/docs/improvement"
