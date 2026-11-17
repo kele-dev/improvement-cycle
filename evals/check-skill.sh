@@ -209,6 +209,12 @@ guard_expect() { # guard_expect <exit code> <json-escaped command>
 	guard_rc "$2"
 	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
 }
+guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
+	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
+	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	rc=$?
+	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
+}
 guard_cases() {
 : > "$root/guard/docs/improvement/.audit-active"
 guard_expect 2 'npm install left-pad'
@@ -251,11 +257,24 @@ guard_expect 0 'git log --oneline'
 guard_expect 0 'grep -rn rmdir src'
 guard_expect 0 'grep -rn install src'
 guard_expect 0 'ls scripts/install foo'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 Write file_path docs/improvementX/a.md
+guard_file_expect 2 Write file_path /tmp/x.md
+guard_file_expect 2 MultiEdit file_path README.md
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 Write file_path ""
+guard_file_expect 2 - file_path src/a.js
 guard_expect 0 'rm -f docs/improvement/.audit-active'
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
 }
 guard_cases
 mkdir -p "$root/nonode"
@@ -270,6 +289,7 @@ if command -v node >/dev/null 2>&1; then
 else
 	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
 fi
+grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
 
 # Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)

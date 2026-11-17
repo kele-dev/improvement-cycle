@@ -7,6 +7,29 @@ marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 # A marker older than 4 hours is a leftover of an interrupted cycle: ignore it.
 [ -z "$(find "$marker" -mmin +240 2>/dev/null)" ] || exit 0
 
+tool=""
+path=""
+if command -v node >/dev/null 2>&1; then
+	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{};process.stdout.write((typeof j.tool_name==="string"?j.tool_name:"")+"\n"+(typeof t.file_path==="string"?t.file_path:typeof t.notebook_path==="string"?t.notebook_path:""))}catch(e){}})' 2>/dev/null)
+	tool=$(printf '%s\n' "$info" | sed -n 1p)
+	path=$(printf '%s\n' "$info" | sed -n 2p)
+else
+	flat=$(printf '%s' "$input" | tr '\n' ' ')
+	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
+	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+fi
+if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
+	tool=file-tool
+fi
+if [ -n "$tool" ] && [ "$tool" != Bash ]; then
+	base=${CLAUDE_PROJECT_DIR:-$PWD}
+	p=${path#"$base/"}
+	case "/$p/" in */../*) p="" ;; esac
+	case "$p" in docs/improvement/?*) exit 0 ;; esac
+	printf '%s\n' "improvement-cycle audit guard: file edits outside docs/improvement/ are blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	exit 2
+fi
+
 cmd=""
 if command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s).tool_input.command;if(typeof c==="string")process.stdout.write(c)}catch(e){}})' 2>/dev/null | tr '\n' ';')

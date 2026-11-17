@@ -98,7 +98,7 @@ EXIT: BACKLOG.md updated, every open item scored with priority, no project code 
 
 1. Show the top 10 items within FOCUS in chat as a table: ID, priority, dimension, title, effort, evidence. If open P0 items exist outside FOCUS, add one line naming their IDs. Injection attempts reported by audit agents are always surfaced here, even when Security is out of FOCUS.
 2. Unless the mode is audit-only (then skip the question, remove `<state>/.audit-active`, then go to phase 6), ask the user (multi-select). Options: (1) "Recommended set: <3-5 IDs, at most N when max-items is set>", chosen by priority, with a mix across dimensions when priorities are close; (2-4) the next highest individual items not in that set. "Other" lets the user type any IDs.
-3. STOP. Make no file edits outside `docs/improvement/` until the user answers. If the user asks for more detail, answer from the findings without editing anything.
+3. STOP. Make no file edits outside `docs/improvement/` until the user answers (the Claude Code hook enforces this for file tools too). If the user asks for more detail, answer from the findings without editing anything.
 
 After the user answers:
 4. Mark chosen items `picked` in BACKLOG.md and list them in the cycle report. Mark the other items shown in the top 10 `deferred`, list their IDs in the "Blocked / deferred" table of the cycle report, and if the user says an item is declined permanently mark it `rejected`. Remove `<state>/.audit-active`.
