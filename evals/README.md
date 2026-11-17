@@ -10,6 +10,7 @@ Checks for the improvement-cycle skill itself.
   - `installer-copy`: `install.sh all` installs into the 4 distinct folders and a second run replaces them without nesting.
   - `installer-refuses-foreign`: `install.sh` refuses to replace a folder that is not an improvement-cycle install.
   - `template-sections`: `templates/cycle-report.md` has every required `## ` section.
+  - `dimension-headings`: `references/dimensions.md` keeps its 9 numbered dimension sections and `## Stack detection` (the audit brief tells agents to read only those headings).
   - `name-format`: the SKILL.md `name:` is lowercase-hyphen and at most 64 chars.
   - `skill-md-lines`: SKILL.md is at most 500 lines.
   - `license-field`: the SKILL.md frontmatter has a `license:` value.
