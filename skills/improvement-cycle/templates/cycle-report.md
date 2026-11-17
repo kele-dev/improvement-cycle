@@ -6,6 +6,7 @@
 - Focus: <dimensions | all>
 - Options: <audit-only | max N items | incremental | new-idea | none>
 - Base commit: <hash at audit time, n/a if not git>
+- State location: <docs/improvement/ in the target repo | other absolute path chosen in phase 0>
 
 ## Stack
 
