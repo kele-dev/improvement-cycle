@@ -88,6 +88,8 @@ Shown = items in the phase 3 table. Acted = shown items later picked. Action rat
 - Agents launched: <count and types; 0 (inline audit) when none>
 - Tokens (from completion notices): <per agent and total; ? when no usage was shown>
 - Duration: <approximate minutes>
+- Metrics: agents=<N> tokens_k=<total in thousands, or ?> duration_min=<N> items_done=<N> items_blocked=<N>
+- Versus previous cycle: <compare with the previous report's Metrics line, e.g. tokens_k per done item; `no previous Metrics line` when absent>
 
 ## New ideas
 
