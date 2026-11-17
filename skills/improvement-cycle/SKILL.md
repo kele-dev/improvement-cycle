@@ -80,7 +80,7 @@ EXIT: findings from all FOCUS dimensions collected (empty dimensions stated), ea
 
 1. Normalize each finding with the dedupe key (dimension + location + title) per `references/scoring.md`; merge duplicates and match against the backlog.
 2. For carried-over `proposed`/`deferred`/`blocked` items, check the evidence still exists. Missing now means mark `stale` and note it. Items outside FOCUS are left untouched (status and cycle unchanged, not re-validated). Count the rows with Status `deferred` for an ID in the "Blocked / deferred" tables of earlier cycle reports: two appearances mean P3 (rule in `references/scoring.md`).
-3. Score each finding: Impact x Confidence / Effort. Apply P0 overrides (by nature, not dimension label), the feature cap, and the dimension cap (P0 by score only for Security/Stability/data integrity; others cap at P1) from `references/scoring.md`. Apply the precision rule from `references/scoring.md`.
+3. Score each finding: Impact x Confidence / Effort. Apply P0 overrides (by nature, not dimension label), the feature cap, and the dimension cap (P0 by score only for Security/Stability/data integrity; others cap at P1) from `references/scoring.md`. Apply the precision rule from `references/scoring.md`. Then apply the hotspot factor from `references/scoring.md` (run the hotspot command once per cycle).
 4. Write all findings to `docs/improvement/BACKLOG.md` with status `proposed`. New items get the current cycle number in the Cycle column; carried-over items keep the cycle they were found in. Assign stable IDs (`IC-001`, continuing from the highest existing ID).
 5. Fill "Findings summary" in the cycle report.
 

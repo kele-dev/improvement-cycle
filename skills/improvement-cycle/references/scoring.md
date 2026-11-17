@@ -6,6 +6,10 @@ score = Impact x Confidence / Effort
 
 Round to one decimal. Higher is better.
 
+## Hotspot factor
+
+In a git repo, list files by commit count over 6 months with the Hotspots command in `references/dimensions.md` (Architecture and tech debt section), run without its final `| head -15`. Hot files = the top max(3, ceil(10% of listed files)). A finding whose location is a hot file gets score x 1.5, capped at 15, rounded to one decimal; add "hotspot x1.5" to its Evidence. Repo-wide findings, findings with no file, and non-git targets use factor 1. Band is taken from the final score; the dimension cap and feature cap still apply.
+
 ## Impact (1-5)
 
 | Level | Anchor |
