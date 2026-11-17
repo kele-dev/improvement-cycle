@@ -14,7 +14,7 @@ Version: 2.0.2 (plugin)
 /plugin install improvement-cycle@kele-dev
 ```
 
-The repository is private, so git on the machine needs read access to it.
+The `kele-dev` marketplace lives in the kele-dev/Claude-Orchestrator-Skill repository and lists this plugin; this repository holds the plugin source. Both repositories are private, so git on the machine needs read access to them.
 
 ## Update
 
