@@ -45,6 +45,6 @@ Impact = user value (5 = changes the main flow for all users, 1 = nice-to-have).
 
 ## Output
 
-- BACKLOG.md: one `proposal` row per idea (Evidence = code anchor + first source URL; code anchor only for `no web research` ideas).
-- Cycle report: `## New ideas` (one block per IC-ID with every record field) and `## Sources` (the questions and every URL with title and date).
+- BACKLOG.md: one `proposal` row per idea (Evidence = code anchor + first source URL; code anchor only for `no web research` ideas). Append `record: cycles/<report file>#<IC-ID>` to Evidence so the full record can be found after later cycles.
+- Cycle report: `## New ideas` (one block per IC-ID with every record field; each block starts with a heading line `### <IC-ID> <title>`) and `## Sources` (the questions and every URL with title and date).
 - Phase 3 shows the top 10 as usual. A picked idea is executed only through its first slice, one commit per idea.

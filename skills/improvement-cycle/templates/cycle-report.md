@@ -74,7 +74,7 @@ Regressions and how they were handled: <none | description, fix or revert commit
 
 ## Precision
 
-Shown = items in the phase 3 table. Acted = shown items later picked. Action rate = acted / shown, cumulative over all cycles.
+Shown = items in the phase 3 table. Acted = shown items later picked. Action rate = acted / shown, cumulative over all cycles. Refuted findings count as shown, not acted.
 
 | Dimension | Shown (this cycle) | Acted (this cycle) | Shown (all) | Acted (all) | Action rate (all) |
 |-----------|--------------------|--------------------|-------------|-------------|-------------------|

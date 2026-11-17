@@ -63,7 +63,7 @@ Findings in dimension "New features" are capped at P2 unless the user explicitly
 
 ## Precision (effective false positives)
 
-A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Audit-only cycles count nothing (no choice was offered).
+A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Findings dropped by the refute pass count as shown and not acted for their dimension (they cost an audit and a critic run without yielding an item). Audit-only cycles count nothing (no choice was offered).
 
 ## Quality budget
 
@@ -71,10 +71,11 @@ Open = status `proposed`, `deferred`, `picked`, `in-progress` or `blocked`. The 
 
 ## Dedupe
 
-Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation).
+Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation). Match against the main table and the Archive table of BACKLOG.md.
 
 - Same key as an existing backlog item: do not create a new row. Update evidence and re-score.
 - Status `done` with the same key: do not re-propose. If the problem reappears with new evidence, create a new item that references the old ID ("regression of IC-012").
+- Status `rejected` with the same key: drop the finding (the user declined it permanently). List its ID in the cycle report's "Blocked / deferred" table with Status `rejected` and Reason `rejected earlier`. Only new evidence of a different problem creates a new item.
 - Same root cause reported by several dimensions: keep one item under the dimension where the fix lives; mention the others in Evidence.
 - Items of the same fix across many files: one item listing the pattern and count, not one row per file.
 

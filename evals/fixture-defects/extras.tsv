@@ -1,0 +1,6 @@
+id	dimension	file	keyword
+E1	Stability	app.js	body (size|limit)|limit|unbounded|payload|too large
+E2	Security	app.js	header|helmet|csp
+E3	Observability & ops	app.js	logging|logger|console\.log|structured log|request log
+E4	UX & accessibility	index.html	viewport
+E5	DX/CI-CD/dependencies	package.json	lockfile|package-lock|lock file|continuous integration|github actions|(^|[^a-z])ci([^a-z]|$)
