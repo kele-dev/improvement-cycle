@@ -9,10 +9,12 @@ marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 
 tool=""
 path=""
+cmd=""
 if command -v node >/dev/null 2>&1; then
-	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{};process.stdout.write((typeof j.tool_name==="string"?j.tool_name:"")+"\n"+(typeof t.file_path==="string"?t.file_path:typeof t.notebook_path==="string"?t.notebook_path:""))}catch(e){}})' 2>/dev/null)
+	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
 	tool=$(printf '%s\n' "$info" | sed -n 1p)
 	path=$(printf '%s\n' "$info" | sed -n 2p)
+	cmd=$(printf '%s\n' "$info" | sed -n '3,$p')
 else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
@@ -30,10 +32,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	exit 2
 fi
 
-cmd=""
-if command -v node >/dev/null 2>&1; then
-	cmd=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s).tool_input.command;if(typeof c==="string")process.stdout.write(c)}catch(e){}})' 2>/dev/null | tr '\n' ';')
-else
+if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
 fi
 [ -n "$cmd" ] || cmd=$input
