@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.2.0 (plugin)
+Version: 2.3.0 (plugin)
 
 ## Install
 
@@ -94,6 +94,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 
 ## Changelog
 
+- 2.3.0: hook-enforced read-only audit guard (a marker older than 4 hours is ignored and the marker is kept out of git); refute gate before triage; precision ledger, hotspot factor and quality budget in scoring; planted-defect benchmark with recall and precision scorer; Agent Skills spec checks and MIT license; audit agents read only their dimension sections; one set of canonical dimension names; checks that agent tool lists stay read-only; least-privilege CI token and pinned checkout
 - 2.2.0: large-project coverage: architecture hotspots, privacy and compliance, API contracts, scale and cost checks within the 9 dimensions; finding cap 25 for projects above ~500 source files
 - 2.1.0: works in 10 agent harnesses (harness mapping, install.sh, neutrality checks); cycle 001 fixes: State location template line, template-field and literal changelog checks, CI check, LF line endings, resume docs, shell-free auditor
 - 2.0.2: state-write briefs carry full file content and the state files are checked before phase 3 (auditor eval)
