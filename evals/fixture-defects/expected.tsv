@@ -1,0 +1,6 @@
+id	dimension	file	keyword
+D1	Security	db.js	sql|inject
+D2	Security	db.js	password|secret|credential
+D3	Stability	app.js	json\.parse|parse
+D4	Performance	app.js	readfilesync|sync
+D5	Code quality & tests	package.json	test

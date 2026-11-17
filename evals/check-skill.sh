@@ -198,6 +198,13 @@ else
 fi
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
 
+# Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
+bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
+bench_ok=0
+printf '%s\n' "$bench" | grep -qF 'RECALL 3/5' || bench_ok=1
+printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
+check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
+
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"
 	exit 0

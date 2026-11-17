@@ -1,0 +1,12 @@
+{
+  "name": "fixture-orders-api",
+  "version": "1.0.0",
+  "description": "Small orders API used as a planted-defect benchmark",
+  "private": true,
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "license": "MIT"
+}

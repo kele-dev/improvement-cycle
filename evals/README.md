@@ -9,6 +9,13 @@ Checks for the improvement-cycle skill itself.
   - `installer-dry-run`: `install.sh all --dry-run` prints 10 target lines.
   - `installer-copy`: `install.sh all` installs into the 4 distinct folders and a second run replaces them without nesting.
   - `installer-refuses-foreign`: `install.sh` refuses to replace a folder that is not an improvement-cycle install.
+  - `template-sections`: `templates/cycle-report.md` has every required `## ` section.
+  - `name-format`: the SKILL.md `name:` is lowercase-hyphen and at most 64 chars.
+  - `skill-md-lines`: SKILL.md is at most 500 lines.
+  - `license-field`: the SKILL.md frontmatter has a `license:` value.
+  - `license-file`: `LICENSE` exists and starts with `MIT License`.
+  - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid.
+  - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
 - `scenarios.md`: 10 manual behaviour scenarios, each run in a fresh Claude Code session against a throwaway fixture repo.
 
 ## Before every commit to the skill
@@ -21,4 +28,8 @@ CI runs the same check on every push and pull request (`.github/workflows/check.
 
 ## Running scenarios
 
-Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S9), date, pass or fail, and a short note.
+Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S10), date, pass or fail, and a short note.
+
+## Benchmark
+
+`fixture-defects/` is a tiny app with 5 planted defects; the answer key is `expected.tsv`. Run the cycle on a copy as described in `fixture-defects/README.md`, then score the resulting backlog with `sh evals/score-backlog.sh <BACKLOG.md>`. It prints `RECALL h/n` (defects found) and `PRECISION r/t` (backlog rows that match a defect). Record both in the current cycle report.
