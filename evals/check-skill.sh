@@ -111,6 +111,14 @@ for a in $agents; do
 done
 check "agent-files" "$([ -z "$missing" ]; echo $?)" "no agents/<name>.md for:$missing"
 
+# Agent tool lists stay read-only: a tools line is required and may not grant a shell or file writes
+bad=""
+for f in agents/*.md; do
+	t=$(grep -m 1 -E '^tools:' "$f")
+	if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'Bash|Edit|Write|NotebookEdit'; then bad="$bad $f"; fi
+done
+check "agent-tools-read-only" "$([ -z "$bad" ]; echo $?)" "agents without a tools line or with shell/write tools:$bad"
+
 # Phase headings
 for n in 0 1 2 3 4 5 6; do
 	if grep -q -E "^## Phase $n( |\$)" "$SKILL"; then
