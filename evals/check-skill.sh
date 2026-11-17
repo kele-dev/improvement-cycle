@@ -73,6 +73,11 @@ Sources
 EOF
 check "template-sections" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
 
+# Dimension headings read by the audit brief
+dims=$SKILLDIR/references/dimensions.md
+ndims=$(grep -c -E '^## [1-9]\. ' "$dims")
+check "dimension-headings" "$([ "$ndims" -eq 9 ] && grep -qxF '## Stack detection' "$dims"; echo $?)" "dimensions.md needs 9 numbered '## <n>. ' sections and '## Stack detection'"
+
 # Version and changelog
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 check "readme-version" "$([ -n "$version" ]; echo $?)" "README.md has no 'Version: X.Y.Z' line"
