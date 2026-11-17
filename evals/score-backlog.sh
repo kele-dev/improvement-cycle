@@ -20,33 +20,42 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Validate the answer key: 4 tab-separated columns, file and keyword not empty.
+awk -F'\t' '
+	$1 == "id" || $0 == "" { next }
+	NF < 4 || $3 == "" || $4 == "" { print "error: invalid answer key row " NR ": " $0 > "/dev/stderr"; bad = 1; exit 1 }
+	{ print }
+	END { exit bad }
+' "$EXPECTED" > "$tmp/key" || exit 1
 grep '^| IC-' "$BACKLOG" > "$tmp/rows"
 
-# An expected row is hit when a table row names its file and matches its keyword.
+# Recall is one-to-one: an expected row takes the first untaken row that names its file and matches its keyword.
 hits=0
 n=0
+taken=" "
 while IFS='	' read -r id dim file kw; do
-	[ "$id" = id ] && continue
-	[ -n "$id" ] || continue
 	n=$((n + 1))
-	found=0
+	i=0
 	while IFS= read -r row; do
+		i=$((i + 1))
+		case "$taken" in *" $i "*) continue ;; esac
 		case "$row" in *"$file"*) ;; *) continue ;; esac
-		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then found=1; break; fi
+		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then
+			taken="$taken$i "
+			hits=$((hits + 1))
+			break
+		fi
 	done < "$tmp/rows"
-	hits=$((hits + found))
-done < "$EXPECTED"
+done < "$tmp/key"
 
-# A table row is relevant when it hits any expected row.
+# A table row is relevant when it matches any expected row (file + keyword).
 rows=$(wc -l < "$tmp/rows" | tr -d ' ')
 relevant=0
 while IFS= read -r row; do
 	while IFS='	' read -r id dim file kw; do
-		[ "$id" = id ] && continue
-		[ -n "$id" ] || continue
 		case "$row" in *"$file"*) ;; *) continue ;; esac
 		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then relevant=$((relevant + 1)); break; fi
-	done < "$EXPECTED"
+	done < "$tmp/key"
 done < "$tmp/rows"
 
 echo "RECALL $hits/$n"

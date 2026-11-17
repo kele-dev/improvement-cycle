@@ -17,6 +17,8 @@ Checks for the improvement-cycle skill itself.
   - `license-file`: `LICENSE` exists and starts with `MIT License`.
   - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid.
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
+  - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.
+  - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
 - `scenarios.md`: 10 manual behaviour scenarios, each run in a fresh Claude Code session against a throwaway fixture repo.
 
 ## Before every commit to the skill

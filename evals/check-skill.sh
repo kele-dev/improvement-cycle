@@ -303,6 +303,16 @@ check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 
 sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1
 check "scorer-missing-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for a missing answer key"
 
+# One backlog row satisfies only one expected row
+printf '%s\n' '| IC-001 | P1 | 4.0 | Stability | readFileSync and JSON.parse in handler | app.js:9 | S | proposed | 001 |' > "$root/one.md"
+sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/5$'
+check "scorer-one-to-one" "$?" "score-backlog.sh let one row satisfy two expected rows"
+
+# An invalid answer key row makes the scorer exit 1
+printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\tdb.js\tsql\nD1\tSecurity\tdb.js\t\n' > "$root/badkey.tsv"
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1
+check "scorer-invalid-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for an invalid answer key row"
+
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"
 	exit 0
