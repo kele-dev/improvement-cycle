@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.1.0 (plugin)
+Version: 2.2.0 (plugin)
 
 ## Install
 
@@ -101,6 +101,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - 1.4.0: base-commit validation, deleted-file filter, caps in backlog template, deferral of unpicked items, cost section, README (cycle 004)
 - 1.5.0: new-idea mode: deep web research for extraordinary feature ideas (references/new-idea.md).
 - 1.6.0: read-only audit and research agents, merge/push outcome in reports, state outside the target repo, resume of interrupted cycles, evals/ checks and scenarios, install via git clone (cycle 005)
+- 2.2.0: large-project coverage: architecture hotspots, privacy and compliance, API contracts, scale and cost checks within the 9 dimensions; finding cap 25 for projects above ~500 source files
 - 2.1.0: works in 10 agent harnesses (harness mapping, install.sh, neutrality checks); cycle 001 fixes: State location template line, template-field and literal changelog checks, CI check, LF line endings, resume docs, shell-free auditor
 - 2.0.2: state-write briefs carry full file content and the state files are checked before phase 3 (auditor eval)
 - 2.0.1: delegate state writes when the main session cannot write; stop when reference files cannot be read (eval S1)
