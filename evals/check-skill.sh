@@ -243,6 +243,10 @@ printf '%s\n' "$bench" | grep -qF 'RECALL 3/5' || bench_ok=1
 printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
 check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
 
+# Scorer exits 1 when the answer key is missing
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1
+check "scorer-missing-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for a missing answer key"
+
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"
 	exit 0

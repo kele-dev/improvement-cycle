@@ -12,6 +12,11 @@ if [ -n "$2" ]; then
 	EXPECTED=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 fi
 cd "$(dirname "$0")/.." || exit 1
+if [ ! -f "$EXPECTED" ]; then
+	echo "error: answer key not found: $EXPECTED" >&2
+	echo "usage: sh evals/score-backlog.sh <BACKLOG.md> [expected.tsv]" >&2
+	exit 1
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
