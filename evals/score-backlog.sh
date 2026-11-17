@@ -36,7 +36,7 @@ trap 'rm -rf "$tmp"' EXIT
 validate() { # validate <input> <output>
 	awk -F'\t' '
 		$1 == "id" || $0 == "" { next }
-		NF < 4 || $3 == "" || $4 == "" { print "error: invalid answer key row " NR ": " $0 > "/dev/stderr"; bad = 1; exit 1 }
+		NF < 4 || $1 == "" || $2 == "" || $3 == "" || $4 == "" { print "error: invalid answer key row " NR ": " $0 > "/dev/stderr"; bad = 1; exit 1 }
 		{ print }
 		END { exit bad }
 	' "$1" > "$2"
