@@ -32,7 +32,7 @@ CI runs the same check on every push and pull request (`.github/workflows/check.
 
 ## Running scenarios
 
-Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S10), date, pass or fail, and a short note. Create the fixture repos for S1-S9 with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness).
+Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S10), date, pass or fail, and a short note. Create the fixture repos for S1-S9 with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness). Results of the simulated runs (subagents following the skill with scripted answers) are in docs/improvement/cycles/007-2026-11-17.md; a simulated run cannot verify tool names or real hook behaviour.
 
 ## Benchmark
 
