@@ -194,15 +194,16 @@ check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder wa
 # Audit guard hook (cmd arguments are JSON-escaped command strings)
 guard_ok=0
 mkdir -p "$root/guard/docs/improvement"
-: > "$root/guard/docs/improvement/.audit-active"
 guard_rc() {
-	printf '%s' "{\"tool_input\":{\"command\":\"$1\",\"description\":\"d\"},\"tool_use_id\":\"toolu_1\"}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1
+	printf '%s' "{\"tool_input\":{\"command\":\"$1\",\"description\":\"d\"},\"tool_use_id\":\"toolu_1\"}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
 	return $?
 }
 guard_expect() { # guard_expect <exit code> <json-escaped command>
 	guard_rc "$2"
 	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
 }
+guard_cases() {
+: > "$root/guard/docs/improvement/.audit-active"
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'git commit -m x'
@@ -219,6 +220,15 @@ touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
+}
+guard_cases
+mkdir -p "$root/nonode"
+for t in sh cat find tr sed grep touch rm; do
+	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
+done
+[ -x "$root/nonode/node" ] && guard_ok=1
+GUARD_PATH="$root/nonode" GUARD_SH="$root/nonode/sh" guard_cases
+unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
 else
