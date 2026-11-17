@@ -32,10 +32,10 @@ len=$(printf '%s' "$desc" | wc -c | tr -d ' ')
 check "description-length" "$([ "$len" -le 1024 ]; echo $?)" "description is $len chars (max 1024)"
 
 # Referenced files
-refs=$( (grep -h -o -E '(references|templates|evals)/[A-Za-z0-9_.-]+\.(md|sh)' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
+refs=$( (grep -h -o -E '(references|templates|evals|hooks|agents)/[A-Za-z0-9_.-]+\.(md|sh|json)|install\.sh' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
 missing=""
 for p in $refs; do
-	case "$p" in evals/*) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
+	case "$p" in evals/*|hooks/*|agents/*|install.sh) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
 done
 check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
 
@@ -50,6 +50,46 @@ done <<EOF
 $fields
 EOF
 check "template-fields" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+
+# Template sections required in cycle-report.md
+missing=""
+while IFS= read -r s; do
+	[ -n "$s" ] || continue
+	grep -qxF "## $s" "$tmpl" || missing="$missing $s"
+done <<EOF
+Stack
+Baseline metrics
+Findings summary
+Refuted findings
+Picked items
+Results per item
+After metrics vs baseline
+Blocked / deferred
+Precision
+Next-cycle candidates
+Cost
+New ideas
+Sources
+EOF
+check "template-sections" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+
+# Dimension headings read by the audit brief
+dims=$SKILLDIR/references/dimensions.md
+ndims=$(grep -c -E '^## [1-9]\. ' "$dims")
+check "dimension-headings" "$([ "$ndims" -eq 9 ] && grep -qxF '## Stack detection' "$dims"; echo $?)" "dimensions.md needs 9 numbered '## <n>. ' sections and '## Stack detection'"
+
+# Dimension names: each dimensions.md heading name appears as a template row and in the SKILL.md brief
+dimnames=$(grep -E '^## [1-9]\. ' "$dims" | sed -E 's/^## [1-9]\. //')
+missing=""
+oldifs=$IFS
+IFS='
+'
+for n in $dimnames; do
+	grep -qF "| $n |" "$SKILLDIR/templates/cycle-report.md" || missing="$missing [$n: template]"
+	grep -qF "$n" "$SKILL" || missing="$missing [$n: SKILL.md]"
+done
+IFS=$oldifs
+check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
 
 # Version and changelog
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
@@ -84,6 +124,14 @@ for a in $agents; do
 done
 check "agent-files" "$([ -z "$missing" ]; echo $?)" "no agents/<name>.md for:$missing"
 
+# Agent tool lists stay read-only: a tools line is required and may not grant a shell or file writes
+bad=""
+for f in agents/*.md; do
+	t=$(grep -m 1 -E '^tools:' "$f")
+	if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'Bash|Edit|Write|NotebookEdit'; then bad="$bad $f"; fi
+done
+check "agent-tools-read-only" "$([ -z "$bad" ]; echo $?)" "agents without a tools line or with shell/write tools:$bad"
+
 # Phase headings
 for n in 0 1 2 3 4 5 6; do
 	if grep -q -E "^## Phase $n( |\$)" "$SKILL"; then
@@ -106,6 +154,13 @@ check "harness-table" "$table_ok" "harnesses.md lacks a '| <Name> |' row for one
 
 # Frontmatter name equals skill folder name
 check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
+
+# Agent Skills spec: name format, SKILL.md length, license
+name_val=${name_line#name: }
+check "name-format" "$(printf '%s' "$name_val" | grep -qE '^[a-z0-9]+(-[a-z0-9]+)*$' && [ "${#name_val}" -le 64 ]; echo $?)" "name '$name_val' is not lowercase-hyphen or is longer than 64 chars"
+check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?)" "SKILL.md is more than 500 lines"
+check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
+check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
 
 # Installer checks (all temp dirs live under one root)
 root=$(mktemp -d)
@@ -135,6 +190,118 @@ refuse_ok=0
 [ "$refuse_rc" -eq 1 ] || refuse_ok=1
 grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || refuse_ok=1
 check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder was not refused or the file changed"
+
+crlf_ok=0
+mkdir -p "$root/crlf/.agents/skills/improvement-cycle"
+printf 'name: improvement-cycle\r\n' > "$root/crlf/.agents/skills/improvement-cycle/SKILL.md"
+sh install.sh codex --project "$root/crlf" >/dev/null 2>&1 || crlf_ok=1
+cmp -s "$root/crlf/.agents/skills/improvement-cycle/SKILL.md" "$SKILL" || crlf_ok=1
+check "installer-crlf" "$crlf_ok" "install over a CRLF SKILL.md failed or the installed SKILL.md differs from the source"
+
+# Audit guard hook (cmd arguments are JSON-escaped command strings)
+guard_ok=0
+mkdir -p "$root/guard/docs/improvement"
+guard_rc() {
+	printf '%s' "{\"tool_input\":{\"command\":\"$1\",\"description\":\"d\"},\"tool_use_id\":\"toolu_1\"}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	return $?
+}
+guard_expect() { # guard_expect <exit code> <json-escaped command>
+	guard_rc "$2"
+	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
+}
+guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
+	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
+	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	rc=$?
+	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
+}
+guard_cases() {
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'git commit -m x'
+guard_expect 2 'rm -rf src'
+guard_expect 2 'rm -f -rf src docs/improvement/.audit-active'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn foo . >/dev/null'
+guard_expect 0 'git merge-base --is-ancestor abc HEAD'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 2 '/bin/rm -rf src'
+guard_expect 2 '\\rm -rf src'
+guard_expect 2 'echo $(rm -rf src)'
+guard_expect 2 'sh -c x'
+guard_expect 2 'bash -lc x'
+guard_expect 2 'git -C . commit -m x'
+guard_expect 2 'git -c user.name=x commit -m x'
+guard_expect 2 'touch a'
+guard_expect 2 'ls; mkdir b'
+guard_expect 2 'xargs touch'
+guard_expect 2 '/usr/bin/install x y'
+guard_expect 2 'curl -o f https://example.com'
+guard_expect 2 'curl -sOL https://example.com/f'
+guard_expect 2 'wget https://example.com'
+guard_expect 2 'find . -name x -delete'
+guard_expect 2 'perl -pi -e s/a/b/ f'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_expect 2 'python3 -c \"open('"'"'f'"'"','"'"'w'"'"').write('"'"'x'"'"')\"'
+guard_expect 2 'python3 -c \"import pathlib;pathlib.Path('"'"'f'"'"').write_text('"'"'x'"'"')\"'
+guard_expect 0 'python3 -c \"import json,sys;json.load(open(sys.argv[1]))\" a.json'
+guard_expect 0 'python3 -c \"import yaml,sys;yaml.safe_load(open(sys.argv[1]))\" a.yml'
+guard_expect 0 'node --check x.js'
+guard_expect 0 'curl -sI https://example.com'
+guard_expect 0 'find . -name \"*.md\"'
+guard_expect 0 'git -C . status'
+guard_expect 0 'git log --oneline'
+guard_expect 0 'grep -rn rmdir src'
+guard_expect 0 'grep -rn install src'
+guard_expect 0 'ls scripts/install foo'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 Write file_path docs/improvementX/a.md
+guard_file_expect 2 Write file_path /tmp/x.md
+guard_file_expect 2 MultiEdit file_path README.md
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 Write file_path ""
+guard_file_expect 2 - file_path src/a.js
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
+rm -f "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
+}
+guard_cases
+mkdir -p "$root/nonode"
+for t in sh cat find tr sed grep touch rm; do
+	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
+done
+[ -x "$root/nonode/node" ] && guard_ok=1
+GUARD_PATH="$root/nonode" GUARD_SH="$root/nonode/sh" guard_cases
+unset GUARD_PATH GUARD_SH
+if command -v node >/dev/null 2>&1; then
+	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
+else
+	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
+fi
+grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
+check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
+
+# Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
+bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
+bench_ok=0
+printf '%s\n' "$bench" | grep -qF 'RECALL 3/5' || bench_ok=1
+printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
+check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
+
+# Scorer exits 1 when the answer key is missing
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1
+check "scorer-missing-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for a missing answer key"
 
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"

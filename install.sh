@@ -74,7 +74,7 @@ fi
 
 # Pass 1: refuse before copying anything if an existing folder is not ours.
 printf '%s\n' "$targets" | while IFS= read -r t; do
-  if [ -e "$t" ] && ! grep -qx 'name: improvement-cycle' "$t/SKILL.md" 2>/dev/null; then
+  if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
     echo "error: $t exists and is not an improvement-cycle install; refusing to replace it" >&2
     exit 1
   fi
@@ -83,9 +83,11 @@ done
 # Pass 2: replace each distinct target once.
 printf '%s\n' "$targets" | while IFS= read -r t; do
   if [ -e "$t" ]; then
-    grep -qx 'name: improvement-cycle' "$t/SKILL.md"
-    rm -rf "$t"
+    tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'
   fi
   mkdir -p "$(dirname "$t")"
-  cp -R "$src" "$t"
+  cp -R "$src" "$t.new.$$"
+  if [ -e "$t" ]; then mv "$t" "$t.old.$$"; fi
+  mv "$t.new.$$" "$t"
+  rm -rf "$t.old.$$"
 done

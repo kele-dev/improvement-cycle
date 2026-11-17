@@ -6,6 +6,10 @@ score = Impact x Confidence / Effort
 
 Round to one decimal. Higher is better.
 
+## Hotspot factor
+
+In a git repo, list files by commit count over 6 months with the Hotspots command in `references/dimensions.md` (Architecture and tech debt section), run without its final `| head -15`. Hot files = the top max(3, ceil(10% of listed files)). A finding whose location is a hot file gets score x 1.5, capped at 15, rounded to one decimal; add "hotspot x1.5" to its Evidence. Repo-wide findings, findings with no file, and non-git targets use factor 1. Band is taken from the final score; the dimension cap and feature cap still apply.
+
 ## Impact (1-5)
 
 | Level | Anchor |
@@ -56,6 +60,14 @@ An override needs Confidence >= 2. With Confidence 1, keep the computed band and
 ## Feature cap
 
 Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle. New-idea mode counts as asking for features. For ideas, Impact means user value and Effort means the first slice (see `references/new-idea.md`). Keep the computed score visible; only the band is capped.
+
+## Precision (effective false positives)
+
+A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Audit-only cycles count nothing (no choice was offered).
+
+## Quality budget
+
+Open = status `proposed`, `deferred`, `picked`, `in-progress` or `blocked`. The budget is spent when open P0 > 0 or the previous cycle reverted an item (a revert = a `Status: blocked` line in the previous report's Results per item whose reason contains `revert`). Like an SRE error budget, a spent budget means harden first: it never blocks, it only warns. Record it in the `- Budget:` header line of the cycle report as `open P0 n, open P1 n, reverts last cycle n`, or `n/a (cycle 001)`.
 
 ## Dedupe
 

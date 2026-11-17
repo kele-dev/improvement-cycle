@@ -7,6 +7,7 @@
 - Options: <audit-only | max N items | incremental | new-idea | none>
 - Base commit: <hash at audit time, n/a if not git>
 - State location: <docs/improvement/ in the target repo | other absolute path chosen in phase 0>
+- Budget: <open P0 n, open P1 n, reverts last cycle n | n/a (cycle 001)>
 
 ## Stack
 
@@ -41,6 +42,11 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 | DX/CI-CD/dependencies | | | | | |
 | Observability & ops | | | | | |
 
+## Refuted findings
+
+| Temp ID | Dimension | Title | Reason |
+|---------|-----------|-------|--------|
+
 ## Picked items
 
 | ID | Dimension | Title | Chosen by user |
@@ -66,6 +72,13 @@ Regressions and how they were handled: <none | description, fix or revert commit
 | ID | Status | Reason |
 |----|--------|--------|
 
+## Precision
+
+Shown = items in the phase 3 table. Acted = shown items later picked. Action rate = acted / shown, cumulative over all cycles.
+
+| Dimension | Shown (this cycle) | Acted (this cycle) | Shown (all) | Acted (all) | Action rate (all) |
+|-----------|--------------------|--------------------|-------------|-------------|-------------------|
+
 ## Next-cycle candidates
 
 - <IC-NNN title, priority, why it is next>
@@ -75,6 +88,8 @@ Regressions and how they were handled: <none | description, fix or revert commit
 - Agents launched: <count and types; 0 (inline audit) when none>
 - Tokens (from completion notices): <per agent and total; ? when no usage was shown>
 - Duration: <approximate minutes>
+- Metrics: agents=<N> tokens_k=<total in thousands, or ?> duration_min=<N> items_done=<N> items_blocked=<N>
+- Versus previous cycle: <compare with the previous report's Metrics line, e.g. tokens_k per done item; `no previous Metrics line` when absent>
 
 ## New ideas
 
