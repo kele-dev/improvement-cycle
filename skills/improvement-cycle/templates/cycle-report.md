@@ -42,6 +42,11 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 | DX/CI-CD/dependencies | | | | | |
 | Observability & ops | | | | | |
 
+## Refuted findings
+
+| Temp ID | Dimension | Title | Reason |
+|---------|-----------|-------|--------|
+
 ## Picked items
 
 | ID | Dimension | Title | Chosen by user |

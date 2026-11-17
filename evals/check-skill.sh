@@ -60,6 +60,7 @@ done <<EOF
 Stack
 Baseline metrics
 Findings summary
+Refuted findings
 Picked items
 Results per item
 After metrics vs baseline
