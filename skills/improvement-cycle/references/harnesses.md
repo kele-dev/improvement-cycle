@@ -1,0 +1,52 @@
+# Harness mapping
+
+SKILL.md and the references use capability words (for example "ask the user" or "read-only subagent"). This file maps each capability to the tools of each harness. When the current harness is not listed, or a cell says "unconfirmed", use the capability description and its fallback.
+
+## Capabilities
+
+- **ask the user**: the harness's ask-user tool. Fallback: if none, ask in plain chat and stop the turn until the user answers. A multi-select question becomes a numbered list when the tool has no multi-select; the user replies with numbers or IDs.
+- **read-only subagent**: a subagent whose tools are limited by configuration to read and search (no edit, no shell). Fallback: if none exists, audit group (a) inline and tell the user; groups (b) and (c) use the fallback in the next item.
+- **subagent**: any subagent the harness can launch. Fallback: if the harness has no subagents, do the work inline, sequentially, and tell the user.
+- **shell**: the harness's command tool. Evidence commands need a POSIX shell (Git Bash on Windows). Fallback: without a shell, run grep-style commands with the harness's file search tools.
+- **web search / web fetch**: the harness's web tools. Fallback: without them, use the no-web rule in `references/new-idea.md`.
+- **cheap model / strong model**: model choice for subagents where the harness allows it. Fallback: the default model.
+
+## Table
+
+| Harness | Project skill dir | User skill dir | Ask the user | Subagent (read-only method) | Shell | Web tools |
+|---|---|---|---|---|---|---|
+| Claude Code | .claude/skills | ~/.claude/skills (plugin preferred) | AskUserQuestion | Agent tool; plugin agent or tools allowlist without Bash | Bash (PowerShell on Windows) | WebSearch, WebFetch |
+| Codex CLI | .agents/skills | ~/.agents/skills | request_user_input (unconfirmed) | spawn agents; no per-agent read-only | shell_command | web search (unconfirmed) |
+| Gemini CLI | .agents/skills (or .gemini/skills) | ~/.agents/skills (or ~/.gemini/skills) | ask_user | .gemini/agents/*.md with tools allowlist | run_shell_command (unconfirmed) | google_web_search, web_fetch (unconfirmed) |
+| Cursor | .agents/skills (or .cursor/skills) | ~/.agents/skills (or ~/.cursor/skills) | AskQuestion (unconfirmed) | Task tool; readonly: true | terminal | web search (unconfirmed) |
+| GitHub Copilot | .agents/skills (or .github/skills) | ~/.agents/skills (or ~/.copilot/skills) | ask_user (CLI), askQuestions (VS Code) | task (CLI) / runSubagent (VS Code); tools: read, search | execute | fetch (unconfirmed) |
+| OpenCode | .agents/skills (or .opencode/skills) | ~/.agents/skills (or ~/.config/opencode/skills) | question | subagent; built-in explore is read-only | shell | webfetch (unconfirmed) |
+| Antigravity | .agents/skills | ~/.gemini/config/skills | plain chat (unconfirmed) | invoke_subagent; .agents/agents/<name>.md tools allowlist | run_command | unconfirmed |
+| Kiro | .kiro/skills | ~/.kiro/skills | plain chat (unconfirmed) | use_subagent; custom agent read-only tools | shell | unconfirmed |
+| Cline | .cline/skills | ~/.cline/skills | ask_question | spawn_agent (CLI/Desktop only); not read-only | run_commands | unconfirmed |
+| Amp | .agents/skills | ~/.agents/skills | plain chat (unconfirmed) | Task (unconfirmed); read-only unconfirmed | Bash (unconfirmed) | unconfirmed |
+
+## Phase 1 per harness
+
+- Claude Code: groups (a), (b), (c) run in read-only subagents (`improvement-cycle:auditor` or fallback, see Claude Code notes).
+- Gemini CLI: groups (a), (b), (c) run in read-only subagents from `.gemini/agents` (tools read_file, grep_search).
+- Cursor: groups (a), (b), (c) run in subagents with `readonly: true`.
+- GitHub Copilot: groups (a), (b), (c) run in custom agents with tools read and search.
+- OpenCode: groups (a), (b), (c) run in the built-in read-only `explore` subagent.
+- Antigravity: groups (a), (b), (c) run in agents from `.agents/agents` with a read-only tools allowlist.
+- Kiro: groups (a), (b), (c) run in custom agents with read-only tools.
+- Codex CLI, Cline, Amp: no read-only subagent; group (a) is audited inline and the user is told. Groups (b) and (c) use any subagent with the read-only brief if available, else inline.
+- Gemini CLI, Cursor, GitHub Copilot, Antigravity, Kiro: this skill ships no agent files for them; if no read-only agent is configured in the project or user config, treat the harness like Codex CLI (group (a) inline, tell the user).
+
+## Claude Code notes
+
+- (a) Agent types and models: group (a) uses `improvement-cycle:auditor` (sonnet); fallback `Plan` model `sonnet`, then `Explore` model `sonnet`, then `general-purpose`, and tell the user. Groups (b) and (c) and the new-idea Step 1 summary use `Explore` model `haiku`. Web researcher: `improvement-cycle:web-researcher` (WebSearch and WebFetch only); fallback `Explore` model `sonnet`, then `general-purpose` (tell the user; the no-edit and no-Bash rule is then prose only).
+- (b) Before launching research agents, look up WebSearch and WebFetch with ToolSearch (subagents may not see deferred tools). Use skill `anthropic-skills:deep-research` instead if it is installed.
+- (c) Ask the user with `AskUserQuestion`; multi-select uses `AskUserQuestion` with multiSelect.
+- (d) State writes: when a hook or rule forbids main-session writes, write state files through `orchestrator:haiku-coder` with `TYPE: CREATE` or `TYPE: EDIT`, absolute paths. Put the full file content (or exact old -> new edits) in the brief and require the Write or Edit tool; never ask the executor to copy, move or render a file drafted elsewhere (shell copies are often denied). Before phase 3 asks the user, confirm with Glob or Read that BACKLOG.md and the cycle report exist under the target's docs/improvement/; if either is missing, send the executor a new brief with the full content once, and if it is still missing, tell the user the state files could not be written.
+- (e) Phase 4 execution: load skill `orchestrator:on` and pass the brief; commit through `haiku-coder` with `TYPE: COMMIT`. If not installed, use `superpowers:systematic-debugging` for bugs and `superpowers:test-driven-development` for features and fixes.
+- (f) Without the plugin system, the agents fall back to `Plan` or `Explore` as above.
+
+## Sources
+
+code.claude.com/docs/en/skills, code.claude.com/docs/en/sub-agents, learn.chatgpt.com/docs/build-skills, learn.chatgpt.com/docs/agent-configuration/subagents, geminicli.com/docs/cli/skills/, geminicli.com/docs/tools/ask-user/, geminicli.com/docs/core/subagents/, cursor.com/docs/context/skills, cursor.com/docs/subagents, docs.github.com/en/copilot/concepts/agents/about-agent-skills, docs.github.com/en/copilot/reference/custom-agents-configuration, code.visualstudio.com/docs/agents/run/subagents.md, opencode.ai/docs/skills/, opencode.ai/docs/agents/, antigravity.google/docs/skills, antigravity.google/docs/subagents.md, kiro.dev/docs/skills/, kiro.dev/docs/reference/built-in-tools/, docs.cline.bot/customization/skills, docs.cline.bot/features/subagents, ampcode.com/manual/agent-skills.md

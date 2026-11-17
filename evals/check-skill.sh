@@ -39,11 +39,23 @@ for p in $refs; do
 done
 check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
 
+# Template fields referenced by SKILL.md
+tmpl=$SKILLDIR/templates/cycle-report.md
+fields=$(grep -o -E '`- [A-Z][A-Za-z ]+:`' "$SKILL" | sed 's/`//g' | sort -u)
+missing=""
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	awk -v f="$f" 'index($0,f)==1{found=1} END{exit !found}' "$tmpl" || missing="$missing $f"
+done <<EOF
+$fields
+EOF
+check "template-fields" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+
 # Version and changelog
 version=$(grep -E '^Version: [0-9]+\.[0-9]+\.[0-9]+' "$README" | head -n 1 | sed -E 's/^Version: ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
 check "readme-version" "$([ -n "$version" ]; echo $?)" "README.md has no 'Version: X.Y.Z' line"
 
-if [ -n "$version" ] && grep -q "^- $version:" "$README"; then
+if [ -n "$version" ] && awk -v p="- $version:" 'index($0,p)==1{f=1} END{exit !f}' "$README"; then
 	pass "changelog-version"
 else
 	fail "changelog-version" "no changelog line starting '- $version:' in README.md"
@@ -80,6 +92,49 @@ for n in 0 1 2 3 4 5 6; do
 		fail "phase-$n-heading" "'## Phase $n' heading missing in SKILL.md"
 	fi
 done
+
+# Harness neutrality: no Claude-only names outside harnesses.md
+neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills/improvement-cycle | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
+check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
+
+# Harness table: one row per harness in harnesses.md
+table_ok=0
+for h in "Claude Code" "Codex CLI" "Gemini CLI" "Cursor" "GitHub Copilot" "OpenCode" "Antigravity" "Kiro" "Cline" "Amp"; do
+	grep -q -E "^\| $h \|" "$SKILLDIR/references/harnesses.md" || table_ok=1
+done
+check "harness-table" "$table_ok" "harnesses.md lacks a '| <Name> |' row for one of the 10 harnesses"
+
+# Frontmatter name equals skill folder name
+check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
+
+# Installer checks (all temp dirs live under one root)
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+
+mkdir -p "$root/dry"
+dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
+check "installer-dry-run" "$([ "$dry_lines" -eq 10 ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected 10)"
+
+copy="$root/with space"
+mkdir -p "$copy"
+copy_ok=0
+sh install.sh all --project "$copy" >/dev/null 2>&1 || copy_ok=1
+for d in .agents .claude .kiro .cline; do
+	[ -f "$copy/$d/skills/improvement-cycle/SKILL.md" ] || copy_ok=1
+done
+sh install.sh all --project "$copy" >/dev/null 2>&1 || copy_ok=1
+[ ! -e "$copy/.agents/skills/improvement-cycle/improvement-cycle" ] || copy_ok=1
+check "installer-copy" "$copy_ok" "install all failed, SKILL.md missing, or nested improvement-cycle folder created"
+
+foreign="$root/foreign"
+mkdir -p "$foreign/.agents/skills/improvement-cycle"
+printf 'name: other\n' > "$foreign/.agents/skills/improvement-cycle/SKILL.md"
+refuse_rc=0
+sh install.sh codex --project "$foreign" >/dev/null 2>&1 || refuse_rc=$?
+refuse_ok=0
+[ "$refuse_rc" -eq 1 ] || refuse_ok=1
+grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || refuse_ok=1
+check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder was not refused or the file changed"
 
 if [ "$fails" -eq 0 ]; then
 	echo "CHECK: PASS"

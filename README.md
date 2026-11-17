@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.0.2 (plugin)
+Version: 2.1.0 (plugin)
 
 ## Install
 
@@ -14,7 +14,7 @@ Version: 2.0.2 (plugin)
 /plugin install improvement-cycle@kele-dev
 ```
 
-The repository is private, so git on the machine needs read access to it.
+The `kele-dev` marketplace lives in the kele-dev/Claude-Orchestrator-Skill repository and lists this plugin; this repository holds the plugin source. Both repositories are private, so git on the machine needs read access to them.
 
 ## Update
 
@@ -26,15 +26,31 @@ The repository is private, so git on the machine needs read access to it.
 /plugin update improvement-cycle@kele-dev
 ```
 
-## Without the plugin system
+## Other harnesses
 
-Copy `skills/improvement-cycle` to `~/.claude/skills`; the audit and research agents then fall back to Plan/Explore.
+Install into one harness with `sh install.sh <id> --project <repo>` (or `--user` for the home folder); `sh install.sh all` installs every harness. Use `--dry-run` to print the target folders without writing.
+
+| Harness | Install command | Read-only audit agents |
+| --- | --- | --- |
+| Claude Code | `sh install.sh claude --project <repo>` or `--user` | plugin agents |
+| Codex CLI | `sh install.sh codex --project <repo>` or `--user` | no (group a inline) |
+| Gemini CLI | `sh install.sh gemini --project <repo>` or `--user` | yes |
+| Cursor | `sh install.sh cursor --project <repo>` or `--user` | yes |
+| GitHub Copilot | `sh install.sh copilot --project <repo>` or `--user` | yes |
+| OpenCode | `sh install.sh opencode --project <repo>` or `--user` | yes |
+| Antigravity | `sh install.sh antigravity --project <repo>` or `--user` | yes |
+| Kiro | `sh install.sh kiro --project <repo>` or `--user` | yes |
+| Cline | `sh install.sh cline --project <repo>` or `--user` | no (group a inline) |
+| Amp | `sh install.sh amp --project <repo>` or `--user` | no (group a inline) |
+
+`.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode, Antigravity and Amp. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
 
 ## Layout
 
 - `.claude-plugin/` plugin manifest
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
 - `agents/` read-only auditor and web-researcher agents
+- `install.sh` installs the skill into other harness skill folders
 - `evals/` static checks and manual scenarios
 
 ## Usage
@@ -44,6 +60,7 @@ Copy `skills/improvement-cycle` to `~/.claude/skills`; the audit and research ag
 - Audit only: "audit saja" (no code changes)
 - Limit: "maksimal 3 item" (at most 3 picked items)
 - Incremental: "incremental" (only files changed since the last cycle's base commit)
+- Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
 - Monorepo: detected automatically; each package gets a smoke check
 
@@ -72,7 +89,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 
 ## Requirements
 
-- Git Bash on Windows (or any POSIX shell)
+- POSIX shell (Git Bash on Windows) for evidence commands and install.sh
 - Optional: an orchestrator skill for item execution
 
 ## Changelog
@@ -84,6 +101,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - 1.4.0: base-commit validation, deleted-file filter, caps in backlog template, deferral of unpicked items, cost section, README (cycle 004)
 - 1.5.0: new-idea mode: deep web research for extraordinary feature ideas (references/new-idea.md).
 - 1.6.0: read-only audit and research agents, merge/push outcome in reports, state outside the target repo, resume of interrupted cycles, evals/ checks and scenarios, install via git clone (cycle 005)
+- 2.1.0: works in 10 agent harnesses (harness mapping, install.sh, neutrality checks); cycle 001 fixes: State location template line, template-field and literal changelog checks, CI check, LF line endings, resume docs, shell-free auditor
 - 2.0.2: state-write briefs carry full file content and the state files are checked before phase 3 (auditor eval)
 - 2.0.1: delegate state writes when the main session cannot write; stop when reference files cannot be read (eval S1)
 - 2.0.0: packaged as a Claude Code plugin with read-only auditor and web-researcher agents
