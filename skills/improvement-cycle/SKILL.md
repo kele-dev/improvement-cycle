@@ -1,6 +1,7 @@
 ---
 name: improvement-cycle
 description: Use when the user asks to improve, audit, harden, optimize, or level up an existing project, run an improvement cycle, find what to fix or build next, review a codebase across security, performance, stability, UI/UX, tests, CI/CD or observability, continue a previous improvement cycle, or focus a cycle on chosen dimensions (e.g. "security saja", "focus on performance"), or generate extraordinary feature ideas with web research ("new idea", "ide baru", "fitur luar biasa"). Also triggers on Indonesian requests such as "improvement", "perbaiki", "optimasi", "keamanan", "tingkatkan", "lanjutkan siklus perbaikan", "apa yang perlu diperbaiki".
+license: MIT
 ---
 
 # Improvement Cycle

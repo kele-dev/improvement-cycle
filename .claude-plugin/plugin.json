@@ -3,6 +3,7 @@
   "description": "Audits a project across 9 dimensions with evidence, lets the user pick items, and executes them one commit each.",
   "version": "2.2.0",
   "author": { "name": "kele-dev" },
+  "license": "MIT",
   "homepage": "https://github.com/kele-dev/improvement-cycle",
   "repository": "https://github.com/kele-dev/improvement-cycle",
   "keywords": ["audit", "improvement", "code-review", "backlog"]

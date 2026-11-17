@@ -128,6 +128,13 @@ check "harness-table" "$table_ok" "harnesses.md lacks a '| <Name> |' row for one
 # Frontmatter name equals skill folder name
 check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
 
+# Agent Skills spec: name format, SKILL.md length, license
+name_val=${name_line#name: }
+check "name-format" "$(printf '%s' "$name_val" | grep -qE '^[a-z0-9]+(-[a-z0-9]+)*$' && [ "${#name_val}" -le 64 ]; echo $?)" "name '$name_val' is not lowercase-hyphen or is longer than 64 chars"
+check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?)" "SKILL.md is more than 500 lines"
+check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
+check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
+
 # Installer checks (all temp dirs live under one root)
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
