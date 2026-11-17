@@ -51,7 +51,7 @@ EXIT: cycle report exists with Stack and Baseline metrics filled, git state deci
    - (a) Security + Stability/reliability + Observability/ops. A read-only subagent (strong model; read-only tools only, no shell, so injected repo text cannot run commands); if the harness has none, audit group (a) inline and tell the user. Before launching it, run the shell-only read-only evidence commands for its FOCUS dimensions from `dimensions.md` yourself (secrets scan, `git ls-files` sensitive-file check, `git log` failure history; the dependency audit is already in the baseline) and paste their trimmed output into its brief.
    - (b) Performance + Code quality & tests + DX/CI-CD/dependencies. A read-only subagent if available (cheap model); else any subagent with the read-only brief, and tell the user.
    - (c) UI + UX & accessibility + New features. A read-only subagent if available (cheap model); else any subagent with the read-only brief, and tell the user. If the project has no UI, group (c) covers New features only. In new-idea mode drop New features from (c)'s brief (do not launch (c) if nothing remains); the main session runs `<skill-dir>/references/new-idea.md` itself. If the harness has no subagents, audit all FOCUS groups inline, sequentially.
-2. Give each agent this brief, filled in with its dimensions, stack, baseline numbers, and trust state:
+2. Give each agent this brief, filled in with its dimensions, stack, baseline numbers, trust state and cap (15 findings; 25 when the audited files exceed ~500 source files, counting the changed-file list in incremental mode):
 
 ```
 Read-only audit. Do NOT edit files. Dimensions: <list>. Stack: <stack>.
@@ -69,7 +69,7 @@ Return a list of findings. REQUIRED fields per finding:
 - effort: S | M | L
 - confidence: 1-3 (3 = reproduced or read in code, 1 = suspicion)
 Feature ideas come only from code, README, TODO/FIXME, and gaps; label them "proposal".
-Cap at 15 findings, highest impact first. Report dimensions with no findings explicitly.
+Cap at <cap> findings, highest impact first. Report dimensions with no findings explicitly.
 ```
 
 3. Collect the results. Drop any finding missing evidence or a required field; re-query the agent once if many are incomplete.

@@ -4,6 +4,8 @@ All audit commands are read-only; the baseline test/build/lint commands in the S
 
 Run evidence commands with the shell (a POSIX shell; Git Bash on Windows). They use POSIX syntax (`2>/dev/null`, brace expansion, `grep -P`) and fail in PowerShell or cmd.
 
+Paths like `src` in the commands are examples: replace them with the project's real source directories (or each package's directory in a monorepo).
+
 ## Stack detection
 
 | Manifest | Stack | Test | Build | Lint / typecheck | Smoke check |
@@ -34,6 +36,7 @@ Inspect:
 - Hot loops, repeated computation, sync I/O in request paths, missing caching.
 - Frontend: bundle size, unused dependencies, unoptimized images, no code splitting/lazy loading, render churn.
 - Build and startup time; memory growth.
+- Scale and cost: behaviour under 10x data or traffic (unbounded queues, in-memory aggregation of full tables, fan-out calls), oversized cloud resources, no autoscaling limits, expensive queries on hot paths.
 
 Signals: queries inside loops, `await` in loops over independent work, large JSON payloads, huge bundles (>500 KB gzip main), slow tests.
 
@@ -43,6 +46,7 @@ Evidence:
 - Go: `go test -bench . -run ^$ ./...` if benchmarks exist.
 - SQL: `grep -rniE "select \*|\.all\(\)|findAll\(" src`; list migrations for missing `index`.
 - Any: `du -sh dist build node_modules`; `find . -size +1M -not -path "./.git/*" -not -path "*/node_modules/*"`.
+- Scale/cost: `grep -rniE "readFileSync|\.toArray\(\)|fetchall\(\)|SELECT COUNT\(\*\)" src`; review infra files (`*.tf`, `docker-compose*.yml`, k8s manifests) for instance sizes, replica counts and missing resource limits.
 
 ## 2. Security
 
@@ -52,8 +56,9 @@ Inspect:
 - Secrets in repo or git history; `.env` committed; keys in client code.
 - Input validation, CORS, security headers, CSRF, rate limiting, file upload handling.
 - Vulnerable or abandoned dependencies; insecure Docker (root user, `latest` tags).
+- Privacy and compliance: personal data (PII) stored or logged without need, no retention or deletion path, no consent or audit log for sensitive actions, data sent to third parties; note applicable rules (GDPR, UU PDP) only when the project's users or README indicate them.
 
-Signals: string-concatenated queries, `eval`/`exec`/`shell=True`, `innerHTML`/`dangerouslySetInnerHTML`, `Access-Control-Allow-Origin: *` with credentials, routes without auth middleware, hardcoded tokens.
+Signals: string-concatenated queries, `eval`/`exec`/`shell=True`, `innerHTML`/`dangerouslySetInnerHTML`, `Access-Control-Allow-Origin: *` with credentials, routes without auth middleware, hardcoded tokens, PII fields (email, phone, NIK, address) in logs or analytics events.
 
 Evidence:
 - Node: `npm audit --json`; Python: `pip-audit`; Go: `govulncheck ./...`; Rust: `cargo audit`; PHP: `composer audit`; .NET: `dotnet list package --vulnerable --include-transitive`; Flutter: `flutter pub outdated`; Ruby: `bundle audit`.
@@ -63,6 +68,7 @@ Evidence:
 - Authz coverage (Express-style; adapt to the framework): `grep -rnE "(app|router)\.(get|post|put|patch|delete)\(" src` then check each route has auth middleware.
 - Docker: `grep -nE "^USER|:latest|^FROM" Dockerfile*` (root user, unpinned tags).
 - Report secret VALUES redacted (first 4 chars only).
+- Privacy: `grep -rniE "(email|phone|nik|address|birth|ssn).*(log|console|track|analytics)" src`; `grep -rniE "retention|delete.*(account|user)|gdpr|consent|audit.?log" src docs`.
 
 ## 3. Stability / reliability
 
@@ -72,6 +78,7 @@ Inspect:
 - Null/edge-case handling, race conditions, resource leaks (files, connections, listeners).
 - Data integrity: transactions, migrations, backups, validation at boundaries.
 - Graceful shutdown, health of background jobs.
+- API contracts and compatibility: public or cross-service APIs without versioning, breaking changes to request/response shapes, events or DB columns without a deprecation path, missing contract or schema tests.
 
 Signals: empty `catch {}`, `except: pass`, HTTP calls without timeout, multi-step writes without transaction, `TODO: handle error`.
 
@@ -82,6 +89,7 @@ Evidence:
 - Transactions: `grep -rniE "transaction|commit\(|rollback" src` compared with multi-step writes.
 - Test failures from baseline; flaky tests: rerun failing test twice (`npm test -- --runInBand`, `pytest -x` twice, or `pytest --count=2` only if pytest-repeat is installed) if configured.
 - `git log --since="3 months ago" -i -E --grep="fix|crash|hotfix" --oneline` for recurring failure areas.
+- API contracts: `git ls-files | grep -iE "openapi|swagger|\.proto$|schema\.(json|graphql)"`; `git log --since="6 months ago" --oneline -- <those files>` for changes; check that routes or handlers carry a version (`/v1/`, `api-version`).
 
 ## 4. New features
 
@@ -136,6 +144,7 @@ Inspect:
 - Test coverage gaps in critical paths; missing tests for recent bug fixes; flaky or skipped tests.
 - Lint/type errors and warnings; dead code; duplicated logic; very large files/functions.
 - Naming, module boundaries, circular dependencies, `any`/untyped usage.
+- Architecture and tech debt: layering violations (UI or handlers calling the database directly), god modules, high coupling between packages, hotspots that change often and break often.
 
 Signals: coverage < 60% on core modules, `.skip`/`xit`, files > 500 lines, many `@ts-ignore`, TODO density.
 
@@ -146,6 +155,7 @@ Evidence:
 - `grep -rnE "@ts-ignore|as any|# type: ignore" src | wc -l`
 - `find src -name "*.*" -type f | xargs wc -l | sort -rn | head -15`
 - `git ls-files | grep -iE "test|spec"` to see whether tests exist at all.
+- Hotspots: `git log --since="6 months ago" --name-only --format= | grep -v '^$' | sort | uniq -c | sort -rn | head -15` cross-checked with the fix-commit list from Stability; files high in both are architecture findings.
 
 ## 8. DX, CI/CD and dependencies
 
