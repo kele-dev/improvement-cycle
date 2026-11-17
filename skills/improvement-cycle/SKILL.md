@@ -113,6 +113,7 @@ EXIT: user has explicitly chosen items (or chose none, or the mode is audit-only
 
 1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying the uncommitted state files when `<state>` is inside the target repo; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (see phase 0 step 4).
 2. For each picked item, one at a time, highest priority first:
+   - For a `proposal` row whose Evidence names `record: cycles/<file>#<IC-ID>`, read that block from that report first and use its first slice and verify command; execute only the first slice.
    - If an orchestration skill is installed (see `references/harnesses.md`), load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change). The per-item commit in step 4 is an explicit instruction of this workflow and overrides the orchestration skill's default "do not commit"; commit through that skill's commit step.
    - Otherwise do the work directly: use an installed debugging or test-driven-development skill if available; else write a failing check first, then fix.
 3. Run the item's verify command. Pass is required before commit.
