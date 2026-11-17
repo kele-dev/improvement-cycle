@@ -2,7 +2,7 @@
 
 Checks for the improvement-cycle skill itself.
 
-- `check-skill.sh`: static checks (frontmatter, description length, referenced files, README version and changelog, phase headings). Run it from any directory.
+- `check-skill.sh`: static checks (frontmatter, description length, referenced files, template fields referenced by SKILL.md, README version and changelog, phase headings). Run it from any directory.
 - `scenarios.md`: 9 manual behaviour scenarios, each run in a fresh Claude Code session against a throwaway fixture repo.
 
 ## Before every commit to the skill
