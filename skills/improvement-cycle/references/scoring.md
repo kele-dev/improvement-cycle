@@ -65,6 +65,10 @@ Findings in dimension "New features" are capped at P2 unless the user explicitly
 
 A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Audit-only cycles count nothing (no choice was offered).
 
+## Quality budget
+
+Open = status `proposed`, `deferred`, `picked`, `in-progress` or `blocked`. The budget is spent when open P0 > 0 or the previous cycle reverted an item (a revert = a `Status: blocked` line in the previous report's Results per item whose reason contains `revert`). Like an SRE error budget, a spent budget means harden first: it never blocks, it only warns. Record it in the `- Budget:` header line of the cycle report as `open P0 n, open P1 n, reverts last cycle n`, or `n/a (cycle 001)`.
+
 ## Dedupe
 
 Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation).
