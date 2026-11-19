@@ -37,10 +37,10 @@ len=$(printf '%s' "$desc" | wc -c | tr -d ' ')
 check "description-length" "$([ "$len" -le 1024 ]; echo $?)" "description is $len chars (max 1024)"
 
 # Referenced files
-refs=$( (grep -h -o -E '(references|templates|evals|hooks|agents)/[A-Za-z0-9_.-]+\.(md|sh|json)|install\.sh' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
+refs=$( (grep -h -o -E '(references|templates|evals|hooks|agents|scripts)/[A-Za-z0-9_.-]+\.(md|sh|json|mjs|js)|install\.sh' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
 missing=""
 for p in $refs; do
-	case "$p" in evals/*|hooks/*|agents/*|install.sh) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
+	case "$p" in evals/*|hooks/*|agents/*|scripts/*|install.sh) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
 done
 check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
 
@@ -166,7 +166,8 @@ check "name-format" "$(printf '%s' "$name_val" | grep -qE '^[a-z0-9]+(-[a-z0-9]+
 check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?)" "SKILL.md is more than 500 lines"
 check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
-check "dashboard-documented" "$([ "$(grep -c 'DASHBOARD.md' "$SKILL")" -ge 3 ]; echo $?)" "SKILL.md mentions DASHBOARD.md fewer than 3 times (phase 0, phase 3, phase 6)"
+phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
+check "dashboard-documented" "$(phase_text 0 | grep -q 'DASHBOARD.md' && phase_text 6 | grep -q 'DASHBOARD.md'; echo $?)" "the Phase 0 and Phase 6 sections of SKILL.md must both mention DASHBOARD.md"
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
@@ -192,7 +193,8 @@ trap 'rm -rf "$root"' EXIT
 
 mkdir -p "$root/dry"
 dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
-check "installer-dry-run" "$([ "$dry_lines" -eq 10 ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected 10)"
+expected_lines=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh | wc -w | tr -d ' ')
+check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
 
 copy="$root/with space"
 mkdir -p "$copy"
