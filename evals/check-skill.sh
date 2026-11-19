@@ -5,6 +5,11 @@ cd "$(dirname "$0")/.." || exit 1
 fails=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
+skips=""
+# skip <name> <reason>: counted; with CHECK_STRICT=1 a skip is a failure
+skip() {
+	if [ "${CHECK_STRICT:-0}" = 1 ]; then fail "$1" "skipped ($2) and CHECK_STRICT=1"; else echo "SKIP $1: $2"; skips="$skips $1"; fi
+}
 check() { # check <name> <condition-exit-status> <reason>
 	if [ "$2" -eq 0 ]; then pass "$1"; else fail "$1" "$3"; fi
 }
@@ -166,7 +171,7 @@ if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
 else
-	echo "SKIP backlog-mcp-selftest: node not found"
+	skip backlog-mcp-selftest "node not found"
 fi
 
 # Frontmatter keys limited to the open Agent Skills spec
@@ -178,7 +183,7 @@ if command -v claude >/dev/null 2>&1; then
 	claude plugin validate . >/dev/null 2>&1
 	check "plugin-validate" "$?" "claude plugin validate . failed"
 else
-	echo "SKIP plugin-validate: claude command not found"
+	skip plugin-validate "claude command not found"
 fi
 
 # Installer checks (all temp dirs live under one root)
@@ -355,7 +360,7 @@ sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 
 check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
 
 if [ "$fails" -eq 0 ]; then
-	echo "CHECK: PASS"
+	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi
 	exit 0
 fi
 echo "CHECK: FAIL"

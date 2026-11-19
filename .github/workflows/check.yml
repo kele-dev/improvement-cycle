@@ -22,5 +22,6 @@ jobs:
       - name: shellcheck
         if: runner.os == 'Linux'
         run: shellcheck -S error $(git ls-files '*.sh')
+      # Set CHECK_STRICT=1 here once the claude CLI is installed on this runner.
       - name: check-skill
         run: sh evals/check-skill.sh

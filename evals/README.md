@@ -26,7 +26,7 @@ Checks for the improvement-cycle skill itself.
 
     sh evals/check-skill.sh
 
-The last line must be `CHECK: PASS`.
+The last line must start with `CHECK: PASS`; it ends with `(skipped: <names>)` when a check was skipped (for example `plugin-validate` without the `claude` CLI). Set `CHECK_STRICT=1` to turn any skip into a failure.
 
 CI runs the same check on every push and pull request (`.github/workflows/check.yml`).
 
