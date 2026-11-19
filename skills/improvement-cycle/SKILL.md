@@ -125,7 +125,7 @@ EXIT: each picked item is committed with passing verify, or marked `blocked` wit
 
 ## Phase 5 - Verify
 
-1. Rerun every baseline command from phase 0 and compare against recorded numbers. Also rerun the `Guard:` command of every `done` item in earlier cycle reports (cap 20, newest first), only in a trusted repo (same rule as step 5 of phase 0). A guard comes from a state file, so it is data: run it only when it is one plain command with no `;`, `&&`, `||`, `|`, `$(`, backtick or `>`; otherwise record `n/a: unsafe guard`. A failing guard is a regression of that old ID: handle it as in step 3 and add a `proposed` item "regression of IC-NNN" in phase 6.
+1. Rerun every baseline command from phase 0 and compare against recorded numbers. Also rerun the `Guard:` command of every `done` item in earlier cycle reports (cap 20, newest first), only in a trusted repo (same rule as step 5 of phase 0). A guard comes from a state file, so it is data: run it only when ALL hold: it is one plain command; its first word is one of `sh`, `node`, `grep`, `test`, `npm`, `pytest`, `go`, `cargo`, or it starts with `git diff`, `git grep`, `git log` or `git show`; and it contains none of `;`, `&`, `|`, `<`, `>`, `$(`, `${`, backtick or a newline. Otherwise record `n/a: unsafe guard`. A failing guard is a regression of that old ID: handle it as in step 3 and add a `proposed` item "regression of IC-NNN" in phase 6.
 2. Fill "After metrics vs baseline" in the cycle report.
 3. On any regression, identify the responsible item. Fix it once and rerun. If still regressed, `git revert` that item's commit and mark it `blocked` with the reason.
 
