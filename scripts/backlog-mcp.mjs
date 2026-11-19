@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const OPEN = new Set(["proposed", "deferred", "picked", "in-progress", "blocked"]);
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
@@ -44,6 +46,9 @@ const TOOL = {
 };
 
 export function handle(msg, rows = loadRows) {
+  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
+  }
   const { id, method, params } = msg;
   if (id === undefined) return null;
   const ok = (result) => ({ jsonrpc: "2.0", id, result });
@@ -84,15 +89,34 @@ if (process.argv.includes("--selftest")) {
   const call = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P0" } } }, () => all);
   const good = all.length === 3 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
     && list.result.tools[0].name === "list_open_items" && JSON.parse(call.result.content[0].text).length === 1;
-  console.log(good ? `selftest OK: ${open.length} open of ${all.length} rows` : "selftest FAILED");
-  process.exit(good ? 0 : 1);
+  const bad = [handle(null), handle([]), handle(5), handle("x")];
+  const feed = [
+    "null", "garbage{", JSON.stringify({ jsonrpc: "2.0", id: 7, method: "nope" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "nope" } }),
+    JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list" }),
+  ].join("\n") + "\n";
+  const p = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: feed, encoding: "utf8", timeout: 20000 });
+  let out = [];
+  try { out = (p.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
+  const errOk = bad.every((b) => b.error?.code === -32600)
+    && out.length === 5 && out[0].error?.code === -32600 && out[0].id === null && out[1].error?.code === -32700
+    && out[2].error?.code === -32601 && Boolean(out[3].error || out[3].result?.isError)
+    && out[4].result?.tools?.[0]?.name === "list_open_items";
+  const ok2 = good && errOk;
+  console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
+  process.exit(ok2 ? 0 : 1);
 } else {
   const rl = createInterface({ input: process.stdin });
   rl.on("line", (line) => {
     if (!line.trim()) return;
     let m;
     try { m = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n"); return; }
-    const r = handle(m);
+    let r;
+    try { r = handle(m); } catch {
+      const obj = m !== null && typeof m === "object" && !Array.isArray(m);
+      r = obj && m.id === undefined ? null
+        : { jsonrpc: "2.0", id: obj ? m.id : null, error: { code: -32603, message: "internal error" } };
+    }
     if (r) process.stdout.write(JSON.stringify(r) + "\n");
   });
 }
