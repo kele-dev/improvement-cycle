@@ -58,6 +58,7 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 - Commit: <hash> `improve(<dimension>): <title>`
 - Files changed: <list>
 - Verify: `<command>` -> <result>
+- Guard: `<the same verify command if it is a single repeatable command, else n/a>`
 - Status: done | blocked (<reason>)
 
 ## After metrics vs baseline
