@@ -1,7 +1,7 @@
 # Improvement Backlog
 
 Project: improvement-cycle (Claude Code plugin)
-Last updated: 2026-11-17 (cycle 007)
+Last updated: 2026-11-19 (cycle 008)
 
 Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability/data integrity) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
 
@@ -35,6 +35,11 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 | IC-049 | P1 | 6.0 | Code quality & tests | Audit-only phase 3 is ambiguous: scenario S3 run printed neither the top-10 table nor the no-items note | SKILL.md phase 3 step 1 shows the top 10, step 2 says audit-only skips the question; evals/scenarios.md S3 Expected expects a note that no items were picked; cycles/007-2026-11-17.md S3 | S | proposed | 007 |
 | IC-050 | P1 | 9.0 | Code quality & tests | Hotspot factor is applied inconsistently when every file has the same commit count | references/scoring.md:11 hot files = top max(3, ceil(10%)); cycle 007 runs S1, S3, S4, S5, S6, S7 had 1 commit per file: S1 applied x1.5 (IC-001 reached P0 only through it), the others used factor 1 | S | proposed | 007 |
 | IC-051 | P2 | 3.0 | UX & accessibility | Phase 0 step 0 asks for the state location even when target and cwd are the same folder, so both options are identical | SKILL.md phase 0 step 0 `target docs/improvement/ or the cwd`; cycle 007 run S9 offered two identical options | S | proposed | 007 |
+| IC-052 | P1 | 9.0 | New features | proposal (safe bet): portability gate: check-skill.sh validates frontmatter keys against the open skill spec and runs `claude plugin validate` when available | evals/check-skill.sh:156-162; https://agentskills.io/ ; record: cycles/008-2026-11-19.md#IC-052 (done: commit 3007e10) | S | done | 008 |
+| IC-053 | P1 | 8.0 | New features | proposal (ambitious): regression guards: done items keep their verify command as a guard that later cycles rerun | skills/improvement-cycle/SKILL.md:127; https://codescene.ta.philips.com/docs/guides/technical/augmented-analysis.html ; record: cycles/008-2026-11-19.md#IC-053 (done: commit a5f458e) | S | done | 008 |
+| IC-054 | P1 | 6.0 | New features | proposal (safe bet): health trend table over the last 3 cycles in the report | skills/improvement-cycle/templates/cycle-report.md:63; https://codescene.com/blog/measure-code-health-of-your-codebase ; record: cycles/008-2026-11-19.md#IC-054 (done: commit 9c3f383) | S | done | 008 |
+| IC-055 | P1 | 4.0 | New features | proposal (ambitious): async picking dashboard (DASHBOARD.md checkboxes offered as picks in phase 3) | skills/improvement-cycle/SKILL.md phase 6 step 3; https://docs.renovatebot.com/faq ; record: cycles/008-2026-11-19.md#IC-055 | M | deferred | 008 |
+| IC-056 | P3 | 1.5 | New features | proposal (moonshot): backlog as a read-only MCP server | templates/backlog.md:8; https://nikiforovall.blog/ai/2025/08/09/tech-debt-master.html ; record: cycles/008-2026-11-19.md#IC-056 | M | deferred | 008 |
 
 ## Archive
 
