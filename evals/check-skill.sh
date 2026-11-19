@@ -298,6 +298,9 @@ guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
 guard_file_expect 2 Write file_path ""
 guard_file_expect 2 - file_path src/a.js
 guard_expect 0 'rm -f docs/improvement/.audit-active'
+guard_expect 0 "rm -f $root/guard/docs/improvement/.audit-active"
+guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+guard_expect 2 "rm -f $root/guard/docs/improvement/.audit-active other.txt"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
