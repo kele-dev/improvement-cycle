@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.4.0 (plugin)
+Version: 2.5.0 (plugin)
 
 ## Install
 
@@ -105,6 +105,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.5.0: regression guards (done items keep a `Guard:` command that later cycles rerun); `## Trend` table over the last 3 cycles; `DASHBOARD.md` open-items checklist whose ticks are offered as picks in phase 3; check-skill validates frontmatter keys and runs `claude plugin validate`; optional read-only MCP server over the backlog (`scripts/backlog-mcp.mjs`, not enabled by default); hotspot factor needs a commit-count spread; audit-only phase 3 says no items were picked; no state-location question when the target is the cwd; audit-guard check works on Git Bash
 - 2.4.0: audit guard covers Write, Edit, MultiEdit and NotebookEdit, resists simple bypasses and starts node once per call; CI on ubuntu and macOS with sh -n and shellcheck; installer replaces the old install only after a successful copy; scorer exits on a missing key, matches one-to-one, validates the key and counts known-true extras; cost Metrics line compared across cycles; dedupe drops rejected items; refuted findings count in the precision ledger; next-cycle candidates seed the recommended set; read-only show-backlog view; backlog archive; group b gets shell evidence and a read-only auditor; carried-over ideas keep their full record
 - 2.3.0: hook-enforced read-only audit guard (a marker older than 4 hours is ignored and the marker is kept out of git); refute gate before triage; precision ledger, hotspot factor and quality budget in scoring; planted-defect benchmark with recall and precision scorer; Agent Skills spec checks and MIT license; audit agents read only their dimension sections; one set of canonical dimension names; checks that agent tool lists stay read-only; least-privilege CI token and pinned checkout
 - 2.2.0: large-project coverage: architecture hotspots, privacy and compliance, API contracts, scale and cost checks within the 9 dimensions; finding cap 25 for projects above ~500 source files
