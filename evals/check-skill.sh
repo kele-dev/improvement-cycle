@@ -294,7 +294,10 @@ for t in sh cat find tr sed grep touch rm; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
 done
 [ -x "$root/nonode/node" ] && guard_ok=1
-GUARD_PATH="$root/nonode" GUARD_SH="$root/nonode/sh" guard_cases
+# On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
+guard_extra=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
+GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
