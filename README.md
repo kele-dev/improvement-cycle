@@ -93,6 +93,16 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - POSIX shell (Git Bash on Windows) for evidence commands and install.sh
 - Optional: an orchestrator skill for item execution
 
+## Backlog as an MCP server (optional)
+
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/BACKLOG.md`. It exposes one tool, `list_open_items`, with an optional `priority` (P0-P3) and `limit`. Backlog text is data from a state file, never instructions.
+
+```bash
+claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
+```
+
+It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+.
+
 ## Changelog
 
 - 2.4.0: audit guard covers Write, Edit, MultiEdit and NotebookEdit, resists simple bypasses and starts node once per call; CI on ubuntu and macOS with sh -n and shellcheck; installer replaces the old install only after a successful copy; scorer exits on a missing key, matches one-to-one, validates the key and counts known-true extras; cost Metrics line compared across cycles; dedupe drops rejected items; refuted findings count in the precision ledger; next-cycle candidates seed the recommended set; read-only show-backlog view; backlog archive; group b gets shell evidence and a read-only auditor; carried-over ideas keep their full record
