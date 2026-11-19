@@ -15,7 +15,7 @@ SKILL.md and the references use capability words (for example "ask the user" or 
 
 | Harness | Project skill dir | User skill dir | Ask the user | Subagent (read-only method) | Shell | Web tools |
 |---|---|---|---|---|---|---|
-| Claude Code | .claude/skills | ~/.claude/skills (plugin preferred) | AskUserQuestion | Agent tool; plugin agent or tools allowlist without Bash | Bash (PowerShell on Windows) | WebSearch, WebFetch |
+| Claude Code | .claude/skills | ~/.claude/skills (plugin preferred) | AskUserQuestion | Agent tool; plugin agent or tools allowlist without Bash | Bash; on Windows Git Bash (PowerShell and cmd cannot run the evidence commands) | WebSearch, WebFetch |
 | Codex CLI | .agents/skills | ~/.agents/skills | request_user_input (unconfirmed) | spawn agents; no per-agent read-only | shell_command | web search (unconfirmed) |
 | Gemini CLI | .agents/skills (or .gemini/skills) | ~/.agents/skills (or ~/.gemini/skills) | ask_user | .gemini/agents/*.md with tools allowlist | run_shell_command (unconfirmed) | google_web_search, web_fetch (unconfirmed) |
 | Cursor | .agents/skills (or .cursor/skills) | ~/.agents/skills (or ~/.cursor/skills) | AskQuestion (unconfirmed) | Task tool; readonly: true | terminal | web search (unconfirmed) |
