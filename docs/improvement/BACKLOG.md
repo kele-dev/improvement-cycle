@@ -1,7 +1,7 @@
 # Improvement Backlog
 
 Project: improvement-cycle (Claude Code plugin)
-Last updated: 2026-11-19 (cycle 008)
+Last updated: 2026-11-19 (cycle 009)
 
 Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability/data integrity) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
 
@@ -40,6 +40,7 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 | IC-054 | P1 | 6.0 | New features | proposal (safe bet): health trend table over the last 3 cycles in the report | skills/improvement-cycle/templates/cycle-report.md:63; https://codescene.com/blog/measure-code-health-of-your-codebase ; record: cycles/008-2026-11-19.md#IC-054 (done: commit 9c3f383) | S | done | 008 |
 | IC-055 | P1 | 4.0 | New features | proposal (ambitious): async picking dashboard (DASHBOARD.md checkboxes offered as picks in phase 3) | skills/improvement-cycle/SKILL.md phase 6 step 3; https://docs.renovatebot.com/faq ; record: cycles/008-2026-11-19.md#IC-055 | M | deferred | 008 |
 | IC-056 | P3 | 1.5 | New features | proposal (moonshot): backlog as a read-only MCP server | templates/backlog.md:8; https://nikiforovall.blog/ai/2025/08/09/tech-debt-master.html ; record: cycles/008-2026-11-19.md#IC-056 | M | deferred | 008 |
+| IC-057 | P1 | 6.0 | Code quality & tests | audit-guard check fails on Git Bash/Windows: the no-node pass runs a copied sh.exe with PATH holding only nonode/, so msys-2.0.dll is not found (exit 127 for all 57 cases) | evals/check-skill.sh: `GUARD_PATH="$root/nonode" GUARD_SH="$root/nonode/sh" guard_cases`; `PATH=nonode nonode/sh -c x` -> error while loading shared libraries, rc 127 (done: fix commit 65eb5fe) | S | done | 009 |
 
 ## Archive
 
