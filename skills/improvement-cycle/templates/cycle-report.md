@@ -58,6 +58,7 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 - Commit: <hash> `improve(<dimension>): <title>`
 - Files changed: <list>
 - Verify: `<command>` -> <result>
+- Guard: `<the same verify command if it is a single repeatable command, else n/a>`
 - Status: done | blocked (<reason>)
 
 ## After metrics vs baseline
@@ -66,6 +67,17 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 |--------|----------|-------|-------|
 
 Regressions and how they were handled: <none | description, fix or revert commit>
+
+## Trend
+
+Last 3 cycles including this one (fewer when there are fewer reports). Read the numbers from each report's Baseline metrics and from the open-by-priority counts in its `- Budget:` line; skip any `n/a` cell. Arrow: ↑ better, ↓ worse, → unchanged, compared with the previous cycle in the table.
+
+| Metric | Cycle N-2 | Cycle N-1 | Cycle N | Trend |
+|--------|-----------|-----------|---------|-------|
+| Tests passing | | | | |
+| Open P0 | | | | |
+| Open P1 | | | | |
+| Artifact size (lines) | | | | |
 
 ## Blocked / deferred
 

@@ -162,6 +162,18 @@ check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?
 check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
 
+# Frontmatter keys limited to the open Agent Skills spec
+bad_keys=$(printf '%s\n' "$fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "frontmatter-keys" "$([ -z "$bad_keys" ]; echo $?)" "frontmatter has keys outside the Agent Skills spec: $(printf '%s' "$bad_keys" | tr '\n' ' ')"
+
+# Plugin validator, only where the claude command exists
+if command -v claude >/dev/null 2>&1; then
+	claude plugin validate . >/dev/null 2>&1
+	check "plugin-validate" "$?" "claude plugin validate . failed"
+else
+	echo "SKIP plugin-validate: claude command not found"
+fi
+
 # Installer checks (all temp dirs live under one root)
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
@@ -282,7 +294,10 @@ for t in sh cat find tr sed grep touch rm; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
 done
 [ -x "$root/nonode/node" ] && guard_ok=1
-GUARD_PATH="$root/nonode" GUARD_SH="$root/nonode/sh" guard_cases
+# On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
+guard_extra=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
+GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
