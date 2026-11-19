@@ -276,6 +276,16 @@ guard_expect 0 'git log --oneline'
 guard_expect 0 'grep -rn rmdir src'
 guard_expect 0 'grep -rn install src'
 guard_expect 0 'ls scripts/install foo'
+guard_expect 2 'git add x'
+guard_expect 2 'git branch -D x'
+guard_expect 2 'git config core.hooksPath x'
+guard_expect 2 'git fetch origin'
+guard_expect 2 'git worktree add ../w'
+guard_expect 2 'git remote add o url'
+guard_expect 0 'git branch -a --contains abc1234'
+guard_expect 0 'git branch --show-current'
+guard_expect 0 'git remote -v'
+guard_expect 0 'git config --get user.name'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md

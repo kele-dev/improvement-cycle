@@ -55,13 +55,20 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'pip3? install' \
 	-e '(cargo|go) (install|add|get)( |$)' \
 	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore)( |$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |$)' \
 	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
 	-e '(^|[;&|( ])eval ' \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \
 	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
 	-e '(^|[ :])migrate([ :]|$)'; then
+	deny=1
+fi
+# git config mutates unless it only reads (--get, --get-all, --list, -l).
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +config( |$)' \
+	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
 	deny=1
 fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
