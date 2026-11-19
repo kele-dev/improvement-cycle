@@ -162,6 +162,18 @@ check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?
 check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
 
+# Frontmatter keys limited to the open Agent Skills spec
+bad_keys=$(printf '%s\n' "$fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "frontmatter-keys" "$([ -z "$bad_keys" ]; echo $?)" "frontmatter has keys outside the Agent Skills spec: $(printf '%s' "$bad_keys" | tr '\n' ' ')"
+
+# Plugin validator, only where the claude command exists
+if command -v claude >/dev/null 2>&1; then
+	claude plugin validate . >/dev/null 2>&1
+	check "plugin-validate" "$?" "claude plugin validate . failed"
+else
+	echo "SKIP plugin-validate: claude command not found"
+fi
+
 # Installer checks (all temp dirs live under one root)
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
