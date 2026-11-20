@@ -93,6 +93,13 @@ No formal standard defines backend latency or throughput thresholds; numeric tar
 | OpenSSF Scorecard: Branch-Protection, Pinned-Dependencies, Token-Permissions | current | https://github.com/ossf/scorecard/blob/main/docs/checks.md | C; other checks: verify before citing | `Scorecard Pinned-Dependencies` |
 | SLSA | v1.2 | https://slsa.dev/spec/v1.2/ | C; Build L1-L3 details: verify before citing | `practice: SLSA v1.2` |
 | DORA metrics (no numeric bands) | current | https://dora.dev/guides/dora-metrics/ | practice | `practice: DORA <metric name>` |
+| Semantic Versioning | 2.0.0 | https://semver.org/ | C | `practice: SemVer 2.0.0` |
+| OSV schema (open source vulnerability format; ID form DB-ENTRYID such as GHSA-, RUSTSEC-, PYSEC-, CVE-) | 1.9.2 | https://ossf.github.io/osv-schema/ | C | `practice: OSV schema` |
+| CycloneDX SBOM (published as ECMA-424) | 1.7, released 2025-10-21 | https://cyclonedx.org/specification/overview/ | C | `practice: SBOM CycloneDX` |
+| SPDX SBOM (ISO/IEC 5962:2021 covers SPDX 2.2.1 only) | 3.0 listed current on 2025-08-05; later 3.x not checked | https://spdx.dev/use/specifications/ | C (3.0); later 3.x U | `practice: SBOM SPDX` |
+| Hadolint Dockerfile rule IDs (DLxxxx, plus ShellCheck SCxxxx) | tool | https://github.com/hadolint/hadolint/wiki/DL3006 | C when copied from tool output in the evidence | `rule: hadolint/<id>` |
+| Lockfile committed (npm package-lock.json; Cargo.lock default for binaries) | npm docs v10; Cargo FAQ | https://docs.npmjs.com/cli/v10/configuring-npm/package-lock-json | practice | `practice: lockfile committed` |
+| CIS Docker Benchmark | not checked | none | verify before citing (not opened) | `none: judgement` |
 
 ## Observability & ops
 
