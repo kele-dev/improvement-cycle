@@ -34,7 +34,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
-	printf '%s\n' "improvement-cycle audit guard: file edits outside docs/improvement/ are blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f $marker" >&2
 	exit 2
 fi
 
@@ -88,7 +88,7 @@ if [ "$deny" -eq 0 ]; then
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
-	printf '%s\n' "improvement-cycle audit guard: mutating command blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f $marker" >&2
 	exit 2
 fi
 exit 0
