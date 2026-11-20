@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the improvement-cycle skill into agent harness skill folders.
-# Usage: sh install.sh <harness|all> [--project DIR | --user] [--dry-run]
+# Usage: sh install.sh <harness|all> [--project DIR | --user] [--dry-run] [--remove]
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -8,7 +8,7 @@ src="$here/skills/improvement-cycle"
 all_harnesses="claude codex gemini cursor copilot opencode antigravity kiro cline amp"
 
 usage() {
-  echo "usage: sh install.sh <$(echo $all_harnesses | tr ' ' '|')|all> [--project DIR | --user] [--dry-run]" >&2
+  echo "usage: sh install.sh <$(echo $all_harnesses | tr ' ' '|')|all> [--project DIR | --user] [--dry-run] [--remove]" >&2
   exit 2
 }
 
@@ -25,11 +25,13 @@ esac
 scope=project
 project=.
 dry=0
+remove=0
 while [ $# -gt 0 ]; do
   case "${1-}" in
     --project) [ $# -ge 2 ] || usage; scope=project; project=$2; shift 2 ;;
     --user) scope=user; shift ;;
     --dry-run) dry=1; shift ;;
+    --remove) remove=1; shift ;;
     *) usage ;;
   esac
 done
@@ -69,6 +71,28 @@ for h in $names; do
 done
 
 if [ "$dry" -eq 1 ]; then
+  exit 0
+fi
+
+# --remove: delete only folders whose SKILL.md names improvement-cycle; refuse before deleting anything.
+if [ "$remove" -eq 1 ]; then
+  printf '%s\n' "$targets" | while IFS= read -r t; do
+    if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
+      echo "error: $t is not an improvement-cycle install; refusing to remove it" >&2
+      exit 1
+    fi
+  done
+  nl='
+'
+  IFS=$nl
+  for t in $targets; do
+    if [ -e "$t" ]; then
+      rm -rf "$t"
+      echo "removed $t"
+    else
+      echo "not installed: $t"
+    fi
+  done
   exit 0
 fi
 

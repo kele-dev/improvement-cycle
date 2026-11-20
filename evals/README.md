@@ -10,6 +10,7 @@ Checks for the improvement-cycle skill itself.
   - `installer-copy`: `install.sh all` installs into the 4 distinct folders and a second run replaces them without nesting.
   - `installer-refuses-foreign`: `install.sh` refuses to replace a folder that is not an improvement-cycle install.
   - `installer-user`, `installer-unknown-harness`, `installer-failed-replace`: `--user` installs under a temp HOME, an unknown harness exits 2 and writes nothing, and a failed final move restores the old install with no `.new`/`.old` debris.
+  - `installer-remove`: `install.sh --remove` (with `--project`, `--user`, `--dry-run`) deletes only an improvement-cycle install and refuses a foreign folder.
   - `template-sections`: `templates/cycle-report.md` has every required `## ` section.
   - `dimension-headings`: `references/dimensions.md` keeps its 9 numbered dimension sections and `## Stack detection` (the audit brief tells agents to read only those headings).
   - `name-format`: the SKILL.md `name:` is lowercase-hyphen and at most 64 chars.

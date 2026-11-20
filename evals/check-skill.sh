@@ -258,6 +258,26 @@ PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" 
 [ -z "$(ls -A "$root/failmv/proj/.agents/skills" | grep -E '\.(new|old)\.')" ] || fail_ok=1
 check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
 
+# --remove deletes only our install, honours --dry-run, and refuses a foreign folder
+rm_ok=0
+mkdir -p "$root/rm"
+sh install.sh codex --project "$root/rm" >/dev/null 2>&1 || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove --dry-run >/dev/null 2>&1 || rm_ok=1
+[ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/rm/.agents/skills/improvement-cycle" ] || rm_ok=1
+[ -d "$root/rm/.agents/skills" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+rmf_rc=0
+sh install.sh codex --project "$foreign" --remove >/dev/null 2>&1 || rmf_rc=$?
+[ "$rmf_rc" -eq 1 ] || rm_ok=1
+grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || rm_ok=1
+mkdir -p "$root/homerm"
+HOME="$root/homerm" sh install.sh claude --user >/dev/null 2>&1 || rm_ok=1
+HOME="$root/homerm" sh install.sh claude --user --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/homerm/.claude/skills/improvement-cycle" ] || rm_ok=1
+check "installer-remove" "$rm_ok" "--remove failed to delete our install, ignored --dry-run, or touched a foreign folder"
+
 # Audit guard hook (cmd arguments are JSON-escaped command strings)
 guard_ok=0
 mkdir -p "$root/guard/docs/improvement"
