@@ -15,9 +15,13 @@ path=""
 cmd=""
 if command -v node >/dev/null 2>&1; then
 	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
-	tool=$(printf '%s\n' "$info" | sed -n 1p)
-	path=$(printf '%s\n' "$info" | sed -n 2p)
-	cmd=$(printf '%s\n' "$info" | sed -n '3,$p')
+	{
+		IFS= read -r tool
+		IFS= read -r path
+		IFS= read -r cmd
+	} <<EOT
+$info
+EOT
 else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
@@ -81,8 +85,7 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then
-	stripped=$(printf '%s\n' "$cmd" | sed -E "s/'[^']*'/Q/g; s/\"[^\"]*\"/Q/g")
-	rest=$(printf '%s\n' "$stripped" | sed -E 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+	rest=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
 	case $rest in
 	*">"*) deny=1 ;;
 	esac
