@@ -183,6 +183,20 @@ done
 check "standards-dimensions" "$dims_ok" "standards.md lacks a section for:${dims_why:-}"
 wcag3_bad=$(grep -i 'WCAG 3' "$STD" 2>/dev/null | grep -vi 'never')
 check "standards-unconfirmed" "$(grep -q 'verify before citing' "$STD" && grep -q 'none: judgement' "$STD" && [ -z "$wcag3_bad" ]; echo $?)" "standards.md needs 'verify before citing', 'none: judgement', and every WCAG 3 line must say never"
+# standards.md table rules: data rows are "| " lines that are not the header or a separator
+bad_cols=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ && NF != 7 { print NR; exit }' "$STD" 2>/dev/null)
+check "standards-columns" "$([ -z "$bad_cols" ]; echo $?)" "standards.md data row at line ${bad_cols:-?} does not have 5 cells"
+bad_status=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s !~ /^(C|U|practice|convention|verify|none)/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-status-vocab" "$([ -z "$bad_status" ]; echo $?)" "standards.md Status cell at line ${bad_status:-?} is not C, U, practice, convention, verify or none"
+bad_cite=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s ~ /^verify/ && $6 !~ /none: judgement/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-verify-cite" "$([ -z "$bad_cite" ]; echo $?)" "standards.md verify row at line ${bad_cite:-?} does not cite 'none: judgement'"
+# staleness: WARN only, never changes the exit status; needs GNU date -d
+std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
+if [ -n "$std_date" ] && std_ts=$(date -d "$std_date" +%s 2>/dev/null); then
+	if [ $(( ($(date +%s) - std_ts) / 86400 )) -gt 180 ]; then
+		echo "WARN: standards.md Data verified date is older than 180 days"
+	fi
+fi
 goals_ok=0
 for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
 	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
@@ -195,6 +209,8 @@ check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
+elif [ "${CI:-}" = "true" ]; then
+	check "backlog-mcp-selftest" 1 "node is required in CI (selftest would be skipped)"
 else
 	skip backlog-mcp-selftest "node not found"
 fi
@@ -503,6 +519,52 @@ printf '%s
 ' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
 sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
 check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
+
+# Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
+# band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale/blocked
+# or Evidence "deferred twice" are skipped. Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
+band_bad() {
+	awk -F'|' '
+		function trim(s) { gsub(/^ +| +$/, "", s); return s }
+		/^\| IC-/ {
+			id = trim($2); pri = trim($3); score = trim($4); dim = trim($5)
+			ev = ""; for (i = 7; i <= NF - 4; i++) ev = ev "|" $i
+			effort = trim($(NF - 3)); status = tolower(trim($(NF - 2))); lev = tolower(ev)
+			if (status ~ /^(done|rejected|stale|blocked)/ || lev ~ /deferred twice/) next
+			if (score !~ /^[0-9]+(\.[0-9]+)?$/) { print id " score is not numeric"; next }
+			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
+			s = score + 0
+			secsta = (dim == "Security" || dim == "Stability")
+			ovr = (lev ~ /(^|[^a-z])override([^a-z]|$)/ || index(lev, "needs investigation") > 0)
+			if (pri == "P0") { if (!((s >= 8 && secsta) || ovr)) print id " P0 without score band or override" }
+			else if (pri == "P1") { if (dim == "New features" || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
+			else if (pri == "P2") { if (!((s >= 2 && s < 4) || (dim == "New features" && s >= 2))) print id " P2 does not match score " score }
+			else if (pri == "P3") { if (s >= 2) print id " P3 but score " score " is not below 2.0" }
+			else print id " unknown priority " pri
+		}
+	' "$1"
+}
+bc_bad=$(band_bad evals/fixture-defects/band-cases.md)
+bc_ok=0
+[ -z "$bc_bad" ] || bc_ok=1
+bc_dir=$(mktemp -d)
+sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
+band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
+rm -rf "$bc_dir"
+check "backlog-band-consistency" "$bc_ok" "band-cases.md has a row off its band, or a wrong Pri was not reported"
+# Real backlog: WARN lines only, never a failure
+if [ -f docs/improvement/BACKLOG.md ]; then
+	band_bad docs/improvement/BACKLOG.md | sed 's/^/WARN: /'
+fi
+
+# A file name inside a longer one (a.sh in data.sh) is not a hit; a.sh:3 is
+printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\ta.sh\tsql\n' > "$root/decoy.tsv"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | data.sh:3 | S | proposed | 001 |' > "$root/decoy-data.md"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed | 001 |' > "$root/decoy-a.md"
+decoy_ok=0
+sh evals/score-backlog.sh "$root/decoy-data.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 0/1' || decoy_ok=1
+sh evals/score-backlog.sh "$root/decoy-a.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 1/1' || decoy_ok=1
+check "scorer-substring-decoy" "$decoy_ok" "score-backlog.sh counted data.sh as a.sh, or missed a.sh:3"
 
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi

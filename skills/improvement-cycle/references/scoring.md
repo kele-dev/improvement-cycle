@@ -8,7 +8,7 @@ Round to one decimal. Higher is better.
 
 ## Hotspot factor
 
-In a git repo, list files by commit count over 6 months with the Hotspots command in `references/dimensions.md` (Architecture and tech debt section), run without its final `| head -15`. Hot files = the top max(3, ceil(10% of listed files)). If every listed file has the same commit count, no file stands out and there are no hot files (factor 1 for all); files tied at the cut-off count are hot only when that count is above the lowest count in the list. A finding whose location is a hot file gets score x 1.5, capped at 15, rounded to one decimal; add "hotspot x1.5" to its Evidence. Repo-wide findings, findings with no file, and non-git targets use factor 1. Band is taken from the final score; the dimension cap and feature cap still apply.
+In a git repo, list files by commit count over 6 months with the Hotspots command in `references/dimensions.md` (Hotspots bullet in section 7, Code quality & tests), run without its final `| head -15`. Hot files = the top max(3, ceil(10% of listed files)). If every listed file has the same commit count, no file stands out and there are no hot files (factor 1 for all); files tied at the cut-off count are hot only when that count is above the lowest count in the list. A finding whose location is a hot file gets score x 1.5, capped at 15, rounded to one decimal; add "hotspot x1.5" to its Evidence. Repo-wide findings, findings with no file, and non-git targets use factor 1. Band is taken from the final score; the dimension cap and feature cap still apply.
 
 ## Impact (1-5)
 
@@ -55,7 +55,7 @@ S = 1 (under ~1 hour, one or two files), M = 2 (a few hours, several files, test
 
 | Band | Condition | Meaning |
 |------|-----------|---------|
-| P0 | score >= 8.0 (Security, Stability, data integrity only), or any override below | Do this cycle |
+| P0 | score >= 8.0 (Security, Stability only; data loss or corruption is filed under Stability), or any override below | Do this cycle |
 | P1 | 4.0 <= score < 8.0 (or score >= 8.0 in other dimensions: capped) | Strong candidate |
 | P2 | 2.0 <= score < 4.0 | Worth doing when capacity allows |
 | P3 | score < 2.0 | Defer or drop |
@@ -64,7 +64,7 @@ Max score is 15 (5 x 3 / 1); P0 by score therefore needs roughly Impact 4-5 with
 
 ## Dimension cap
 
-P0 is reachable only via the overrides below, or by score band when the dimension is Security, Stability or data integrity. Every other dimension caps at P1 unless an override applies. Overrides apply by nature, not by dimension label: e.g. secrets or passwords written to logs are a secret leak = P0 even if filed under Observability.
+P0 is reachable only via the overrides below, or by score band when the dimension is Security or Stability (data loss or corruption is filed under Stability). Every other dimension caps at P1 unless an override applies. Overrides apply by nature, not by dimension label: e.g. secrets or passwords written to logs are a secret leak = P0 even if filed under Observability.
 
 ## P0 overrides
 

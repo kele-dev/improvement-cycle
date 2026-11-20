@@ -7,8 +7,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check-skill:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -28,6 +33,10 @@ jobs:
       - name: shellcheck
         if: runner.os == 'Linux'
         run: shellcheck -S error $(git ls-files '*.sh')
+      - name: tool versions
+        run: |
+          node --version
+          sh --version 2>/dev/null | head -n 1 || true
       # Set CHECK_STRICT=1 here once the claude CLI is installed on this runner.
       - name: check-skill
         run: sh evals/check-skill.sh
