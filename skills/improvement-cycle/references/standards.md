@@ -1,11 +1,11 @@
 # Standards per dimension
 
-Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the sections of your dimensions.
+Data verified 2026-11-20. Status: C = confirmed against the primary source, U = unconfirmed (names or details from secondary sources), practice = vendor or community guidance cited by name only, convention = widely used rule of thumb, verify = verify before citing (never cited as fact; use none: judgement), none = no standard. Read only the sections of your dimensions.
 
 ## Rules
 
 - Standard value forms (exactly one per finding):
-  - (a) a C-marked versioned ID: `ASVS v5.0.0-<ch>.<sec>.<req>`, `OWASP Top 10 2025 A01`, `CWE-79`, `WCAG 2.2 SC 1.1.1`, `CWV LCP`, `Scorecard Pinned-Dependencies`, `OTel http.server.request.duration`, `OTel db.client.operation.duration`. Basis `standard`.
+  - (a) a C-marked versioned ID: `ASVS v5.0.0-<ch>.<sec>.<req>`, `OWASP Top 10 2025 A01`, `CWE-79`, `WCAG 2.2 SC 1.1.1`, `CWV LCP`, `Scorecard Pinned-Dependencies`, `OTel http.server.request.duration`, `OTel db.client.operation.duration`. Basis `standard`. The lists of examples are illustrative; the section tables are authoritative for what is citable.
   - (b) `rule: <tool>/<rule-id>`, copied from tool output that is in the evidence. Basis `standard`.
   - (c) `practice: <name>`, only for names listed as practice here. A bare `OWASP ASVS v5.0.0` (no requirement ID) is also `practice`. Basis `practice`.
   - (d) the literal `none: judgement`. Basis `judgement`.
@@ -13,6 +13,7 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 - Never audit against WCAG 3.0 (draft).
 - Never invent IDs. Cite an ASVS requirement ID only if the requirement text was read in this session; otherwise cite `OWASP ASVS v5.0.0`.
 - A standard not listed in the section of the finding's dimension is not allowed: use `none: judgement`. Exception: override-type findings (secret leak, data loss, main-flow crash, exploitable security) may cite Security IDs in any dimension.
+- U rows are cited only in the form their Cite as cell gives (usually practice: or a label); never as a versioned ID.
 
 ## Performance
 
@@ -51,8 +52,8 @@ No formal standard defines backend latency or throughput thresholds; numeric tar
 | Standard | Version | URL | Status | Cite as |
 |----------|---------|-----|--------|---------|
 | SRE SLI/SLO/error budget | Google SRE book | https://sre.google/sre-book/table-of-contents/ | practice | `practice: SRE SLI/SLO/error budget` |
-| SRE four golden signals | Google SRE book | https://sre.google/sre-book/table-of-contents/ | practice | `practice: SRE four golden signals` |
-| Well-Architected frameworks | vendor | none | vendor framework, practice only | `practice: <framework name>` |
+| SRE four golden signals | Google SRE book | https://sre.google/sre-book/table-of-contents/ | practice (see Performance, C) | `practice: SRE four golden signals` |
+| Well-Architected frameworks | vendor | none | practice (vendor framework only) | `practice: <framework name>` |
 
 ## New features
 
