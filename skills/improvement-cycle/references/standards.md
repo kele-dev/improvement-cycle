@@ -46,6 +46,7 @@ No formal standard defines backend latency or throughput thresholds; numeric tar
 | CWE-532 Insertion of Sensitive Information into Log File | CWE | https://cwe.mitre.org/data/definitions/532.html | C (not in Top 25 2025) | `CWE-532` |
 | CWE-306 Missing authentication for a critical function | CWE | https://cwe.mitre.org/data/definitions/306.html | C (ID only); official name wording differs between sources, name U | `CWE-306` (ID only, no name) |
 | CVSS | v4.0 | https://www.first.org/cvss/v4.0/specification-document | C; severity bands U (verify before citing) | `practice: CVSS v4.0` |
+| OWASP MASVS (mobile app security): groups STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE, PRIVACY | v2.1.0, release year not confirmed | https://mas.owasp.org/MASVS/ | C (group names); release year U | `practice: OWASP MASVS v2.1.0` |
 
 ## Stability
 
@@ -85,6 +86,10 @@ No formal standard defines backend latency or throughput thresholds; numeric tar
 | Tool rule IDs from linters, analyzers, test runners | per tool | tool output | C when copied from output in the evidence | `rule: <tool>/<rule-id>` (preferred) |
 | ISO/IEC 25010 characteristic names (paywalled) | 2023 | https://www.iso.org/standard/78176.html | U (names only as labels) | `practice: ISO 25010 <characteristic>` |
 | Thresholds such as cyclomatic complexity <= 10 | none | none | convention | `practice: convention` |
+| OpenAPI Specification (API contract) | 3.2.1, dated 2026-09-10 | https://spec.openapis.org/oas/latest.html | C | `practice: OpenAPI 3.2.1` |
+| Practical Test Pyramid (Ham Vocke, martinfowler.com): many fast unit tests, fewer integration tests, very few end-to-end tests; no numeric thresholds | 2018-02-26 | https://martinfowler.com/articles/practical-test-pyramid.html | practice | `practice: test pyramid` |
+| Open Data Contract Standard (Bitol), data pipelines and datasets | v3.2.0, release year not confirmed | https://github.com/bitol-io/open-data-contract-standard/releases | U (release year) | `practice: Open Data Contract Standard v3.2.0` |
+| IaC scanner rule IDs: Checkov CKV_<PROVIDER>_<N>, tflint terraform_<name>, Trivy DSxxx and KSVxxx | tool | https://www.checkov.io/5.Policy%20Index/terraform.html | C when copied from tool output in the evidence | `rule: <tool>/<id>` |
 
 ## DX/CI-CD/dependencies
 
