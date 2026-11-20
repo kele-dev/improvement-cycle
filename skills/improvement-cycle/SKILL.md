@@ -6,7 +6,7 @@ license: MIT
 
 # Improvement Cycle
 
-Reply to the user in the user's language. Write skill state files in English.
+Reply to the user in the user's language. Write skill state files in English. When the user writes another language, optionally end each cycle with a short summary of the results in that language in chat only; the files stay English.
 
 `<skill-dir>` = the directory containing this SKILL.md; always pass absolute paths `<skill-dir>/references/...` to agents (they run in the project repo, not here).
 
