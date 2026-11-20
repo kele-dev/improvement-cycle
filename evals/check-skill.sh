@@ -183,6 +183,20 @@ done
 check "standards-dimensions" "$dims_ok" "standards.md lacks a section for:${dims_why:-}"
 wcag3_bad=$(grep -i 'WCAG 3' "$STD" 2>/dev/null | grep -vi 'never')
 check "standards-unconfirmed" "$(grep -q 'verify before citing' "$STD" && grep -q 'none: judgement' "$STD" && [ -z "$wcag3_bad" ]; echo $?)" "standards.md needs 'verify before citing', 'none: judgement', and every WCAG 3 line must say never"
+# standards.md table rules: data rows are "| " lines that are not the header or a separator
+bad_cols=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ && NF != 7 { print NR; exit }' "$STD" 2>/dev/null)
+check "standards-columns" "$([ -z "$bad_cols" ]; echo $?)" "standards.md data row at line ${bad_cols:-?} does not have 5 cells"
+bad_status=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s !~ /^(C|U|practice|convention|verify|none)/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-status-vocab" "$([ -z "$bad_status" ]; echo $?)" "standards.md Status cell at line ${bad_status:-?} is not C, U, practice, convention, verify or none"
+bad_cite=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s ~ /^verify/ && $6 !~ /none: judgement/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-verify-cite" "$([ -z "$bad_cite" ]; echo $?)" "standards.md verify row at line ${bad_cite:-?} does not cite 'none: judgement'"
+# staleness: WARN only, never changes the exit status; needs GNU date -d
+std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
+if [ -n "$std_date" ] && std_ts=$(date -d "$std_date" +%s 2>/dev/null); then
+	if [ $(( ($(date +%s) - std_ts) / 86400 )) -gt 180 ]; then
+		echo "WARN: standards.md Data verified date is older than 180 days"
+	fi
+fi
 goals_ok=0
 for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
 	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
