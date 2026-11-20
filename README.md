@@ -55,6 +55,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 
 - `.claude-plugin/` plugin manifest
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
+- `skills/cyclegoal/` the `/cyclegoal` command skill (set, view or change the project goal)
 - `agents/` read-only auditor and web-researcher agents
 - `hooks/` audit guard hook
 - `install.sh` installs the skill into other harness skill folders
@@ -70,6 +71,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 - Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
 - Status: "show backlog" (or "tampilkan backlog") prints open items and counts without running an audit
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
+- Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile; `/cyclegoal <text>` changes it after one confirmation and commits GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
 - Monorepo: detected automatically; each package gets a smoke check
 
 The 9 dimensions (canonical names; any of them, in any language, works as a focus word):

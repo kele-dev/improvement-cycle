@@ -34,7 +34,7 @@ If the request only asks to see the backlog ("show backlog", "backlog status", "
 
 ## Goal change
 
-When the user says "change goal" (also "ubah tujuan", "ganti goal"), show the profile and ask only which fields change. Rewrite GOALS.md, append one History row per changed field (date, cycle, field, old, new), and commit a standalone change by itself as `docs(improvement): goals update` in the repo that holds the state (no git repo: commit nothing and say so). Standalone request: run no phase. Inside a cycle: apply the change and continue the current phase. Ask for changes as `field: value` text. The trigger "set project goals" goes to the step 10 interview.
+When the user says "change goal" (also "ubah tujuan", "ganti goal"), show the profile and ask only which fields change. Rewrite GOALS.md, append one History row per changed field (date, cycle, field, old, new), and commit a standalone change by itself as `docs(improvement): goals update` in the repo that holds the state (no git repo: commit nothing and say so). Standalone request: run no phase. Inside a cycle: apply the change and continue the current phase. Ask for changes as `field: value` text. The trigger "set project goals" goes to the step 10 interview. The `cyclegoal` skill is the explicit command for this section.
 
 ## Phase 0 - Load state and baseline
 

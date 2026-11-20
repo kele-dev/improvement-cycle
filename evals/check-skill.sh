@@ -122,7 +122,7 @@ check "plugin-name" "$([ "$pname" = "improvement-cycle" ]; echo $?)" "plugin nam
 check "plugin-version" "$([ -n "$version" ] && [ "$pver" = "$version" ]; echo $?)" "plugin version '$pver' != README '$version'"
 
 # Agent references
-agents=$(grep -rh -o -E 'improvement-cycle:[a-z][a-z0-9-]*' skills --include='*.md' 2>/dev/null | sed 's/^improvement-cycle://' | sort -u)
+agents=$(grep -rh -o -E 'improvement-cycle:[a-z][a-z0-9-]*' skills --include='*.md' 2>/dev/null | sed 's/^improvement-cycle://' | grep -vx cyclegoal | sort -u)
 missing=""
 for a in $agents; do
 	[ -f "agents/$a.md" ] || missing="$missing $a"
@@ -147,7 +147,7 @@ for n in 0 1 2 3 4 5 6; do
 done
 
 # Harness neutrality: no Claude-only names outside harnesses.md
-neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills/improvement-cycle | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
+neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
 check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
 
 # Harness table: install.sh (all_harnesses=) is the single list; harnesses.md needs one row per id
@@ -202,6 +202,18 @@ fi
 # Frontmatter keys limited to the open Agent Skills spec
 bad_keys=$(printf '%s\n' "$fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
 check "frontmatter-keys" "$([ -z "$bad_keys" ]; echo $?)" "frontmatter has keys outside the Agent Skills spec: $(printf '%s' "$bad_keys" | tr '\n' ' ')"
+
+# Second skill: cyclegoal (plugin only; install.sh copies just skills/improvement-cycle)
+CG=skills/cyclegoal/SKILL.md
+cg_fm=$([ -f "$CG" ] && awk 'NR==1{next} $0=="---"{exit} {print}' "$CG")
+cg_name=$(printf '%s
+' "$cg_fm" | grep -E '^name: ' | head -n 1)
+cg_desc=$(printf '%s
+' "$cg_fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
+cg_keys=$(printf '%s
+' "$cg_fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
+' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
 
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then
