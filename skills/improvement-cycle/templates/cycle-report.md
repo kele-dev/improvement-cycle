@@ -8,6 +8,7 @@
 - Base commit: <hash at audit time, n/a if not git>
 - State location: <docs/improvement/ in the target repo | other absolute path chosen in phase 0>
 - Budget: <open P0 n, open P1 n, reverts last cycle n | n/a (cycle 001)>
+- Goal: <Purpose; Risk tier; Must not fail | empty (priorities are generic)> (<unchanged | changed: fields | new>)
 
 ## Stack
 
