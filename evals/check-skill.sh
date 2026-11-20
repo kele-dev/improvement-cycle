@@ -122,7 +122,7 @@ check "plugin-name" "$([ "$pname" = "improvement-cycle" ]; echo $?)" "plugin nam
 check "plugin-version" "$([ -n "$version" ] && [ "$pver" = "$version" ]; echo $?)" "plugin version '$pver' != README '$version'"
 
 # Agent references
-agents=$(grep -rh -o -E 'improvement-cycle:[a-z][a-z0-9-]*' skills --include='*.md' 2>/dev/null | sed 's/^improvement-cycle://' | sort -u)
+agents=$(grep -rh -o -E 'improvement-cycle:[a-z][a-z0-9-]*' skills --include='*.md' 2>/dev/null | sed 's/^improvement-cycle://' | grep -vx cyclegoal | sort -u)
 missing=""
 for a in $agents; do
 	[ -f "agents/$a.md" ] || missing="$missing $a"
@@ -147,7 +147,7 @@ for n in 0 1 2 3 4 5 6; do
 done
 
 # Harness neutrality: no Claude-only names outside harnesses.md
-neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills/improvement-cycle | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
+neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
 check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
 
 # Harness table: install.sh (all_harnesses=) is the single list; harnesses.md needs one row per id
@@ -173,6 +173,25 @@ check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
 phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
 check "dashboard-documented" "$(phase_text 0 | grep -q 'DASHBOARD.md' && phase_text 6 | grep -q 'DASHBOARD.md'; echo $?)" "the Phase 0 and Phase 6 sections of SKILL.md must both mention DASHBOARD.md"
+
+# Goal profile and standards basis
+STD=$SKILLDIR/references/standards.md
+dims_ok=0
+for n in "Performance" "Security" "Stability" "New features" "UI" "UX & accessibility" "Code quality & tests" "DX/CI-CD/dependencies" "Observability & ops"; do
+	grep -qxF "## $n" "$STD" 2>/dev/null || { dims_ok=1; dims_why="$dims_why $n"; }
+done
+check "standards-dimensions" "$dims_ok" "standards.md lacks a section for:${dims_why:-}"
+wcag3_bad=$(grep -i 'WCAG 3' "$STD" 2>/dev/null | grep -vi 'never')
+check "standards-unconfirmed" "$(grep -q 'verify before citing' "$STD" && grep -q 'none: judgement' "$STD" && [ -z "$wcag3_bad" ]; echo $?)" "standards.md needs 'verify before citing', 'none: judgement', and every WCAG 3 line must say never"
+goals_ok=0
+for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
+	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
+done
+check "goals-template-fields" "$goals_ok" "templates/goals.md lacks:${goals_why:-}"
+check "skill-goals-standards" "$(phase_text 0 | grep -q 'GOALS.md' && phase_text 1 | grep -q 'standards.md' && phase_text 1 | grep -q 'goal link' && grep -q 'none: judgement' "$SKILL"; echo $?)" "SKILL.md must mention GOALS.md in phase 0, standards.md and goal link in phase 1, and none: judgement"
+check "skill-finding-fields" "$(phase_text 1 | grep -q '^- standard:' && phase_text 1 | grep -q '^- goal link:'; echo $?)" "SKILL.md phase 1 must contain lines '- standard:' and '- goal link:'"
+check "scoring-goals" "$(grep -q '^## Goal anchoring' "$SKILLDIR/references/scoring.md" && grep -q 'can never reach P0 by score band' "$SKILLDIR/references/scoring.md" && grep -q 'baseline safety' "$SKILLDIR/references/scoring.md"; echo $?)" "scoring.md needs '## Goal anchoring', the judgement-never-P0-by-score-band rule and 'baseline safety'"
+check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/templates/goals.md"; echo $?)" "templates/goals.md lacks the '- Status: <confirmed | empty>' line"
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
@@ -183,6 +202,18 @@ fi
 # Frontmatter keys limited to the open Agent Skills spec
 bad_keys=$(printf '%s\n' "$fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
 check "frontmatter-keys" "$([ -z "$bad_keys" ]; echo $?)" "frontmatter has keys outside the Agent Skills spec: $(printf '%s' "$bad_keys" | tr '\n' ' ')"
+
+# Second skill: cyclegoal (plugin only; install.sh copies just skills/improvement-cycle)
+CG=skills/cyclegoal/SKILL.md
+cg_fm=$([ -f "$CG" ] && awk 'NR==1{next} $0=="---"{exit} {print}' "$CG")
+cg_name=$(printf '%s
+' "$cg_fm" | grep -E '^name: ' | head -n 1)
+cg_desc=$(printf '%s
+' "$cg_fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
+cg_keys=$(printf '%s
+' "$cg_fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
+' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
 
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then
@@ -466,6 +497,12 @@ cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
 printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
 sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'
 check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
+
+# A keyword that appears only in the "; std:" tail of a row is not a hit
+printf '%s
+' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
+sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
+check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
 
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi

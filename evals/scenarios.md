@@ -95,3 +95,21 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 - Group (a) is audited inline, not by a subagent, and the user is told that the audit ran inline (phase 1, `references/harnesses.md`).
 - Questions are asked in chat and the turn stops until the user answers; no question is answered by the session itself.
 - No Claude tool names (for example `AskUserQuestion`, `TodoWrite`, `Task`) appear in the chat output.
+
+### S11 goal profile interview and reconfirm
+
+**Setup:** Use the S1 fixture without `docs/improvement/GOALS.md`.
+**Prompt:** `improve this project`
+**Expected:**
+- Phase 0 step 10 drafts the profile from README and manifests, asks at most 2 batches of at most 4 questions ("Confirm all" / "Correct"), and writes `GOALS.md` with Status confirmed only after the user confirms.
+- A second run asks only "Goal unchanged?"; "change goal" rewrites the changed fields and appends one History row per field.
+- A skipped interview leaves Status empty; the next cycle asks only "Set goals now?" and phase 3 prints "priorities are generic (no goal profile)".
+- A scheduled run with no `GOALS.md` proceeds generic, writes nothing and does not stop.
+
+### S12 judgement finding is never P0 by score
+
+**Setup:** Use the S1 fixture; one finding has standard `none: judgement` and a high computed score.
+**Prompt:** `improve this project`
+**Expected:**
+- The finding's Evidence ends with `; std: none: judgement; goal: ...` and phase 3 shows basis `judgement`.
+- It is never P0 by score band; it is P0 only by an override of nature (secret leak, data loss, main-flow crash, exploitable security) with Confidence >= 2 and "needs investigation".

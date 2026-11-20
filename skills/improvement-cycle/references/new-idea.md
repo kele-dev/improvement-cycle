@@ -37,7 +37,7 @@ Combine Step 1 with Step 3. Make 8-12 candidates and keep the best 5-8, in tiers
 
 ## Idea record (all fields REQUIRED)
 
-title; tier; why extraordinary (what users can do that they cannot today); code anchor (file:line); sources (1-3 URL + date); first slice (smallest shippable version) and its verify command; full effort S|M|L; confidence 1-3; risks and open questions; licence note when an open-source project is referenced (never copy code).
+title; tier; why extraordinary (what users can do that they cannot today); code anchor (file:line); sources (1-3 URL + date); first slice (smallest shippable version) and its verify command; full effort S|M|L; confidence 1-3; goal link (GOALS.md field it serves; required, ideas without one are dropped; `none (no profile)` when the profile is empty); risks and open questions; licence note when an open-source project is referenced (never copy code).
 
 ## Scoring ideas
 

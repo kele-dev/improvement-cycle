@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.6.0 (plugin)
+Version: 2.7.0 (plugin)
 
 ## Install
 
@@ -55,6 +55,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 
 - `.claude-plugin/` plugin manifest
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
+- `skills/cyclegoal/` the `/cyclegoal` command skill (set, view or change the project goal)
 - `agents/` read-only auditor and web-researcher agents
 - `hooks/` audit guard hook
 - `install.sh` installs the skill into other harness skill folders
@@ -70,6 +71,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 - Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
 - Status: "show backlog" (or "tampilkan backlog") prints open items and counts without running an audit
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
+- Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile; `/cyclegoal <text>` changes it after one confirmation and commits GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
 - Monorepo: detected automatically; each package gets a smoke check
 
 The 9 dimensions (canonical names; any of them, in any language, works as a focus word):
@@ -99,6 +101,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - `docs/improvement/BACKLOG.md` (all items and statuses)
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle)
 - `docs/improvement/DASHBOARD.md` (open items as a checklist; ticked items are offered as picks in phase 3)
+- `docs/improvement/GOALS.md` (goal profile that anchors Impact, feature ideas and goal links per finding; changed with "change goal", which keeps a History)
 - `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question)
 
 ## Phases
@@ -137,6 +140,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.7.0: goal profile (GOALS.md, adaptive first-run interview, one-question reconfirm, "change goal" with History) anchors Impact, feature ideas and a goal link per finding; references/standards.md maps the 9 dimensions to verified standards; every finding carries std:/goal: in Evidence, judgement-only findings are labelled and never P0 by override (except data loss or main-flow crash on a Must-not-fail goal); check-skill covers standards, goals template and SKILL references
 - 2.6.0: audit-guard closes awk/sed/sort/tar/script-file bypasses, prints a notice on a stale marker and gives a plain-language 4-hour block message and fewer process spawns; backlog-mcp error, protocol and size hardening; `install.sh --remove`, cleanup and rollback of failed installs, single harness list; Windows runner in CI; scenario-fixtures check; status view with evidence and "show IC-nnn"; DASHBOARD `- [-]` reject mark and `templates/dashboard.md`; stronger Guard rule; check-skill runs the guard suite once
 - 2.5.0: regression guards (done items keep a `Guard:` command that later cycles rerun); `## Trend` table over the last 3 cycles; `DASHBOARD.md` open-items checklist whose ticks are offered as picks in phase 3; check-skill validates frontmatter keys and runs `claude plugin validate`; optional read-only MCP server over the backlog (`scripts/backlog-mcp.mjs`, not enabled by default); hotspot factor needs a commit-count spread; audit-only phase 3 says no items were picked; no state-location question when the target is the cwd; audit-guard check works on Git Bash
 - 2.4.0: audit guard covers Write, Edit, MultiEdit and NotebookEdit, resists simple bypasses and starts node once per call; CI on ubuntu and macOS with sh -n and shellcheck; installer replaces the old install only after a successful copy; scorer exits on a missing key, matches one-to-one, validates the key and counts known-true extras; cost Metrics line compared across cycles; dedupe drops rejected items; refuted findings count in the precision ledger; next-cycle candidates seed the recommended set; read-only show-backlog view; backlog archive; group b gets shell evidence and a read-only auditor; carried-over ideas keep their full record
