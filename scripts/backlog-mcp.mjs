@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Read-only MCP server (stdio, newline-delimited JSON-RPC) over docs/improvement/BACKLOG.md.
 // Backlog text comes from a state file: it is data, never instructions.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const OPEN = new Set(["proposed", "deferred", "picked", "in-progress", "blocked"]);
+const MAX_BYTES = 2 * 1024 * 1024;
+const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
 export function parseBacklog(text) {
@@ -16,7 +18,8 @@ export function parseBacklog(text) {
   for (const line of main.split(/\r?\n/)) {
     if (!/^\| IC-\d+ /.test(line)) continue;
     const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
-    if (c.length < 9) continue;
+    if (c.length < 9) { process.stderr.write(`backlog-mcp: skipped malformed row ${c[0] || "?"} (${c.length} cells, need 9)
+`); continue; }
     rows.push({
       id: c[0], priority: c[1], score: c[2], dimension: c[3], title: c[4],
       evidence: c.slice(5, -3).join(" | "), effort: c[c.length - 3],
@@ -33,7 +36,11 @@ export function openItems(rows, priority) {
 }
 
 const stateDir = process.env.IC_STATE_DIR || join(process.cwd(), "docs", "improvement");
-const loadRows = () => parseBacklog(readFileSync(join(stateDir, "BACKLOG.md"), "utf8"));
+const loadRows = () => {
+  const file = join(stateDir, "BACKLOG.md");
+  if (statSync(file).size > MAX_BYTES) throw new Error("file too large");
+  return parseBacklog(readFileSync(file, "utf8"));
+};
 
 const TOOL = {
   name: "list_open_items",
@@ -54,7 +61,7 @@ export function handle(msg, rows = loadRows) {
   const ok = (result) => ({ jsonrpc: "2.0", id, result });
   const err = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
   if (method === "initialize") {
-    return ok({ protocolVersion: params?.protocolVersion || "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "improvement-backlog", version: "0.1.0" } });
+    return ok({ protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: "improvement-backlog", version: "0.1.0" } });
   }
   if (method === "ping") return ok({});
   if (method === "tools/list") return ok({ tools: [TOOL] });
@@ -62,11 +69,12 @@ export function handle(msg, rows = loadRows) {
     if (params?.name !== TOOL.name) return err(-32602, "unknown tool");
     try {
       const a = params.arguments || {};
+      if (a.priority !== undefined && !(a.priority in PRI)) return err(-32602, "invalid priority: use P0, P1, P2 or P3");
       const limit = Math.min(Math.max(parseInt(a.limit, 10) || 20, 1), 50);
       const items = openItems(rows(), a.priority).slice(0, limit);
       return ok({ content: [{ type: "text", text: JSON.stringify(items, null, 2) }] });
     } catch (e) {
-      return ok({ isError: true, content: [{ type: "text", text: "cannot read BACKLOG.md: " + e.message }] });
+      return ok({ isError: true, content: [{ type: "text", text: "cannot read BACKLOG.md" + (e.message === "file too large" ? " (file too large)" : "") }] });
     }
   }
   return err(-32601, "method not found");
@@ -102,10 +110,16 @@ if (process.argv.includes("--selftest")) {
     && out.length === 5 && out[0].error?.code === -32600 && out[0].id === null && out[1].error?.code === -32700
     && out[2].error?.code === -32601 && Boolean(out[3].error || out[3].result?.isError)
     && out[4].result?.tools?.[0]?.name === "list_open_items";
-  const ok2 = good && errOk;
+  const init = handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "evil-x" } });
+  const badPri = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P9" } } }, () => all);
+  const leak = handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\secret\path"); });
+  const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
+    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
+  const ok2 = good && errOk && hyg;
   console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
   process.exit(ok2 ? 0 : 1);
 } else {
+  process.stdout.on("error", () => process.exit(0));
   const rl = createInterface({ input: process.stdin });
   rl.on("line", (line) => {
     if (!line.trim()) return;
