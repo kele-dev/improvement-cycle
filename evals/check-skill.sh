@@ -224,6 +224,40 @@ sh install.sh codex --project "$root/crlf" >/dev/null 2>&1 || crlf_ok=1
 cmp -s "$root/crlf/.agents/skills/improvement-cycle/SKILL.md" "$SKILL" || crlf_ok=1
 check "installer-crlf" "$crlf_ok" "install over a CRLF SKILL.md failed or the installed SKILL.md differs from the source"
 
+# --user installs under HOME (temp HOME so the real one is untouched)
+user_ok=0
+mkdir -p "$root/home"
+HOME="$root/home" sh install.sh claude --user >/dev/null 2>&1 || user_ok=1
+[ -f "$root/home/.claude/skills/improvement-cycle/SKILL.md" ] || user_ok=1
+check "installer-user" "$user_ok" "install --user did not create \$HOME/.claude/skills/improvement-cycle/SKILL.md"
+
+# An unknown harness is a usage error (exit 2) and writes nothing
+bad_rc=0
+sh install.sh nosuchharness --project "$root/bad" >/dev/null 2>&1 || bad_rc=$?
+check "installer-unknown-harness" "$([ "$bad_rc" -eq 2 ] && [ ! -e "$root/bad" ]; echo $?)" "unknown harness exited $bad_rc or created files (expected exit 2, nothing written)"
+
+# A failed replace restores the old install and leaves no .new/.old debris
+fail_ok=0
+mkdir -p "$root/failmv/bin" "$root/failmv/proj"
+sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_ok=1
+echo marker > "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER"
+real_mv=$(command -v mv)
+# fake mv: fails once when moving into the final install path, otherwise delegates
+cat > "$root/failmv/bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  *improvement-cycle) if [ ! -e "$root/failmv/flag" ]; then : > "$root/failmv/flag"; exit 1; fi ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/failmv/bin/mv"
+fail_rc=0
+PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_rc=$?
+[ "$fail_rc" -ne 0 ] || fail_ok=1
+[ -f "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER" ] || fail_ok=1
+[ -z "$(ls -A "$root/failmv/proj/.agents/skills" | grep -E '\.(new|old)\.')" ] || fail_ok=1
+check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
+
 # Audit guard hook (cmd arguments are JSON-escaped command strings)
 guard_ok=0
 mkdir -p "$root/guard/docs/improvement"

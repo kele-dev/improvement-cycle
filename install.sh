@@ -80,14 +80,31 @@ printf '%s\n' "$targets" | while IFS= read -r t; do
   fi
 done
 
-# Pass 2: replace each distinct target once.
-printf '%s\n' "$targets" | while IFS= read -r t; do
-  if [ -e "$t" ]; then
-    tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'
-  fi
+# Pass 2: replace each distinct target once. The trap removes temp debris on any exit.
+cur=""
+cleanup() {
+  [ -n "$cur" ] || return 0
+  rm -rf "$cur.new.$$"
+  # keep the old install if the new one is missing (rollback failed)
+  if [ -e "$cur" ]; then rm -rf "$cur.old.$$"; fi
+  return 0
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+nl='
+'
+IFS=$nl
+for t in $targets; do
+  cur=$t
   mkdir -p "$(dirname "$t")"
   cp -R "$src" "$t.new.$$"
   if [ -e "$t" ]; then mv "$t" "$t.old.$$"; fi
-  mv "$t.new.$$" "$t"
+  if ! mv "$t.new.$$" "$t"; then
+    # roll back to the old install
+    if [ -e "$t.old.$$" ]; then mv "$t.old.$$" "$t" || true; fi
+    echo "error: could not install into $t; previous install restored" >&2
+    exit 1
+  fi
   rm -rf "$t.old.$$"
 done
