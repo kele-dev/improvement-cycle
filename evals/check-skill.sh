@@ -209,6 +209,8 @@ check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
+elif [ "${CI:-}" = "true" ]; then
+	check "backlog-mcp-selftest" 1 "node is required in CI (selftest would be skipped)"
 else
 	skip backlog-mcp-selftest "node not found"
 fi
