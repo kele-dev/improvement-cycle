@@ -73,6 +73,11 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \
 	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
+	-e '(^|[;&|(` /])(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\(|-i +inplace)' \
+	-e '(^|[;&|(` /])sed .*(/[gpIiM0-9]*[wWe]( |'"'"'|"|$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)' \
+	-e '(^|[;&|(` /])sort( .*)? (-[a-zA-Z]*o|--output)' \
+	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
+	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
 	-e '(^|[ :])migrate([ :]|$)'; then
 	deny=1
 fi
@@ -82,6 +87,12 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--
 	deny=1
 fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
+	deny=1
+fi
+# Running a script file can write anywhere; allow only syntax checks.
+scriptrun='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
+	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then
