@@ -4,8 +4,11 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
-# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it.
-[ -z "$(find "$marker" -mmin +240 2>/dev/null)" ] || exit 0
+# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it, but say so.
+if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
+	printf '%s\n' "improvement-cycle audit guard: $marker is older than 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch $marker" >&2
+	exit 0
+fi
 
 tool=""
 path=""
@@ -19,6 +22,9 @@ else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+fi
+if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
+	printf '%s\n' "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead." >&2
 fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
 	tool=file-tool
