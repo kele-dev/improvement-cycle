@@ -4,9 +4,9 @@ Checks for the improvement-cycle skill itself.
 
 - `check-skill.sh`: static checks (frontmatter, description length, referenced files, template fields referenced by SKILL.md, README version and changelog, phase headings). Run it from any directory.
   - `harness-neutral`: no Claude-only tool or agent names under `skills/improvement-cycle` outside `references/harnesses.md`.
-  - `harness-table`: `references/harnesses.md` has a row for each of the 10 harnesses.
+  - `harness-table`: every harness id in `install.sh` (`all_harnesses=`, the single list) has a row in `references/harnesses.md` and an install row in README.md.
   - `name-matches-folder`: the SKILL.md `name:` equals the skill folder name.
-  - `installer-dry-run`: `install.sh all --dry-run` prints 10 target lines.
+  - `installer-dry-run`: `install.sh all --dry-run` prints one target line per harness in `all_harnesses`.
   - `installer-copy`: `install.sh all` installs into the 4 distinct folders and a second run replaces them without nesting.
   - `installer-refuses-foreign`: `install.sh` refuses to replace a folder that is not an improvement-cycle install.
   - `installer-user`, `installer-unknown-harness`, `installer-failed-replace`: `--user` installs under a temp HOME, an unknown harness exits 2 and writes nothing, and a failed final move restores the old install with no `.new`/`.old` debris.

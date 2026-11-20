@@ -18,8 +18,8 @@ shift
 
 case "$harness" in
   all) names=$all_harnesses ;;
-  claude|codex|gemini|cursor|copilot|opencode|antigravity|kiro|cline|amp) names=$harness ;;
-  *) usage ;;
+  ""|*" "*) usage ;;
+  *) case " $all_harnesses " in *" $harness "*) names=$harness ;; *) usage ;; esac ;;
 esac
 
 scope=project

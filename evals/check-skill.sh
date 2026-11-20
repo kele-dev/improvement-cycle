@@ -150,12 +150,17 @@ done
 neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills/improvement-cycle | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
 check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
 
-# Harness table: one row per harness in harnesses.md
+# Harness table: install.sh (all_harnesses=) is the single list; harnesses.md needs one row per id
+# (first cell, lowercased without spaces, contains the id) and README.md needs an install row per id.
+harness_ids=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh)
+harness_count=$(printf '%s\n' $harness_ids | wc -l | tr -d ' ')
 table_ok=0
-for h in "Claude Code" "Codex CLI" "Gemini CLI" "Cursor" "GitHub Copilot" "OpenCode" "Antigravity" "Kiro" "Cline" "Amp"; do
-	grep -q -E "^\| $h \|" "$SKILLDIR/references/harnesses.md" || table_ok=1
+[ "$harness_count" -gt 0 ] || table_ok=1
+for h in $harness_ids; do
+	sed -n 's/^| \([^|]*\) |.*/\1/p' "$SKILLDIR/references/harnesses.md" | tr 'A-Z' 'a-z' | tr -d ' ' | grep -q -F "$h" || { table_ok=1; table_why="$table_why harnesses.md:$h"; }
+	grep -q -F "sh install.sh $h --project" "$README" || { table_ok=1; table_why="$table_why README.md:$h"; }
 done
-check "harness-table" "$table_ok" "harnesses.md lacks a '| <Name> |' row for one of the 10 harnesses"
+check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables:${table_why:-}"
 
 # Frontmatter name equals skill folder name
 check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
@@ -193,7 +198,7 @@ trap 'rm -rf "$root"' EXIT
 
 mkdir -p "$root/dry"
 dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
-expected_lines=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh | wc -w | tr -d ' ')
+expected_lines=$harness_count
 check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
 
 copy="$root/with space"
