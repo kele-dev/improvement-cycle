@@ -70,7 +70,7 @@ Regressions and how they were handled: <none | description, fix or revert commit
 
 ## Trend
 
-Last 3 cycles including this one (fewer when there are fewer reports). Read the numbers from each report's Baseline metrics and from the open-by-priority counts in its `- Budget:` line; skip any `n/a` cell. Arrow: ↑ better, ↓ worse, → unchanged, compared with the previous cycle in the table.
+Last 3 cycles including this one (fewer when there are fewer reports). Read the numbers from each report's Baseline metrics and from the open-by-priority counts in its `- Budget:` line; skip any `n/a` cell. Trend cell: an arrow plus a word, `↑ better`, `↓ worse` or `→ unchanged`, compared with the previous cycle in the table, so plain-text readers keep the direction.
 
 | Metric | Cycle N-2 | Cycle N-1 | Cycle N | Trend |
 |--------|-----------|-----------|---------|-------|
