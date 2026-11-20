@@ -56,11 +56,12 @@ n=0
 taken=" "
 while IFS='	' read -r id dim file kw; do
 	n=$((n + 1))
+	esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
 	i=0
 	while IFS= read -r row; do
 		i=$((i + 1))
 		case "$taken" in *" $i "*) continue ;; esac
-		case "$row" in *"$file"*) ;; *) continue ;; esac
+		printf '%s\n' "$row" | grep -qE "(^|[^A-Za-z0-9_.-])${esc}([^A-Za-z0-9_-]|\$)" || continue
 		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then
 			taken="$taken$i "
 			hits=$((hits + 1))
@@ -74,7 +75,8 @@ rows=$(wc -l < "$tmp/rows" | tr -d ' ')
 relevant=0
 while IFS= read -r row; do
 	while IFS='	' read -r id dim file kw; do
-		case "$row" in *"$file"*) ;; *) continue ;; esac
+		esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
+		printf '%s\n' "$row" | grep -qE "(^|[^A-Za-z0-9_.-])${esc}([^A-Za-z0-9_-]|\$)" || continue
 		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then relevant=$((relevant + 1)); break; fi
 	done < "$tmp/relevant"
 done < "$tmp/rows"

@@ -555,6 +555,15 @@ if [ -f docs/improvement/BACKLOG.md ]; then
 	band_bad docs/improvement/BACKLOG.md | sed 's/^/WARN: /'
 fi
 
+# A file name inside a longer one (a.sh in data.sh) is not a hit; a.sh:3 is
+printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\ta.sh\tsql\n' > "$root/decoy.tsv"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | data.sh:3 | S | proposed | 001 |' > "$root/decoy-data.md"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed | 001 |' > "$root/decoy-a.md"
+decoy_ok=0
+sh evals/score-backlog.sh "$root/decoy-data.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 0/1' || decoy_ok=1
+sh evals/score-backlog.sh "$root/decoy-a.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 1/1' || decoy_ok=1
+check "scorer-substring-decoy" "$decoy_ok" "score-backlog.sh counted data.sh as a.sh, or missed a.sh:3"
+
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi
 	exit 0
