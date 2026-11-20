@@ -58,7 +58,7 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 - Commit: <hash> `improve(<dimension>): <title>`
 - Files changed: <list>
 - Verify: `<command>` -> <result>
-- Guard: `<the same verify command if it is a single repeatable command, else n/a>`
+- Guard: `<the same verify command if it is a single repeatable command, else n/a>`. Not a bare `grep -c word file`: use `grep -qF '<distinctive phrase>' <file>` or a `sh`/`node` check script that asserts the expected count (the guard must be one plain command, so no pipes or `$(...)`).
 - Status: done | blocked (<reason>)
 
 ## After metrics vs baseline

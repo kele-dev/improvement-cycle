@@ -118,7 +118,7 @@ EXIT: user has explicitly chosen items (or chose none, or the mode is audit-only
    - If an orchestration skill is installed (see `references/harnesses.md`), load it and pass a brief: goal, evidence, acceptance criteria, verify command, files in scope (nothing else may change). The per-item commit in step 4 is an explicit instruction of this workflow and overrides the orchestration skill's default "do not commit"; commit through that skill's commit step.
    - Otherwise do the work directly: use an installed debugging or test-driven-development skill if available; else write a failing check first, then fix.
 3. Run the item's verify command. Pass is required before commit.
-4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Record the commit hash and the `Guard:` line (the verify command, if it is a single repeatable command) in the cycle report.
+4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Record the commit hash and the `Guard:` line (the verify command, if it is a single repeatable command; never a bare `grep -c word file`: use `grep -qF '<distinctive phrase>' <file>`, or a `sh`/`node` check that asserts an expected count, so the guard fails on regression but not on harmless rewording) in the cycle report.
 5. Never push, open a PR, or run migrations/deploys without asking.
 
 EXIT: each picked item is committed with passing verify, or marked `blocked` with a reason. No unpicked work was done.
