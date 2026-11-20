@@ -5,7 +5,7 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 ## Rules
 
 - Standard value forms (exactly one per finding):
-  - (a) a C-marked versioned ID: `ASVS v5.0.0-<ch>.<sec>.<req>`, `OWASP Top 10 2025 A01`, `CWE-79`, `WCAG 2.2 SC 1.1.1`, `CWV LCP`, `Scorecard Pinned-Dependencies`. Basis `standard`.
+  - (a) a C-marked versioned ID: `ASVS v5.0.0-<ch>.<sec>.<req>`, `OWASP Top 10 2025 A01`, `CWE-79`, `WCAG 2.2 SC 1.1.1`, `CWV LCP`, `Scorecard Pinned-Dependencies`, `OTel http.server.request.duration`, `OTel db.client.operation.duration`. Basis `standard`.
   - (b) `rule: <tool>/<rule-id>`, copied from tool output that is in the evidence. Basis `standard`.
   - (c) `practice: <name>`, only for names listed as practice here. A bare `OWASP ASVS v5.0.0` (no requirement ID) is also `practice`. Basis `practice`.
   - (d) the literal `none: judgement`. Basis `judgement`.
@@ -21,16 +21,16 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 | Core Web Vitals LCP (good <= 2.5 s, poor > 4 s, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV LCP` |
 | Core Web Vitals INP (good <= 200 ms, poor > 500 ms, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV INP` |
 | Core Web Vitals CLS (good <= 0.1, poor > 0.25, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV CLS` |
-| OpenTelemetry semconv `http.server.request.duration` | histogram, unit s, Stable | https://opentelemetry.io/docs/specs/semconv/http/http-metrics/ | C | `OTel http.server.request.duration` (advisory buckets in seconds: 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10; no pass/fail thresholds) |
-| OpenTelemetry semconv `db.client.operation.duration` | histogram, unit s, Stable | https://opentelemetry.io/docs/specs/semconv/db/database-metrics/ | C | `OTel db.client.operation.duration` (advisory buckets 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10; no thresholds) |
+| OpenTelemetry semconv `http.server.request.duration` | histogram, unit s, Stable; advisory buckets in seconds: 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10; no pass/fail thresholds | https://opentelemetry.io/docs/specs/semconv/http/http-metrics/ | C | `OTel http.server.request.duration` |
+| OpenTelemetry semconv `db.client.operation.duration` | histogram, unit s, Stable; advisory buckets 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10; no thresholds | https://opentelemetry.io/docs/specs/semconv/db/database-metrics/ | C | `OTel db.client.operation.duration` |
 | Google SRE Book, Monitoring Distributed Systems: four golden signals (latency, traffic, errors, saturation); averages hide tail latency, use histograms and the 99th percentile | 2016, vendor guidance not a standard | https://sre.google/sre-book/monitoring-distributed-systems/ | C | `practice: SRE four golden signals` |
 | USE method (utilization, saturation, errors per resource), Brendan Gregg; methodology with rule-of-thumb heuristics only | page updated 2017-08-24 | https://www.brendangregg.com/usemethod.html | C | `practice: USE method` |
 | RED method (rate, errors, duration per service), Tom Wilkie; methodology, no thresholds | 2018 | https://grafana.com/blog/the-red-method-how-to-instrument-your-services/ | verify before citing (author page not opened) | `none: judgement` |
 | Apdex (Application Performance Index), industry methodology, T chosen per application; formula and bands not confirmed from the official site | site shows no spec version | https://www.apdex.org/ | verify before citing | `none: judgement` |
-| ISO/IEC 25010:2023 Performance efficiency (time behaviour, resource utilization, capacity): quality model with no thresholds; names confirmed only from secondary sources, standard is paywalled | 2023 | https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 | verify before citing | `practice: ISO 25010 performance efficiency` (category label only) |
+| ISO/IEC 25010:2023 Performance efficiency (time behaviour, resource utilization, capacity): quality model with no thresholds; names confirmed only from secondary sources, standard is paywalled | 2023 | https://iso25000.com/index.php/en/iso-25000-standards/iso-25010 | verify before citing | `none: judgement` |
 | AWS Well-Architected Performance Efficiency pillar, vendor guidance, no confirmed numeric thresholds | none | https://docs.aws.amazon.com/wellarchitected/latest/performance-efficiency-pillar/welcome.html | verify before citing | `none: judgement` |
 
-No formal standard defines backend latency or throughput thresholds; numeric targets (p95/p99, Apdex T) come from the project's own SLO in GOALS.md. Criteria below are structural: percentiles and histograms instead of averages, golden-signal coverage, standard metric names and units.
+No formal standard defines backend latency or throughput thresholds; numeric targets (p95/p99, Apdex T) come from the project's own SLO in GOALS.md. Criteria are structural: percentiles and histograms instead of averages, golden-signal coverage, standard metric names and units.
 
 ## Security
 
