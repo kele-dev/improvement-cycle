@@ -12,15 +12,15 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 - Items marked "verify before citing" are never cited as fact: use `none: judgement`.
 - Never audit against WCAG 3.0 (draft).
 - Never invent IDs. Cite an ASVS requirement ID only if the requirement text was read in this session; otherwise cite `OWASP ASVS v5.0.0`.
-- A standard not listed in the section of the finding's dimension is not allowed: use `none: judgement`.
+- A standard not listed in the section of the finding's dimension is not allowed: use `none: judgement`. Exception: override-type findings (secret leak, data loss, main-flow crash, exploitable security) may cite Security IDs in any dimension.
 
 ## Performance
 
 | Standard | Version | URL | Status | Cite as |
 |----------|---------|-----|--------|---------|
-| Core Web Vitals LCP (good <= 2.5 s, poor > 4 s, 75th percentile) | web.dev | https://web.dev/articles/vitals | C | `CWV LCP` |
-| Core Web Vitals INP (good <= 200 ms, poor > 500 ms, 75th percentile) | web.dev | https://web.dev/articles/vitals | C | `CWV INP` |
-| Core Web Vitals CLS (good <= 0.1, poor > 0.25, 75th percentile) | web.dev | https://web.dev/articles/vitals | C | `CWV CLS` |
+| Core Web Vitals LCP (good <= 2.5 s, poor > 4 s, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV LCP` |
+| Core Web Vitals INP (good <= 200 ms, poor > 500 ms, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV INP` |
+| Core Web Vitals CLS (good <= 0.1, poor > 0.25, 75th percentile) | web.dev | https://web.dev/articles/defining-core-web-vitals-thresholds | C | `CWV CLS` |
 | Backend latency or throughput | none | none | no established standard | `practice: project SLO (GOALS.md Success measure)` |
 
 ## Security
@@ -55,7 +55,7 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 
 | Standard | Version | URL | Status | Cite as |
 |----------|---------|-----|--------|---------|
-| W3C Design Tokens Format Module | 2025.10, Community Group report, not Standards Track | https://www.w3.org/community/design-tokens/ | practice | `practice: W3C Design Tokens Format Module 2025.10` |
+| W3C Design Tokens Format Module | 2025.10, Community Group report, not Standards Track | https://www.w3.org/community/reports/design-tokens/CG-FINAL-format-20251028/ | practice | `practice: W3C Design Tokens Format Module 2025.10` |
 | Anything else (spacing, visual consistency) | none | none | none | `none: judgement` |
 
 ## UX & accessibility
@@ -63,8 +63,8 @@ Data verified 2026-11-20. Status: C = confirmed, U = unconfirmed. Read only the 
 | Standard | Version | URL | Status | Cite as |
 |----------|---------|-----|--------|---------|
 | WCAG 2.2 (W3C Recommendation) SC 1.1.1, 1.3.1, 3.3.2, 2.1.1, 2.4.7, 2.4.11 | 2.2 | https://www.w3.org/TR/WCAG22/ | C | `WCAG 2.2 SC 1.1.1` |
-| WCAG 2.2 SC 1.4.3 Contrast (Minimum), AA: 4.5:1 normal text, 3:1 large text (18 pt, or 14 pt bold) | 2.2 | https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html | C | `WCAG 2.2 SC 1.4.3` |
-| WCAG 2.2 SC 2.5.8 Target Size (Minimum), AA: 24x24 CSS px, five exceptions | 2.2 | https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html | C | `WCAG 2.2 SC 2.5.8` |
+| WCAG 2.2 SC 1.4.3 Contrast (Minimum), AA: 4.5:1 normal text, 3:1 large text (18 pt, or 14 pt bold) | 2.2 | https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html | C, verified 2026-11-20 via w3.org Understanding | `WCAG 2.2 SC 1.4.3` |
+| WCAG 2.2 SC 2.5.8 Target Size (Minimum), AA: 24x24 CSS px, five exceptions | 2.2 | https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html | C, verified 2026-11-20 via w3.org Understanding | `WCAG 2.2 SC 2.5.8` |
 | Any other WCAG SC | 2.2 | https://www.w3.org/TR/WCAG22/ | verify before citing | `none: judgement` |
 | Nielsen usability heuristics (a heuristic, not a standard) | 10 heuristics | https://www.nngroup.com/articles/ten-usability-heuristics/ | practice | `practice: Nielsen heuristic <n>` |
 

@@ -189,6 +189,9 @@ for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success me
 done
 check "goals-template-fields" "$goals_ok" "templates/goals.md lacks:${goals_why:-}"
 check "skill-goals-standards" "$(phase_text 0 | grep -q 'GOALS.md' && phase_text 1 | grep -q 'standards.md' && phase_text 1 | grep -q 'goal link' && grep -q 'none: judgement' "$SKILL"; echo $?)" "SKILL.md must mention GOALS.md in phase 0, standards.md and goal link in phase 1, and none: judgement"
+check "skill-finding-fields" "$(phase_text 1 | grep -q '^- standard:' && phase_text 1 | grep -q '^- goal link:'; echo $?)" "SKILL.md phase 1 must contain lines '- standard:' and '- goal link:'"
+check "scoring-goals" "$(grep -q '^## Goal anchoring' "$SKILLDIR/references/scoring.md" && grep -q 'can never reach P0 by score band' "$SKILLDIR/references/scoring.md" && grep -q 'baseline safety' "$SKILLDIR/references/scoring.md"; echo $?)" "scoring.md needs '## Goal anchoring', the judgement-never-P0-by-score-band rule and 'baseline safety'"
+check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/templates/goals.md"; echo $?)" "templates/goals.md lacks the '- Status: <confirmed | empty>' line"
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
@@ -482,6 +485,12 @@ cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
 printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
 sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'
 check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
+
+# A keyword that appears only in the "; std:" tail of a row is not a hit
+printf '%s
+' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
+sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
+check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
 
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi
