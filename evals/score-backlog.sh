@@ -47,7 +47,8 @@ if [ -n "$EXTRAS" ]; then
 	validate "$EXTRAS" "$tmp/extras" || exit 1
 fi
 cat "$tmp/key" "$tmp/extras" > "$tmp/relevant"
-grep '^| IC-' "$BACKLOG" > "$tmp/rows"
+# Drop the "; std: ...; goal: ..." tail of the Evidence cell so standard and goal words cannot match keywords.
+grep '^| IC-' "$BACKLOG" | sed 's/; std:[^|]*//' > "$tmp/rows"
 
 # Recall is one-to-one: an expected row takes the first untaken row that names its file and matches its keyword.
 hits=0

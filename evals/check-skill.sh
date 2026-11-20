@@ -173,6 +173,22 @@ check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
 phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
 check "dashboard-documented" "$(phase_text 0 | grep -q 'DASHBOARD.md' && phase_text 6 | grep -q 'DASHBOARD.md'; echo $?)" "the Phase 0 and Phase 6 sections of SKILL.md must both mention DASHBOARD.md"
+
+# Goal profile and standards basis
+STD=$SKILLDIR/references/standards.md
+dims_ok=0
+for n in "Performance" "Security" "Stability" "New features" "UI" "UX & accessibility" "Code quality & tests" "DX/CI-CD/dependencies" "Observability & ops"; do
+	grep -qxF "## $n" "$STD" 2>/dev/null || { dims_ok=1; dims_why="$dims_why $n"; }
+done
+check "standards-dimensions" "$dims_ok" "standards.md lacks a section for:${dims_why:-}"
+wcag3_bad=$(grep -i 'WCAG 3' "$STD" 2>/dev/null | grep -vi 'never')
+check "standards-unconfirmed" "$(grep -q 'verify before citing' "$STD" && grep -q 'none: judgement' "$STD" && [ -z "$wcag3_bad" ]; echo $?)" "standards.md needs 'verify before citing', 'none: judgement', and every WCAG 3 line must say never"
+goals_ok=0
+for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
+	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
+done
+check "goals-template-fields" "$goals_ok" "templates/goals.md lacks:${goals_why:-}"
+check "skill-goals-standards" "$(phase_text 0 | grep -q 'GOALS.md' && phase_text 1 | grep -q 'standards.md' && phase_text 1 | grep -q 'goal link' && grep -q 'none: judgement' "$SKILL"; echo $?)" "SKILL.md must mention GOALS.md in phase 0, standards.md and goal link in phase 1, and none: judgement"
 if command -v node >/dev/null 2>&1; then
 	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
 	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
