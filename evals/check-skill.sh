@@ -335,6 +335,28 @@ guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
 }
 guard_cases
+# Reduced subset for the no-node path: only the sed/grep payload parsing differs, the deny rules are shared.
+guard_cases_nonode() {
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 - file_path src/a.js
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+rm -f "$root/guard/docs/improvement/.audit-active"
+}
 mkdir -p "$root/nonode"
 for t in sh cat find tr sed grep touch rm; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
@@ -343,7 +365,7 @@ done
 # On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
 guard_extra=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
-GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases
+GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases_nonode
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
