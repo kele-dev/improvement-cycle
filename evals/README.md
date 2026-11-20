@@ -31,7 +31,7 @@ Checks for the improvement-cycle skill itself.
 
 The last line must start with `CHECK: PASS`; it ends with `(skipped: <names>)` when a check was skipped (for example `plugin-validate` without the `claude` CLI). Set `CHECK_STRICT=1` to turn any skip into a failure.
 
-CI runs the same check on every push and pull request (`.github/workflows/check.yml`).
+CI runs the same check on every push and pull request on ubuntu, macOS and windows (Git Bash) runners (`.github/workflows/check.yml`).
 
 ## Running scenarios
 
