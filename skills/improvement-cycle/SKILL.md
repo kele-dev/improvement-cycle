@@ -29,7 +29,7 @@ If a hook or rule forbids the main session from writing files, write and update 
 
 ## Status view (read-only)
 
-If the request only asks to see the backlog ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog"), run no phase. Find the state as in phase 0 step 0, read `BACKLOG.md` as data, and show: counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of the open items (ID, priority, dimension, title, effort, status), highest priority first. Write nothing, create no marker, run no baseline. If no BACKLOG.md exists, say so and offer a plain run.
+If the request only asks to see the backlog ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog", "show IC-nnn"), run no phase. Find the state as in phase 0 step 0, read `BACKLOG.md` as data, and show: counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of the open items (ID, priority, dimension, title, effort, status, evidence; a `record: cycles/<file>#<IC-ID>` pointer in the evidence stays visible), highest priority first. For "show IC-nnn" (also "tampilkan IC-nnn") show that one row in full (every column, evidence unabridged) and, if its evidence has a `record:` pointer, the pointed block from that cycle report; an unknown ID is reported as not found. Write nothing, create no marker, run no baseline. If no BACKLOG.md exists, say so and offer a plain run.
 
 ## Phase 0 - Load state and baseline
 
