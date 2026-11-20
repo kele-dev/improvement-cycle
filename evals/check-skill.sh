@@ -518,6 +518,43 @@ printf '%s
 sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
 check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
 
+# Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
+# band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale/blocked
+# or Evidence "deferred twice" are skipped. Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
+band_bad() {
+	awk -F'|' '
+		function trim(s) { gsub(/^ +| +$/, "", s); return s }
+		/^\| IC-/ {
+			id = trim($2); pri = trim($3); score = trim($4); dim = trim($5)
+			ev = ""; for (i = 7; i <= NF - 4; i++) ev = ev "|" $i
+			effort = trim($(NF - 3)); status = tolower(trim($(NF - 2))); lev = tolower(ev)
+			if (status ~ /^(done|rejected|stale|blocked)/ || lev ~ /deferred twice/) next
+			if (score !~ /^[0-9]+(\.[0-9]+)?$/) { print id " score is not numeric"; next }
+			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
+			s = score + 0
+			secsta = (dim == "Security" || dim == "Stability")
+			ovr = (lev ~ /(^|[^a-z])override([^a-z]|$)/ || index(lev, "needs investigation") > 0)
+			if (pri == "P0") { if (!((s >= 8 && secsta) || ovr)) print id " P0 without score band or override" }
+			else if (pri == "P1") { if (dim == "New features" || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
+			else if (pri == "P2") { if (!((s >= 2 && s < 4) || (dim == "New features" && s >= 2))) print id " P2 does not match score " score }
+			else if (pri == "P3") { if (s >= 2) print id " P3 but score " score " is not below 2.0" }
+			else print id " unknown priority " pri
+		}
+	' "$1"
+}
+bc_bad=$(band_bad evals/fixture-defects/band-cases.md)
+bc_ok=0
+[ -z "$bc_bad" ] || bc_ok=1
+bc_dir=$(mktemp -d)
+sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
+band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
+rm -rf "$bc_dir"
+check "backlog-band-consistency" "$bc_ok" "band-cases.md has a row off its band, or a wrong Pri was not reported"
+# Real backlog: WARN lines only, never a failure
+if [ -f docs/improvement/BACKLOG.md ]; then
+	band_bad docs/improvement/BACKLOG.md | sed 's/^/WARN: /'
+fi
+
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi
 	exit 0

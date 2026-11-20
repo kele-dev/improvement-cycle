@@ -55,7 +55,7 @@ S = 1 (under ~1 hour, one or two files), M = 2 (a few hours, several files, test
 
 | Band | Condition | Meaning |
 |------|-----------|---------|
-| P0 | score >= 8.0 (Security, Stability, data integrity only), or any override below | Do this cycle |
+| P0 | score >= 8.0 (Security, Stability only; data loss or corruption is filed under Stability), or any override below | Do this cycle |
 | P1 | 4.0 <= score < 8.0 (or score >= 8.0 in other dimensions: capped) | Strong candidate |
 | P2 | 2.0 <= score < 4.0 | Worth doing when capacity allows |
 | P3 | score < 2.0 | Defer or drop |
@@ -64,7 +64,7 @@ Max score is 15 (5 x 3 / 1); P0 by score therefore needs roughly Impact 4-5 with
 
 ## Dimension cap
 
-P0 is reachable only via the overrides below, or by score band when the dimension is Security, Stability or data integrity. Every other dimension caps at P1 unless an override applies. Overrides apply by nature, not by dimension label: e.g. secrets or passwords written to logs are a secret leak = P0 even if filed under Observability.
+P0 is reachable only via the overrides below, or by score band when the dimension is Security or Stability (data loss or corruption is filed under Stability). Every other dimension caps at P1 unless an override applies. Overrides apply by nature, not by dimension label: e.g. secrets or passwords written to logs are a secret leak = P0 even if filed under Observability.
 
 ## P0 overrides
 
