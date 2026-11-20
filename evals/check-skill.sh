@@ -375,6 +375,12 @@ fi
 grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
 
+# Scenario fixture generator runs in a fresh dir and exits 0
+sh evals/scenario-fixtures.sh "$root/fixtures" >/dev/null 2>&1
+fx_rc=$?
+[ "$fx_rc" -eq 0 ] && [ -d "$root/fixtures" ] || fx_rc=1
+check "scenario-fixtures" "$fx_rc" "evals/scenario-fixtures.sh failed to generate the S1-S9 fixture repos"
+
 # Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
 bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
 bench_ok=0

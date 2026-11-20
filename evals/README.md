@@ -16,6 +16,7 @@ Checks for the improvement-cycle skill itself.
   - `license-field`: the SKILL.md frontmatter has a `license:` value.
   - `license-file`: `LICENSE` exists and starts with `MIT License`.
   - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid. The full case list runs once with node; the no-node path (sed parsing of the payload) runs a reduced subset, because the deny rules are shared and the full list ran twice for about 90 s.
+  - `scenario-fixtures`: `scenario-fixtures.sh` generates the S1-S9 fixture repos in a temp dir and exits 0 (CI runs it through `check-skill.sh`).
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.
   - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
