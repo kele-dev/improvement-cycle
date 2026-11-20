@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the improvement-cycle skill into agent harness skill folders.
-# Usage: sh install.sh <harness|all> [--project DIR | --user] [--dry-run]
+# Usage: sh install.sh <harness|all> [--project DIR | --user] [--dry-run] [--remove]
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -8,7 +8,7 @@ src="$here/skills/improvement-cycle"
 all_harnesses="claude codex gemini cursor copilot opencode antigravity kiro cline amp"
 
 usage() {
-  echo "usage: sh install.sh <$(echo $all_harnesses | tr ' ' '|')|all> [--project DIR | --user] [--dry-run]" >&2
+  echo "usage: sh install.sh <$(echo $all_harnesses | tr ' ' '|')|all> [--project DIR | --user] [--dry-run] [--remove]" >&2
   exit 2
 }
 
@@ -18,18 +18,20 @@ shift
 
 case "$harness" in
   all) names=$all_harnesses ;;
-  claude|codex|gemini|cursor|copilot|opencode|antigravity|kiro|cline|amp) names=$harness ;;
-  *) usage ;;
+  ""|*" "*) usage ;;
+  *) case " $all_harnesses " in *" $harness "*) names=$harness ;; *) usage ;; esac ;;
 esac
 
 scope=project
 project=.
 dry=0
+remove=0
 while [ $# -gt 0 ]; do
   case "${1-}" in
     --project) [ $# -ge 2 ] || usage; scope=project; project=$2; shift 2 ;;
     --user) scope=user; shift ;;
     --dry-run) dry=1; shift ;;
+    --remove) remove=1; shift ;;
     *) usage ;;
   esac
 done
@@ -72,6 +74,28 @@ if [ "$dry" -eq 1 ]; then
   exit 0
 fi
 
+# --remove: delete only folders whose SKILL.md names improvement-cycle; refuse before deleting anything.
+if [ "$remove" -eq 1 ]; then
+  printf '%s\n' "$targets" | while IFS= read -r t; do
+    if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
+      echo "error: $t is not an improvement-cycle install; refusing to remove it" >&2
+      exit 1
+    fi
+  done
+  nl='
+'
+  IFS=$nl
+  for t in $targets; do
+    if [ -e "$t" ]; then
+      rm -rf "$t"
+      echo "removed $t"
+    else
+      echo "not installed: $t"
+    fi
+  done
+  exit 0
+fi
+
 # Pass 1: refuse before copying anything if an existing folder is not ours.
 printf '%s\n' "$targets" | while IFS= read -r t; do
   if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
@@ -80,14 +104,31 @@ printf '%s\n' "$targets" | while IFS= read -r t; do
   fi
 done
 
-# Pass 2: replace each distinct target once.
-printf '%s\n' "$targets" | while IFS= read -r t; do
-  if [ -e "$t" ]; then
-    tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'
-  fi
+# Pass 2: replace each distinct target once. The trap removes temp debris on any exit.
+cur=""
+cleanup() {
+  [ -n "$cur" ] || return 0
+  rm -rf "$cur.new.$$"
+  # keep the old install if the new one is missing (rollback failed)
+  if [ -e "$cur" ]; then rm -rf "$cur.old.$$"; fi
+  return 0
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+nl='
+'
+IFS=$nl
+for t in $targets; do
+  cur=$t
   mkdir -p "$(dirname "$t")"
   cp -R "$src" "$t.new.$$"
   if [ -e "$t" ]; then mv "$t" "$t.old.$$"; fi
-  mv "$t.new.$$" "$t"
+  if ! mv "$t.new.$$" "$t"; then
+    # roll back to the old install
+    if [ -e "$t.old.$$" ]; then mv "$t.old.$$" "$t" || true; fi
+    echo "error: could not install into $t; previous install restored" >&2
+    exit 1
+  fi
   rm -rf "$t.old.$$"
 done

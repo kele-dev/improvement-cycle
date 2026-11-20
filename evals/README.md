@@ -4,18 +4,21 @@ Checks for the improvement-cycle skill itself.
 
 - `check-skill.sh`: static checks (frontmatter, description length, referenced files, template fields referenced by SKILL.md, README version and changelog, phase headings). Run it from any directory.
   - `harness-neutral`: no Claude-only tool or agent names under `skills/improvement-cycle` outside `references/harnesses.md`.
-  - `harness-table`: `references/harnesses.md` has a row for each of the 10 harnesses.
+  - `harness-table`: every harness id in `install.sh` (`all_harnesses=`, the single list) has a row in `references/harnesses.md` and an install row in README.md.
   - `name-matches-folder`: the SKILL.md `name:` equals the skill folder name.
-  - `installer-dry-run`: `install.sh all --dry-run` prints 10 target lines.
+  - `installer-dry-run`: `install.sh all --dry-run` prints one target line per harness in `all_harnesses`.
   - `installer-copy`: `install.sh all` installs into the 4 distinct folders and a second run replaces them without nesting.
   - `installer-refuses-foreign`: `install.sh` refuses to replace a folder that is not an improvement-cycle install.
+  - `installer-user`, `installer-unknown-harness`, `installer-failed-replace`: `--user` installs under a temp HOME, an unknown harness exits 2 and writes nothing, and a failed final move restores the old install with no `.new`/`.old` debris.
+  - `installer-remove`: `install.sh --remove` (with `--project`, `--user`, `--dry-run`) deletes only an improvement-cycle install and refuses a foreign folder.
   - `template-sections`: `templates/cycle-report.md` has every required `## ` section.
   - `dimension-headings`: `references/dimensions.md` keeps its 9 numbered dimension sections and `## Stack detection` (the audit brief tells agents to read only those headings).
   - `name-format`: the SKILL.md `name:` is lowercase-hyphen and at most 64 chars.
   - `skill-md-lines`: SKILL.md is at most 500 lines.
   - `license-field`: the SKILL.md frontmatter has a `license:` value.
   - `license-file`: `LICENSE` exists and starts with `MIT License`.
-  - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid.
+  - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid. The full case list runs once with node; the no-node path (sed parsing of the payload) runs a reduced subset, because the deny rules are shared and the full list ran twice for about 90 s.
+  - `scenario-fixtures`: `scenario-fixtures.sh` generates the S1-S9 fixture repos in a temp dir and exits 0 (CI runs it through `check-skill.sh`).
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.
   - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
@@ -28,7 +31,7 @@ Checks for the improvement-cycle skill itself.
 
 The last line must start with `CHECK: PASS`; it ends with `(skipped: <names>)` when a check was skipped (for example `plugin-validate` without the `claude` CLI). Set `CHECK_STRICT=1` to turn any skip into a failure.
 
-CI runs the same check on every push and pull request (`.github/workflows/check.yml`).
+CI runs the same check on every push and pull request on ubuntu, macOS and windows (Git Bash) runners (`.github/workflows/check.yml`).
 
 ## Running scenarios
 

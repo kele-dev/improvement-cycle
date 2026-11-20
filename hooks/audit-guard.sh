@@ -4,21 +4,31 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
-# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it.
-[ -z "$(find "$marker" -mmin +240 2>/dev/null)" ] || exit 0
+# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it, but say so.
+if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
+	printf '%s\n' "improvement-cycle audit guard: $marker is older than 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch $marker" >&2
+	exit 0
+fi
 
 tool=""
 path=""
 cmd=""
 if command -v node >/dev/null 2>&1; then
 	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
-	tool=$(printf '%s\n' "$info" | sed -n 1p)
-	path=$(printf '%s\n' "$info" | sed -n 2p)
-	cmd=$(printf '%s\n' "$info" | sed -n '3,$p')
+	{
+		IFS= read -r tool
+		IFS= read -r path
+		IFS= read -r cmd
+	} <<EOT
+$info
+EOT
 else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+fi
+if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
+	printf '%s\n' "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead." >&2
 fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
 	tool=file-tool
@@ -28,7 +38,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
-	printf '%s\n' "improvement-cycle audit guard: file edits outside docs/improvement/ are blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f $marker" >&2
 	exit 2
 fi
 
@@ -63,6 +73,11 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \
 	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
+	-e '(^|[;&|(` /])(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\(|-i +inplace)' \
+	-e '(^|[;&|(` /])sed .*(/[gpIiM0-9]*[wWe]( |'"'"'|"|$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)' \
+	-e '(^|[;&|(` /])sort( .*)? (-[a-zA-Z]*o|--output)' \
+	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
+	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
 	-e '(^|[ :])migrate([ :]|$)'; then
 	deny=1
 fi
@@ -74,15 +89,20 @@ fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny=1
 fi
+# Running a script file can write anywhere; allow only syntax checks.
+scriptrun='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
+	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
+	deny=1
+fi
 if [ "$deny" -eq 0 ]; then
-	stripped=$(printf '%s\n' "$cmd" | sed -E "s/'[^']*'/Q/g; s/\"[^\"]*\"/Q/g")
-	rest=$(printf '%s\n' "$stripped" | sed -E 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+	rest=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
 	case $rest in
 	*">"*) deny=1 ;;
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
-	printf '%s\n' "improvement-cycle audit guard: mutating command blocked while $marker exists (phases 0-3). Remove the marker with: rm -f $marker" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f $marker" >&2
 	exit 2
 fi
 exit 0

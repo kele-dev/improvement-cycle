@@ -45,6 +45,12 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 
 `.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode, Antigravity and Amp. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
 
+## Remove
+
+- Plugin: `/plugin uninstall improvement-cycle@kele-dev`.
+- Other harnesses: `sh install.sh <id> --remove --project <repo>` (or `--user`; `all` removes every harness). It deletes only a folder whose `SKILL.md` has `name: improvement-cycle` and refuses anything else. Add `--dry-run` to list the folders first.
+- State in `docs/improvement/` is yours and is never touched.
+
 ## Layout
 
 - `.claude-plugin/` plugin manifest

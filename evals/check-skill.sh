@@ -150,12 +150,17 @@ done
 neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills/improvement-cycle | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
 check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
 
-# Harness table: one row per harness in harnesses.md
+# Harness table: install.sh (all_harnesses=) is the single list; harnesses.md needs one row per id
+# (first cell, lowercased without spaces, contains the id) and README.md needs an install row per id.
+harness_ids=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh)
+harness_count=$(printf '%s\n' $harness_ids | wc -l | tr -d ' ')
 table_ok=0
-for h in "Claude Code" "Codex CLI" "Gemini CLI" "Cursor" "GitHub Copilot" "OpenCode" "Antigravity" "Kiro" "Cline" "Amp"; do
-	grep -q -E "^\| $h \|" "$SKILLDIR/references/harnesses.md" || table_ok=1
+[ "$harness_count" -gt 0 ] || table_ok=1
+for h in $harness_ids; do
+	sed -n 's/^| \([^|]*\) |.*/\1/p' "$SKILLDIR/references/harnesses.md" | tr 'A-Z' 'a-z' | tr -d ' ' | grep -q -F "$h" || { table_ok=1; table_why="$table_why harnesses.md:$h"; }
+	grep -q -F "sh install.sh $h --project" "$README" || { table_ok=1; table_why="$table_why README.md:$h"; }
 done
-check "harness-table" "$table_ok" "harnesses.md lacks a '| <Name> |' row for one of the 10 harnesses"
+check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables:${table_why:-}"
 
 # Frontmatter name equals skill folder name
 check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
@@ -193,7 +198,7 @@ trap 'rm -rf "$root"' EXIT
 
 mkdir -p "$root/dry"
 dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
-expected_lines=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh | wc -w | tr -d ' ')
+expected_lines=$harness_count
 check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
 
 copy="$root/with space"
@@ -223,6 +228,60 @@ printf 'name: improvement-cycle\r\n' > "$root/crlf/.agents/skills/improvement-cy
 sh install.sh codex --project "$root/crlf" >/dev/null 2>&1 || crlf_ok=1
 cmp -s "$root/crlf/.agents/skills/improvement-cycle/SKILL.md" "$SKILL" || crlf_ok=1
 check "installer-crlf" "$crlf_ok" "install over a CRLF SKILL.md failed or the installed SKILL.md differs from the source"
+
+# --user installs under HOME (temp HOME so the real one is untouched)
+user_ok=0
+mkdir -p "$root/home"
+HOME="$root/home" sh install.sh claude --user >/dev/null 2>&1 || user_ok=1
+[ -f "$root/home/.claude/skills/improvement-cycle/SKILL.md" ] || user_ok=1
+check "installer-user" "$user_ok" "install --user did not create \$HOME/.claude/skills/improvement-cycle/SKILL.md"
+
+# An unknown harness is a usage error (exit 2) and writes nothing
+bad_rc=0
+sh install.sh nosuchharness --project "$root/bad" >/dev/null 2>&1 || bad_rc=$?
+check "installer-unknown-harness" "$([ "$bad_rc" -eq 2 ] && [ ! -e "$root/bad" ]; echo $?)" "unknown harness exited $bad_rc or created files (expected exit 2, nothing written)"
+
+# A failed replace restores the old install and leaves no .new/.old debris
+fail_ok=0
+mkdir -p "$root/failmv/bin" "$root/failmv/proj"
+sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_ok=1
+echo marker > "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER"
+real_mv=$(command -v mv)
+# fake mv: fails once when moving into the final install path, otherwise delegates
+cat > "$root/failmv/bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  *improvement-cycle) if [ ! -e "$root/failmv/flag" ]; then : > "$root/failmv/flag"; exit 1; fi ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/failmv/bin/mv"
+fail_rc=0
+PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_rc=$?
+[ "$fail_rc" -ne 0 ] || fail_ok=1
+[ -f "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER" ] || fail_ok=1
+[ -z "$(ls -A "$root/failmv/proj/.agents/skills" | grep -E '\.(new|old)\.')" ] || fail_ok=1
+check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
+
+# --remove deletes only our install, honours --dry-run, and refuses a foreign folder
+rm_ok=0
+mkdir -p "$root/rm"
+sh install.sh codex --project "$root/rm" >/dev/null 2>&1 || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove --dry-run >/dev/null 2>&1 || rm_ok=1
+[ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/rm/.agents/skills/improvement-cycle" ] || rm_ok=1
+[ -d "$root/rm/.agents/skills" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+rmf_rc=0
+sh install.sh codex --project "$foreign" --remove >/dev/null 2>&1 || rmf_rc=$?
+[ "$rmf_rc" -eq 1 ] || rm_ok=1
+grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || rm_ok=1
+mkdir -p "$root/homerm"
+HOME="$root/homerm" sh install.sh claude --user >/dev/null 2>&1 || rm_ok=1
+HOME="$root/homerm" sh install.sh claude --user --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/homerm/.claude/skills/improvement-cycle" ] || rm_ok=1
+check "installer-remove" "$rm_ok" "--remove failed to delete our install, ignored --dry-run, or touched a foreign folder"
 
 # Audit guard hook (cmd arguments are JSON-escaped command strings)
 guard_ok=0
@@ -293,6 +352,25 @@ guard_expect 0 'git branch -a --contains abc1234'
 guard_expect 0 'git branch --show-current'
 guard_expect 0 'git remote -v'
 guard_expect 0 'git config --get user.name'
+guard_expect 2 'awk '"'"'{print > \"f\"}'"'"' a'
+guard_expect 2 'awk '"'"'BEGIN{system(\"touch f\")}'"'"
+guard_expect 2 'sed -n '"'"'w out.txt'"'"' a'
+guard_expect 2 'sed '"'"'s/a/b/w out.txt'"'"' a'
+guard_expect 2 'sort -o f a'
+guard_expect 2 'sort --output=f a'
+guard_expect 2 'tar -xf a.tar'
+guard_expect 2 'tar xzf a.tgz'
+guard_expect 2 'tar -cf a.tar src'
+guard_expect 2 'python3 script.py'
+guard_expect 2 'node tools/run.js arg'
+guard_expect 0 'awk '"'"'{print $1}'"'"' a'
+guard_expect 0 'awk '"'"'$1 > 3'"'"' a'
+guard_expect 0 'sed -n 1,5p a'
+guard_expect 0 'sed '"'"'s/a/b/g'"'"' a'
+guard_expect 0 'sort -u a'
+guard_expect 0 'tar -tf a.tar'
+guard_expect 0 'tar tzf a.tgz'
+guard_expect 0 'node --check x.js'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
@@ -316,6 +394,28 @@ guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
 }
 guard_cases
+# Reduced subset for the no-node path: only the sed/grep payload parsing differs, the deny rules are shared.
+guard_cases_nonode() {
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 - file_path src/a.js
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+rm -f "$root/guard/docs/improvement/.audit-active"
+}
 mkdir -p "$root/nonode"
 for t in sh cat find tr sed grep touch rm; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
@@ -324,7 +424,7 @@ done
 # On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
 guard_extra=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
-GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases
+GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases_nonode
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
@@ -333,6 +433,12 @@ else
 fi
 grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
+
+# Scenario fixture generator runs in a fresh dir and exits 0
+sh evals/scenario-fixtures.sh "$root/fixtures" >/dev/null 2>&1
+fx_rc=$?
+[ "$fx_rc" -eq 0 ] && [ -d "$root/fixtures" ] || fx_rc=1
+check "scenario-fixtures" "$fx_rc" "evals/scenario-fixtures.sh failed to generate the S1-S9 fixture repos"
 
 # Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
 bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
