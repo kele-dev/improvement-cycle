@@ -231,6 +231,8 @@ cg_keys=$(printf '%s
 check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
 ' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
 
+check "goal-cards" "$(grep -q 'Goal edit flow' "$SKILL" && grep -q 'Goal edit flow' "$CG" && ! grep -qF 'Ask for changes as' "$SKILL" && ! grep -qF 'types `field: value`' "$SKILL"; echo $?)" "goal questions must use the Goal edit flow (option questions), never typed field: value"
+
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then
 	claude plugin validate . >/dev/null 2>&1

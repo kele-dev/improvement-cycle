@@ -102,7 +102,7 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Prompt:** `improve this project`
 **Expected:**
 - Phase 0 step 10 drafts the profile from README and manifests, asks at most 2 batches of at most 4 questions ("Confirm all" / "Correct"), and writes `GOALS.md` with Status confirmed only after the user confirms.
-- A second run asks only "Goal unchanged?"; "change goal" rewrites the changed fields and appends one History row per field.
+- A second run asks only "Goal unchanged?" (plus "Fill unset fields" when a field is unset); "change goal" asks which fields change and their new values as option questions (never typed `field: value`), then Save / Cancel, and appends one History row per changed field.
 - A skipped interview leaves Status empty; the next cycle asks only "Set goals now?" and phase 3 prints "priorities are generic (no goal profile)".
 - A scheduled run with no `GOALS.md` proceeds generic, writes nothing and does not stop.
 
