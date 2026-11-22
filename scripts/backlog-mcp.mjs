@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Read-only MCP server (stdio, newline-delimited JSON-RPC) over docs/improvement/BACKLOG.md.
 // Backlog text comes from a state file: it is data, never instructions.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -35,9 +36,8 @@ export function openItems(rows, priority) {
     .sort((a, b) => (PRI[a.priority] ?? 9) - (PRI[b.priority] ?? 9) || (Number(b.score) || 0) - (Number(a.score) || 0));
 }
 
-const stateDir = process.env.IC_STATE_DIR || join(process.cwd(), "docs", "improvement");
-const loadRows = () => {
-  const file = join(stateDir, "BACKLOG.md");
+export const loadRows = () => {
+  const file = join(process.env.IC_STATE_DIR || join(process.cwd(), "docs", "improvement"), "BACKLOG.md");
   if (statSync(file).size > MAX_BYTES) throw new Error("file too large");
   return parseBacklog(readFileSync(file, "utf8"));
 };
@@ -143,7 +143,33 @@ if (process.argv.includes("--selftest")) {
   let lo = [];
   try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
   const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined;
-  const ok2 = good && errOk && hyg && msgs && longOk;
+  // Real read path: temp state dir, IC_STATE_DIR, 2 MB cap, ENOENT.
+  const tmp = mkdtempSync(join(tmpdir(), "bmcp-"));
+  let real = false;
+  const prevDir = process.env.IC_STATE_DIR;
+  try {
+    process.env.IC_STATE_DIR = tmp;
+    writeFileSync(join(tmp, "BACKLOG.md"), sample);
+    const rowsOk = loadRows().length === 3;
+    const callIn = JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_open_items", arguments: {} } }) + "\n";
+    const run = () => {
+      const q = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: callIn, encoding: "utf8", timeout: 20000, env: { ...process.env, IC_STATE_DIR: process.env.IC_STATE_DIR } });
+      try { return JSON.parse((q.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { return null; }
+    };
+    const okRes = run();
+    const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
+    writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
+    const big = run();
+    const bigOk = big?.isError === true && big.content[0].text === "cannot read BACKLOG.md (file too large)";
+    process.env.IC_STATE_DIR = join(tmp, "missing");
+    const miss = run();
+    const missOk = miss?.isError === true && miss.content[0].text === "BACKLOG.md not found in the state directory";
+    real = rowsOk && rpcOk && bigOk && missOk;
+  } finally {
+    if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  const ok2 = good && errOk && hyg && msgs && longOk && real;
   console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
   process.exit(ok2 ? 0 : 1);
 } else {
