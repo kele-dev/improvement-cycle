@@ -91,7 +91,10 @@ What a first run asks, in order:
 3. How to proceed on a dirty git tree.
 4. Whether you trust the repo before test commands run.
 5. The focus, if it is unclear.
-6. The top-10 pick.
+6. The goal interview (up to 2 batches, only for undrafted fields): confirm the goal fields drafted from your docs, Risk tier and Must not fail.
+7. The top-10 pick.
+
+Every later run asks `Goal unchanged?` (Unchanged, Change goal, or Fill unset fields). Scheduled runs never ask a goal question.
 
 No project file changes before you pick.
 
