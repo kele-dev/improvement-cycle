@@ -91,3 +91,4 @@ for ci_os in ubuntu-latest macos-latest windows-latest; do
 	grep -A1 -F -- "- os: $ci_os" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
 done
 check "ci-node18-floor" "$([ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; echo $?)" "check.yml must run node '18' on ubuntu, macos and windows via setup-node, and README must say Node 18 is the tested compatibility floor"
+check "state-rewrite-safety" "$(grep -qF 'State rewrite safety: before rewriting BACKLOG.md or GOALS.md, copy the old file to' "$SKILL" && grep -qF '.BACKLOG.md.prev' "$SKILL" && grep -qF 'Phase 0 warns the user when a `.tmp` leftover exists' "$SKILL"; echo $?)" "SKILL.md must require a .prev backup and write-then-rename for BACKLOG.md and GOALS.md rewrites, with a phase 0 warning"

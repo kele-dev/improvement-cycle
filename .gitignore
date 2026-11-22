@@ -7,3 +7,5 @@ node_modules/
 *.swp
 tmp/
 .guard.log
+docs/improvement/.*.prev
+docs/improvement/*.tmp
