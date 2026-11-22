@@ -77,3 +77,4 @@ for n in $dimnames; do
 done
 IFS=$oldifs
 check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
+check "guard-allowlist" "$(grep -qF '(so `sh -c`, `node -e` and `node --eval` never pass)' "$SKILL" && grep -qF '`npm run <script>`' "$SKILL" && grep -qF '`cargo test`' "$SKILL" && ! grep -qF 'first word is one of' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
