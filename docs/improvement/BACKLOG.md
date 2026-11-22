@@ -3,7 +3,7 @@
 Project: improvement-cycle (Claude Code plugin)
 Last updated: 2026-11-20 (cycle 013)
 
-Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability/data integrity) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
+Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
 
 | ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |
 |----|-----|-------|-----------|-------|----------|--------|--------|-------|
