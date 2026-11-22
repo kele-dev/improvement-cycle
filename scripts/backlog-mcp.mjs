@@ -68,8 +68,10 @@ export function handle(msg, rows = loadRows) {
   if (method === "tools/call") {
     if (params?.name !== TOOL.name) return err(-32602, "unknown tool");
     try {
-      const a = params.arguments || {};
-      if (a.priority !== undefined && !(a.priority in PRI)) return err(-32602, "invalid priority: use P0, P1, P2 or P3");
+      const raw = params.arguments;
+      if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) return err(-32602, "invalid arguments: expected an object");
+      const a = raw || {};
+      if (a.priority !== undefined && !(typeof a.priority === "string" && Object.hasOwn(PRI, a.priority))) return err(-32602, "invalid priority: use P0, P1, P2 or P3");
       const limit = Math.min(Math.max(parseInt(a.limit, 10) || 20, 1), 50);
       const items = openItems(rows(), a.priority).slice(0, limit);
       return ok({ content: [{ type: "text", text: JSON.stringify(items, null, 2) }] });
@@ -112,8 +114,11 @@ if (process.argv.includes("--selftest")) {
     && out[4].result?.tools?.[0]?.name === "list_open_items";
   const init = handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "evil-x" } });
   const badPri = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P9" } } }, () => all);
-  const leak = handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\secret\path"); });
+  const protoPri = handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "toString" } } }, () => all);
+  const badArgs = handle({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_open_items", arguments: "P0" } }, () => all);
+  const leak =handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\secret\path"); });
   const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
+    && protoPri.error?.code === -32602 && badArgs.error?.code === -32602
     && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
   const ok2 = good && errOk && hyg;
   console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
