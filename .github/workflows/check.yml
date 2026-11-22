@@ -32,7 +32,7 @@ jobs:
           for f in $(git ls-files '*.sh'); do sh -n "$f" || exit 1; done
       - name: shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck -S error $(git ls-files '*.sh')
+        run: shellcheck -S warning $(git ls-files '*.sh')
       - name: tool versions
         run: |
           node --version

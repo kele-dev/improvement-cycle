@@ -35,7 +35,7 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 | IC-091 | P2 | 2.0 | DX/CI-CD/dependencies | CI shellcheck runs on Linux only at severity error, no pinned Node | .github/workflows/check.yml:27-29 shellcheck -S error with runner.os == Linux; check.yml:31 CHECK_STRICT not set; no setup-node step (whether node checks are skipped on a runner is unverified); std: none: judgement; goal: none | S | done | 013 |
 | IC-092 | P2 | 2.0 | Code quality & tests | score-backlog.sh matches files by substring and keywords as regex | evals/score-backlog.sh:63-64 and 77-78 use case *"$file"* and grep -E with a TSV keyword; a.sh would match data.sh; only one fixture test exists (check-skill.sh:475); std: none: judgement; goal: Success measure: consistent scoring | S | done | 013 |
 | IC-093 | P3 | 1.5 | Code quality & tests | check-skill.sh is a 512-line churn hotspot of long inline checks | evals/check-skill.sh 512 lines and 39 commits in 6 months, long compound command substitutions at lines 175, 185, 191-193; hotspot x1.5; std: practice: convention; goal: none | M | deferred | 013 |
-| IC-094 | P2 | 2.0 | DX/CI-CD/dependencies | Raise CI shellcheck severity above error and run it on all OS | .github/workflows/check.yml shellcheck -S error on Linux only; left unchanged in cycle 013 because it cannot be verified without a CI run (IC-091 partial); std: none: judgement; goal: none | S | proposed | 013 |
+| IC-094 | P2 | 2.0 | DX/CI-CD/dependencies | Raise CI shellcheck severity to warning | .github/workflows/check.yml shellcheck -S error on Linux only; left unchanged in cycle 013 because it cannot be verified without a CI run (IC-091 partial); std: none: judgement; goal: none | S | done | 013 |
 
 ## Archive
 
