@@ -1,0 +1,87 @@
+# shellcheck shell=sh
+# Checks for the scenario fixtures, benchmark scorer and backlog band consistency.
+
+# Scenario fixture generator runs in a fresh dir and exits 0
+sh evals/scenario-fixtures.sh "$root/fixtures" >/dev/null 2>&1
+fx_rc=$?
+[ "$fx_rc" -eq 0 ] && [ -d "$root/fixtures" ] || fx_rc=1
+check "scenario-fixtures" "$fx_rc" "evals/scenario-fixtures.sh failed to generate the S1-S9 fixture repos"
+
+# Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
+bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
+bench_ok=0
+printf '%s\n' "$bench" | grep -qF 'RECALL 3/5' || bench_ok=1
+printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
+check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
+
+# Scorer exits 1 when the answer key is missing
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1
+check "scorer-missing-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for a missing answer key"
+
+# One backlog row satisfies only one expected row
+printf '%s\n' '| IC-001 | P1 | 4.0 | Stability | readFileSync and JSON.parse in handler | app.js:9 | S | proposed | 001 |' > "$root/one.md"
+sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/5$'
+check "scorer-one-to-one" "$?" "score-backlog.sh let one row satisfy two expected rows"
+
+# An invalid answer key row makes the scorer exit 1
+printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\tdb.js\tsql\nD1\tSecurity\tdb.js\t\n' > "$root/badkey.tsv"
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1
+check "scorer-invalid-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for an invalid answer key row"
+
+# A known-true extra defect counts for precision, not for recall
+cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
+printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
+sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'
+check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
+
+# A keyword that appears only in the "; std:" tail of a row is not a hit
+printf '%s
+' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
+sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
+check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
+
+# Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
+# band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale/blocked
+# or Evidence "deferred twice" are skipped. Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
+band_bad() {
+	awk -F'|' '
+		function trim(s) { gsub(/^ +| +$/, "", s); return s }
+		/^\| IC-/ {
+			id = trim($2); pri = trim($3); score = trim($4); dim = trim($5)
+			ev = ""; for (i = 7; i <= NF - 4; i++) ev = ev "|" $i
+			effort = trim($(NF - 3)); status = tolower(trim($(NF - 2))); lev = tolower(ev)
+			if (status ~ /^(done|rejected|stale|blocked)/ || lev ~ /deferred twice/) next
+			if (score !~ /^[0-9]+(\.[0-9]+)?$/) { print id " score is not numeric"; next }
+			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
+			s = score + 0
+			secsta = (dim == "Security" || dim == "Stability")
+			ovr = (lev ~ /(^|[^a-z])override([^a-z]|$)/ || index(lev, "needs investigation") > 0)
+			if (pri == "P0") { if (!((s >= 8 && secsta) || ovr)) print id " P0 without score band or override" }
+			else if (pri == "P1") { if (dim == "New features" || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
+			else if (pri == "P2") { if (!((s >= 2 && s < 4) || (dim == "New features" && s >= 2))) print id " P2 does not match score " score }
+			else if (pri == "P3") { if (s >= 2) print id " P3 but score " score " is not below 2.0" }
+			else print id " unknown priority " pri
+		}
+	' "$1"
+}
+bc_bad=$(band_bad evals/fixture-defects/band-cases.md)
+bc_ok=0
+[ -z "$bc_bad" ] || bc_ok=1
+bc_dir=$(mktemp -d)
+sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
+band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
+rm -rf "$bc_dir"
+check "backlog-band-consistency" "$bc_ok" "band-cases.md has a row off its band, or a wrong Pri was not reported"
+# Real backlog: WARN lines only, never a failure
+if [ -f docs/improvement/BACKLOG.md ]; then
+	band_bad docs/improvement/BACKLOG.md | sed 's/^/WARN: /'
+fi
+
+# A file name inside a longer one (a.sh in data.sh) is not a hit; a.sh:3 is
+printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\ta.sh\tsql\n' > "$root/decoy.tsv"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | data.sh:3 | S | proposed | 001 |' > "$root/decoy-data.md"
+printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed | 001 |' > "$root/decoy-a.md"
+decoy_ok=0
+sh evals/score-backlog.sh "$root/decoy-data.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 0/1' || decoy_ok=1
+sh evals/score-backlog.sh "$root/decoy-a.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 1/1' || decoy_ok=1
+check "scorer-substring-decoy" "$decoy_ok" "score-backlog.sh counted data.sh as a.sh, or missed a.sh:3"

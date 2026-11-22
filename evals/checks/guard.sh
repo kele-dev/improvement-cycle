@@ -1,0 +1,153 @@
+# shellcheck shell=sh
+# Checks for the audit guard hook (hooks/audit-guard.sh and hooks.json).
+
+# Audit guard hook (cmd arguments are JSON-escaped command strings)
+guard_ok=0
+mkdir -p "$root/guard/docs/improvement"
+guard_rc() {
+	printf '%s' "{\"tool_input\":{\"command\":\"$1\",\"description\":\"d\"},\"tool_use_id\":\"toolu_1\"}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	return $?
+}
+guard_expect() { # guard_expect <exit code> <json-escaped command>
+	guard_rc "$2"
+	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
+}
+guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
+	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
+	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	rc=$?
+	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
+}
+guard_cases() {
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'git commit -m x'
+guard_expect 2 'rm -rf src'
+guard_expect 2 'rm -f -rf src docs/improvement/.audit-active'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn foo . >/dev/null'
+guard_expect 0 'git merge-base --is-ancestor abc HEAD'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 2 '/bin/rm -rf src'
+guard_expect 2 '\\rm -rf src'
+guard_expect 2 'echo $(rm -rf src)'
+guard_expect 2 'sh -c x'
+guard_expect 2 'bash -lc x'
+guard_expect 2 'git -C . commit -m x'
+guard_expect 2 'git -c user.name=x commit -m x'
+guard_expect 2 'touch a'
+guard_expect 2 'ls; mkdir b'
+guard_expect 2 'xargs touch'
+guard_expect 2 '/usr/bin/install x y'
+guard_expect 2 'curl -o f https://example.com'
+guard_expect 2 'curl -sOL https://example.com/f'
+guard_expect 2 'wget https://example.com'
+guard_expect 2 'find . -name x -delete'
+guard_expect 2 'perl -pi -e s/a/b/ f'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_expect 2 'python3 -c \"open('"'"'f'"'"','"'"'w'"'"').write('"'"'x'"'"')\"'
+guard_expect 2 'python3 -c \"import pathlib;pathlib.Path('"'"'f'"'"').write_text('"'"'x'"'"')\"'
+guard_expect 0 'python3 -c \"import json,sys;json.load(open(sys.argv[1]))\" a.json'
+guard_expect 0 'python3 -c \"import yaml,sys;yaml.safe_load(open(sys.argv[1]))\" a.yml'
+guard_expect 0 'node --check x.js'
+guard_expect 0 'curl -sI https://example.com'
+guard_expect 0 'find . -name \"*.md\"'
+guard_expect 0 'git -C . status'
+guard_expect 0 'git log --oneline'
+guard_expect 0 'grep -rn rmdir src'
+guard_expect 0 'grep -rn install src'
+guard_expect 0 'ls scripts/install foo'
+guard_expect 2 'git add x'
+guard_expect 2 'git branch -D x'
+guard_expect 2 'git config core.hooksPath x'
+guard_expect 2 'git fetch origin'
+guard_expect 2 'git worktree add ../w'
+guard_expect 2 'git remote add o url'
+guard_expect 0 'git branch -a --contains abc1234'
+guard_expect 0 'git branch --show-current'
+guard_expect 0 'git remote -v'
+guard_expect 0 'git config --get user.name'
+guard_expect 2 'awk '"'"'{print > \"f\"}'"'"' a'
+guard_expect 2 'awk '"'"'BEGIN{system(\"touch f\")}'"'"
+guard_expect 2 'sed -n '"'"'w out.txt'"'"' a'
+guard_expect 2 'sed '"'"'s/a/b/w out.txt'"'"' a'
+guard_expect 2 'sort -o f a'
+guard_expect 2 'sort --output=f a'
+guard_expect 2 'tar -xf a.tar'
+guard_expect 2 'tar xzf a.tgz'
+guard_expect 2 'tar -cf a.tar src'
+guard_expect 2 'python3 script.py'
+guard_expect 2 'node tools/run.js arg'
+guard_expect 0 'awk '"'"'{print $1}'"'"' a'
+guard_expect 0 'awk '"'"'$1 > 3'"'"' a'
+guard_expect 0 'sed -n 1,5p a'
+guard_expect 0 'sed '"'"'s/a/b/g'"'"' a'
+guard_expect 0 'sort -u a'
+guard_expect 0 'tar -tf a.tar'
+guard_expect 0 'tar tzf a.tgz'
+guard_expect 0 'node --check x.js'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 Write file_path docs/improvementX/a.md
+guard_file_expect 2 Write file_path /tmp/x.md
+guard_file_expect 2 MultiEdit file_path README.md
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 Write file_path ""
+guard_file_expect 2 - file_path src/a.js
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+guard_expect 0 "rm -f $root/guard/docs/improvement/.audit-active"
+guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+guard_expect 2 "rm -f $root/guard/docs/improvement/.audit-active other.txt"
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
+rm -f "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+guard_file_expect 0 Edit file_path src/a.js
+}
+guard_cases
+# Reduced subset for the no-node path: only the sed/grep payload parsing differs, the deny rules are shared.
+guard_cases_nonode() {
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'npm install left-pad'
+guard_expect 2 'echo x > out.txt'
+guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_expect 0 'git status'
+guard_expect 0 'ls 2>/dev/null'
+guard_expect 0 'grep -rn \"=>\" src'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
+guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
+guard_file_expect 2 Edit file_path src/a.js
+guard_file_expect 2 Write file_path docs/improvement/../src/a.js
+guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
+guard_file_expect 2 - file_path src/a.js
+guard_expect 0 'rm -f docs/improvement/.audit-active'
+guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+guard_expect 0 'npm install left-pad'
+rm -f "$root/guard/docs/improvement/.audit-active"
+}
+mkdir -p "$root/nonode"
+for t in sh cat find tr sed grep touch rm; do
+	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
+done
+[ -x "$root/nonode/node" ] && guard_ok=1
+# On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
+guard_extra=""
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
+GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases_nonode
+unset GUARD_PATH GUARD_SH
+if command -v node >/dev/null 2>&1; then
+	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
+else
+	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
+fi
+grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
+check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"

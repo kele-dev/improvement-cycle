@@ -1,0 +1,69 @@
+# shellcheck shell=sh
+# Checks for goal profile, standards table, staleness, cyclegoal skill and the plugin validator.
+
+# Goal profile and standards basis
+STD=$SKILLDIR/references/standards.md
+dims_ok=0
+for n in "Performance" "Security" "Stability" "New features" "UI" "UX & accessibility" "Code quality & tests" "DX/CI-CD/dependencies" "Observability & ops"; do
+	grep -qxF "## $n" "$STD" 2>/dev/null || { dims_ok=1; dims_why="$dims_why $n"; }
+done
+check "standards-dimensions" "$dims_ok" "standards.md lacks a section for:${dims_why:-}"
+wcag3_bad=$(grep -i 'WCAG 3' "$STD" 2>/dev/null | grep -vi 'never')
+check "standards-unconfirmed" "$(grep -q 'verify before citing' "$STD" && grep -q 'none: judgement' "$STD" && [ -z "$wcag3_bad" ]; echo $?)" "standards.md needs 'verify before citing', 'none: judgement', and every WCAG 3 line must say never"
+# standards.md table rules: data rows are "| " lines that are not the header or a separator
+bad_cols=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ && NF != 7 { print NR; exit }' "$STD" 2>/dev/null)
+check "standards-columns" "$([ -z "$bad_cols" ]; echo $?)" "standards.md data row at line ${bad_cols:-?} does not have 5 cells"
+bad_status=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s !~ /^(C|U|practice|convention|verify|none)/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-status-vocab" "$([ -z "$bad_status" ]; echo $?)" "standards.md Status cell at line ${bad_status:-?} is not C, U, practice, convention, verify or none"
+bad_cite=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s ~ /^verify/ && $6 !~ /none: judgement/) { print NR; exit } }' "$STD" 2>/dev/null)
+check "standards-verify-cite" "$([ -z "$bad_cite" ]; echo $?)" "standards.md verify row at line ${bad_cite:-?} does not cite 'none: judgement'"
+# staleness: WARN only, never changes the exit status; needs GNU date -d
+std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
+if [ -n "$std_date" ] && std_ts=$(date -d "$std_date" +%s 2>/dev/null); then
+	if [ $(( ($(date +%s) - std_ts) / 86400 )) -gt 180 ]; then
+		echo "WARN: standards.md Data verified date is older than 180 days"
+	fi
+fi
+goals_ok=0
+for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
+	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
+done
+check "goals-template-fields" "$goals_ok" "templates/goals.md lacks:${goals_why:-}"
+check "skill-goals-standards" "$(phase_text 0 | grep -q 'GOALS.md' && phase_text 1 | grep -q 'standards.md' && phase_text 1 | grep -q 'goal link' && grep -q 'none: judgement' "$SKILL"; echo $?)" "SKILL.md must mention GOALS.md in phase 0, standards.md and goal link in phase 1, and none: judgement"
+check "skill-finding-fields" "$(phase_text 1 | grep -q '^- standard:' && phase_text 1 | grep -q '^- goal link:'; echo $?)" "SKILL.md phase 1 must contain lines '- standard:' and '- goal link:'"
+check "scoring-goals" "$(grep -q '^## Goal anchoring' "$SKILLDIR/references/scoring.md" && grep -q 'can never reach P0 by score band' "$SKILLDIR/references/scoring.md" && grep -q 'baseline safety' "$SKILLDIR/references/scoring.md"; echo $?)" "scoring.md needs '## Goal anchoring', the judgement-never-P0-by-score-band rule and 'baseline safety'"
+check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/templates/goals.md"; echo $?)" "templates/goals.md lacks the '- Status: <confirmed | empty>' line"
+if command -v node >/dev/null 2>&1; then
+	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
+	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
+elif [ "${CI:-}" = "true" ]; then
+	check "backlog-mcp-selftest" 1 "node is required in CI (selftest would be skipped)"
+else
+	skip backlog-mcp-selftest "node not found"
+fi
+
+# Frontmatter keys limited to the open Agent Skills spec
+bad_keys=$(printf '%s\n' "$fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "frontmatter-keys" "$([ -z "$bad_keys" ]; echo $?)" "frontmatter has keys outside the Agent Skills spec: $(printf '%s' "$bad_keys" | tr '\n' ' ')"
+
+# Second skill: cyclegoal (plugin only; install.sh copies just skills/improvement-cycle)
+CG=skills/cyclegoal/SKILL.md
+cg_fm=$([ -f "$CG" ] && awk 'NR==1{next} $0=="---"{exit} {print}' "$CG")
+cg_name=$(printf '%s
+' "$cg_fm" | grep -E '^name: ' | head -n 1)
+cg_desc=$(printf '%s
+' "$cg_fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
+cg_keys=$(printf '%s
+' "$cg_fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
+check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
+' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
+
+check "goal-cards" "$(grep -q 'Goal edit flow' "$SKILL" && grep -q 'Goal edit flow' "$CG" && ! grep -qF 'Ask for changes as' "$SKILL" && ! grep -qF 'types `field: value`' "$SKILL"; echo $?)" "goal questions must use the Goal edit flow (option questions), never typed field: value"
+
+# Plugin validator, only where the claude command exists
+if command -v claude >/dev/null 2>&1; then
+	claude plugin validate . >/dev/null 2>&1
+	check "plugin-validate" "$?" "claude plugin validate . failed"
+else
+	skip plugin-validate "claude command not found"
+fi
