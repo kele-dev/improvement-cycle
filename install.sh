@@ -109,6 +109,8 @@ cur=""
 cleanup() {
   [ -n "$cur" ] || return 0
   rm -rf "$cur.new.$$"
+  # restore the old install when the target is missing (interrupted or failed replace)
+  if [ ! -e "$cur" ] && [ -e "$cur.old.$$" ]; then mv "$cur.old.$$" "$cur" || true; fi
   # keep the old install if the new one is missing (rollback failed)
   if [ -e "$cur" ]; then rm -rf "$cur.old.$$"; fi
   return 0
