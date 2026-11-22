@@ -18,8 +18,18 @@ guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> 
 	rc=$?
 	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
 }
+guard_drive_cases() { # drive-letter payloads, only when the temp root has the Git Bash /x/... form
+	case $root in
+	/[a-zA-Z]/*)
+		dl=$(printf '%s' "$root" | cut -c2 | tr 'a-z' 'A-Z')
+		dp=$(printf '%s' "${root#/?}" | sed 's#/#\\\\#g')
+		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
+		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
+		;;
+	esac
+}
 guard_cases() {
-: > "$root/guard/docs/improvement/.audit-active"
+: >"$root/guard/docs/improvement/.audit-active"
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'git commit -m x'
@@ -100,6 +110,11 @@ guard_file_expect 2 MultiEdit file_path README.md
 guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
 guard_file_expect 2 Write file_path ""
 guard_file_expect 2 - file_path src/a.js
+guard_file_expect 0 Write file_path 'docs\\improvement\\BACKLOG.md'
+guard_file_expect 2 Write file_path 'src\\a.js'
+guard_file_expect 2 Write file_path 'docs\\improvement\\..\\src\\a.js'
+guard_file_expect 2 Write file_path 'C:\\nowhere\\docs\\improvement\\BACKLOG.md'
+guard_drive_cases
 guard_expect 0 'rm -f docs/improvement/.audit-active'
 guard_expect 0 "rm -f $root/guard/docs/improvement/.audit-active"
 guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
@@ -132,6 +147,10 @@ guard_file_expect 2 Edit file_path src/a.js
 guard_file_expect 2 Write file_path docs/improvement/../src/a.js
 guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
 guard_file_expect 2 - file_path src/a.js
+guard_file_expect 0 Write file_path 'docs\\improvement\\BACKLOG.md'
+guard_file_expect 2 Write file_path 'src\\a.js'
+guard_file_expect 2 Write file_path 'C:\\nowhere\\docs\\improvement\\BACKLOG.md'
+guard_drive_cases
 guard_expect 0 'rm -f docs/improvement/.audit-active'
 guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
 guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"

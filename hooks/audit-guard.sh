@@ -34,7 +34,15 @@ if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)
 	tool=file-tool
 fi
 if [ -n "$tool" ] && [ "$tool" != Bash ]; then
-	base=${CLAUDE_PROJECT_DIR:-$PWD}
+	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
+	norm() {
+		n=$(printf '%s\n' "$1" | tr '\\' '/' | sed -E 's#//+#/#g')
+		d=$(printf '%s\n' "$n" | sed -n -E 's#^([A-Za-z]):/.*#\1#p' | tr 'A-Z' 'a-z')
+		[ -n "$d" ] && n="/$d/${n#?:/}"
+		printf '%s\n' "$n"
+	}
+	base=$(norm "${CLAUDE_PROJECT_DIR:-$PWD}")
+	path=$(norm "$path")
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
