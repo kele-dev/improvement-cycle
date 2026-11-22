@@ -139,7 +139,7 @@ During phases 0-3 a hook blocks mutating shell commands and file edits outside `
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
 ```
 
-It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+.
+It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+. Node 18 is the tested compatibility floor (CI runs it on Linux, macOS and Windows), even though upstream Node 18 is end of life.
 
 ## Changelog
 

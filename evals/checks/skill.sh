@@ -82,3 +82,9 @@ check "path-limited-commits" "$(grep -qF 'path-limited commit' "$SKILL" && grep 
 check "untrusted-commit-hooks" "$(grep -qF 'core.hooksPath=/dev/null' "$SKILL" && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
 check "short-evidence-chat" "$(grep -qF 'short evidence: the first `file:line` plus a phrase cut to about 80 characters' "$SKILL" && grep -qF 'short evidence (the first `file:line` plus a phrase cut to about 80 characters' "$SKILL"; echo $?)" "chat tables must show a short evidence cell (no std or goal tail)"
 check "readme-goal-questions" "$(grep -qF 'Goal unchanged?' README.md && grep -qF 'The goal interview' README.md; echo $?)" "README first-run list must mention the goal interview and Goal unchanged?"
+ci_wf=.github/workflows/check.yml
+ci_n18=0
+for ci_os in ubuntu-latest macos-latest windows-latest; do
+	grep -A1 -F -- "- os: $ci_os" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
+done
+check "ci-node18-floor" "$([ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; echo $?)" "check.yml must run node '18' on ubuntu, macos and windows via setup-node, and README must say Node 18 is the tested compatibility floor"
