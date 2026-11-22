@@ -125,6 +125,39 @@ guard_expect 0 'sort -u a'
 guard_expect 0 'tar -tf a.tar'
 guard_expect 0 'tar tzf a.tgz'
 guard_expect 0 'node --check x.js'
+guard_expect 2 'gh pr create --title x'
+guard_expect 2 'gh pr merge 5'
+guard_expect 2 'gh release create v1'
+guard_expect 2 'gh issue comment 3 -b x'
+guard_expect 2 'gh repo delete o/r'
+guard_expect 2 'gh api -X POST repos/o/r/issues'
+guard_expect 2 'gh api repos/o/r/issues -f title=x'
+guard_expect 2 'gh api repos/o/r --method=DELETE'
+guard_expect 0 'gh pr view 5'
+guard_expect 0 'gh pr list'
+guard_expect 0 'gh pr diff 5'
+guard_expect 0 'gh api repos/o/r/pulls'
+guard_expect 0 'gh api -X GET repos/o/r/pulls'
+guard_expect 2 'patch -p1 < x.diff'
+guard_expect 2 'rsync -a a b'
+guard_expect 2 'unzip a.zip'
+guard_expect 2 'zip a.zip f'
+guard_expect 2 'gzip f'
+guard_expect 2 'gunzip f.gz'
+guard_expect 2 'docker run x'
+guard_expect 2 'kubectl apply -f x'
+guard_expect 2 'curl -X POST https://example.com'
+guard_expect 2 'curl -d a=b https://example.com'
+guard_expect 2 'curl --data-binary @f https://example.com'
+guard_expect 2 'curl -T f https://example.com'
+guard_expect 2 'curl -F a=@f https://example.com'
+guard_expect 2 'yarn'
+guard_expect 2 'yarn install'
+guard_expect 2 'yarn add x'
+guard_expect 2 'pnpm install'
+guard_expect 2 'pnpm add x'
+guard_expect 0 'yarn --version'
+guard_expect 0 'grep -rn docker src'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
@@ -149,9 +182,26 @@ guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 : > "$root/guard/docs/improvement/.audit-active"
 msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+# A denial appends exactly one line to the guard log, without the command text.
+rm -f "$root/guard/docs/improvement/.guard.log"
+guard_expect 2 'rm -rf SECRETWORD'
+if [ "$(wc -l < "$root/guard/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
+	|| grep -q SECRETWORD "$root/guard/docs/improvement/.guard.log" \
+	|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ bash-mutation$' "$root/guard/docs/improvement/.guard.log"; then
+	guard_ok=1; echo "  guard: denial did not log exactly one command-free line"
+fi
+guard_expect 0 'git status'
+[ "$(wc -l < "$root/guard/docs/improvement/.guard.log" | tr -d ' ')" = 1 ] || { guard_ok=1; echo "  guard: an allowed call wrote to the guard log"; }
+rm -f "$root/guard/docs/improvement/.guard.log"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
+# A marker just under 4 hours old stays active and is refreshed by a guarded call.
+if touch -d '230 minutes ago' "$root/guard/docs/improvement/.audit-active" 2>/dev/null; then
+	guard_expect 2 'npm install left-pad'
+	[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
+	guard_expect 2 'npm install left-pad'
+fi
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
@@ -175,6 +225,22 @@ guard_expect 2 'npm run build'
 guard_expect 2 'git diff --output=f'
 guard_expect 0 'sh -n x.sh'
 guard_expect 0 'grep -rn bash src'
+guard_expect 2 'gh pr create --title x'
+guard_expect 2 'gh api -X POST repos/o/r/issues'
+guard_expect 2 'gh api repos/o/r/issues -f title=x'
+guard_expect 0 'gh pr view 5'
+guard_expect 0 'gh api repos/o/r/pulls'
+guard_expect 2 'patch -p1 < x.diff'
+guard_expect 2 'rsync -a a b'
+guard_expect 2 'unzip a.zip'
+guard_expect 2 'zip a.zip f'
+guard_expect 2 'gunzip f.gz'
+guard_expect 2 'docker run x'
+guard_expect 2 'kubectl apply -f x'
+guard_expect 2 'curl -X POST https://example.com'
+guard_expect 2 'curl -d a=b https://example.com'
+guard_expect 2 'yarn'
+guard_expect 2 'pnpm add x'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 2 Edit file_path src/a.js
@@ -193,7 +259,7 @@ guard_expect 0 'npm install left-pad'
 rm -f "$root/guard/docs/improvement/.audit-active"
 }
 mkdir -p "$root/nonode"
-for t in sh cat find tr sed grep touch rm; do
+for t in sh cat find tr sed grep touch rm date; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
 done
 [ -x "$root/nonode/node" ] && guard_ok=1

@@ -72,6 +72,29 @@ PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" 
 if find "$root/failmv/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fail_ok=1; fi
 check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
 
+# If the in-place rollback mv also fails, the exit cleanup still restores the old install
+fr_ok=0
+mkdir -p "$root/failrb/bin" "$root/failrb/proj"
+sh install.sh codex --project "$root/failrb/proj" >/dev/null 2>&1 || fr_ok=1
+echo marker > "$root/failrb/proj/.agents/skills/improvement-cycle/MARKER"
+# fake mv: the first two moves into the final install path fail (replace, then rollback); later ones delegate
+cat > "$root/failrb/bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  *improvement-cycle)
+    if [ ! -e "$root/failrb/f1" ]; then : > "$root/failrb/f1"; exit 1; fi
+    if [ ! -e "$root/failrb/f2" ]; then : > "$root/failrb/f2"; exit 1; fi ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/failrb/bin/mv"
+fr_rc=0
+PATH="$root/failrb/bin:$PATH" sh install.sh codex --project "$root/failrb/proj" >/dev/null 2>&1 || fr_rc=$?
+[ "$fr_rc" -ne 0 ] || fr_ok=1
+[ -f "$root/failrb/proj/.agents/skills/improvement-cycle/MARKER" ] || fr_ok=1
+if find "$root/failrb/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fr_ok=1; fi
+check "installer-restore-on-exit" "$fr_ok" "old install was stranded when both the replace and the in-place rollback failed"
+
 # --remove deletes only our install, honours --dry-run, and refuses a foreign folder
 rm_ok=0
 mkdir -p "$root/rm"

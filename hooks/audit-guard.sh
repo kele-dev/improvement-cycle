@@ -4,11 +4,17 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
-# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it, but say so.
+# One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
+guard_log() {
+	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
+	return 0
+}
+# Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
-	printf '%s\n' "improvement-cycle audit guard: $marker is older than 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+	printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
 	exit 0
 fi
+touch "$marker" 2>/dev/null
 
 tool=""
 path=""
@@ -46,7 +52,8 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
-	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f '$marker'" >&2
+	guard_log file-write
+	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi
 
@@ -92,8 +99,21 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` /])sort( .*)? (-[a-zA-Z]*o|--output)' \
 	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
 	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
-	-e '(^|[ :])migrate([ :]|$)'; then
+	-e '(^|[ :])migrate([ :]|$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?yarn *($|[;&|)])' \
+	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
 	deny=1
+fi
+# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
+	if printf '%s\n' "$cmd" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
+		deny=1
+	elif printf '%s\n' "$cmd" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
+		&& ! printf '%s\n' "$cmd" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
+		deny=1
+	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +config( |$)' \
@@ -128,7 +148,8 @@ if [ "$deny" -eq 0 ]; then
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
-	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f '$marker'" >&2
+	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi
 exit 0
