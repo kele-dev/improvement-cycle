@@ -1,0 +1,93 @@
+# shellcheck shell=sh disable=SC2154
+# Checks for install.sh: dry-run, copies, user install, failure rollback and remove.
+
+# Installer checks (all temp dirs live under one root)
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+
+mkdir -p "$root/dry"
+dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
+expected_lines=$harness_count
+check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
+
+copy="$root/with space"
+mkdir -p "$copy"
+copy_ok=0
+sh install.sh all --project "$copy" >/dev/null 2>&1 || copy_ok=1
+for d in .agents .claude .kiro .cline; do
+	[ -f "$copy/$d/skills/improvement-cycle/SKILL.md" ] || copy_ok=1
+done
+sh install.sh all --project "$copy" >/dev/null 2>&1 || copy_ok=1
+[ ! -e "$copy/.agents/skills/improvement-cycle/improvement-cycle" ] || copy_ok=1
+check "installer-copy" "$copy_ok" "install all failed, SKILL.md missing, or nested improvement-cycle folder created"
+
+foreign="$root/foreign"
+mkdir -p "$foreign/.agents/skills/improvement-cycle"
+printf 'name: other\n' > "$foreign/.agents/skills/improvement-cycle/SKILL.md"
+refuse_rc=0
+sh install.sh codex --project "$foreign" >/dev/null 2>&1 || refuse_rc=$?
+refuse_ok=0
+[ "$refuse_rc" -eq 1 ] || refuse_ok=1
+grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || refuse_ok=1
+check "installer-refuses-foreign" "$refuse_ok" "install over a foreign folder was not refused or the file changed"
+
+crlf_ok=0
+mkdir -p "$root/crlf/.agents/skills/improvement-cycle"
+printf 'name: improvement-cycle\r\n' > "$root/crlf/.agents/skills/improvement-cycle/SKILL.md"
+sh install.sh codex --project "$root/crlf" >/dev/null 2>&1 || crlf_ok=1
+cmp -s "$root/crlf/.agents/skills/improvement-cycle/SKILL.md" "$SKILL" || crlf_ok=1
+check "installer-crlf" "$crlf_ok" "install over a CRLF SKILL.md failed or the installed SKILL.md differs from the source"
+
+# --user installs under HOME (temp HOME so the real one is untouched)
+user_ok=0
+mkdir -p "$root/home"
+HOME="$root/home" sh install.sh claude --user >/dev/null 2>&1 || user_ok=1
+[ -f "$root/home/.claude/skills/improvement-cycle/SKILL.md" ] || user_ok=1
+check "installer-user" "$user_ok" "install --user did not create \$HOME/.claude/skills/improvement-cycle/SKILL.md"
+
+# An unknown harness is a usage error (exit 2) and writes nothing
+bad_rc=0
+sh install.sh nosuchharness --project "$root/bad" >/dev/null 2>&1 || bad_rc=$?
+check "installer-unknown-harness" "$([ "$bad_rc" -eq 2 ] && [ ! -e "$root/bad" ]; echo $?)" "unknown harness exited $bad_rc or created files (expected exit 2, nothing written)"
+
+# A failed replace restores the old install and leaves no .new/.old debris
+fail_ok=0
+mkdir -p "$root/failmv/bin" "$root/failmv/proj"
+sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_ok=1
+echo marker > "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER"
+real_mv=$(command -v mv)
+# fake mv: fails once when moving into the final install path, otherwise delegates
+cat > "$root/failmv/bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  *improvement-cycle) if [ ! -e "$root/failmv/flag" ]; then : > "$root/failmv/flag"; exit 1; fi ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/failmv/bin/mv"
+fail_rc=0
+PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_rc=$?
+[ "$fail_rc" -ne 0 ] || fail_ok=1
+[ -f "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER" ] || fail_ok=1
+if find "$root/failmv/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fail_ok=1; fi
+check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
+
+# --remove deletes only our install, honours --dry-run, and refuses a foreign folder
+rm_ok=0
+mkdir -p "$root/rm"
+sh install.sh codex --project "$root/rm" >/dev/null 2>&1 || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove --dry-run >/dev/null 2>&1 || rm_ok=1
+[ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/rm/.agents/skills/improvement-cycle" ] || rm_ok=1
+[ -d "$root/rm/.agents/skills" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+rmf_rc=0
+sh install.sh codex --project "$foreign" --remove >/dev/null 2>&1 || rmf_rc=$?
+[ "$rmf_rc" -eq 1 ] || rm_ok=1
+grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || rm_ok=1
+mkdir -p "$root/homerm"
+HOME="$root/homerm" sh install.sh claude --user >/dev/null 2>&1 || rm_ok=1
+HOME="$root/homerm" sh install.sh claude --user --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/homerm/.claude/skills/improvement-cycle" ] || rm_ok=1
+check "installer-remove" "$rm_ok" "--remove failed to delete our install, ignored --dry-run, or touched a foreign folder"

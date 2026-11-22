@@ -3,6 +3,7 @@
 Checks for the improvement-cycle skill itself.
 
 - `check-skill.sh`: static checks (frontmatter, description length, referenced files, template fields referenced by SKILL.md, README version and changelog, phase headings). Run it from any directory.
+  - `checks/`: the area files (`skill.sh`, `manifest.sh`, `standards-goals.sh`, `installer.sh`, `guard.sh`, `scorer.sh`) that `check-skill.sh` sources in order; it keeps the setup, the `check` helper and the summary.
   - `harness-neutral`: no Claude-only tool or agent names under `skills/improvement-cycle` outside `references/harnesses.md`.
   - `harness-table`: every harness id in `install.sh` (`all_harnesses=`, the single list) has a row in `references/harnesses.md` and an install row in README.md.
   - `name-matches-folder`: the SKILL.md `name:` equals the skill folder name.
