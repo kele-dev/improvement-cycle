@@ -82,7 +82,8 @@ export function handle(msg, rows = loadRows) {
       if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) return err(-32602, "invalid arguments: expected an object");
       const a = raw || {};
       if (a.priority !== undefined && !(typeof a.priority === "string" && Object.hasOwn(PRI, a.priority))) return err(-32602, "invalid priority: use P0, P1, P2 or P3");
-      const limit = Math.min(Math.max(parseInt(a.limit, 10) || 20, 1), 50);
+      const limit = Number.isInteger(a.limit) ? a.limit : 20;
+      if (limit < 1 || limit > 50) return err(-32602, "invalid limit: use an integer from 1 to 50");
       const items = openItems(rows(), a.priority).slice(0, limit);
       return ok({ content: [{ type: "text", text: JSON.stringify(items, null, 2) }] });
     } catch (e) {
@@ -143,6 +144,10 @@ if (process.argv.includes("--selftest")) {
   let lo = [];
   try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
   const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined;
+  const lim = (v) => handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_open_items", arguments: { limit: v } } }, () => all);
+  const limOk = [0, -5, 51].every((v) => lim(v).error?.code === -32602)
+    && lim("x").result?.isError !== true && JSON.parse(lim("x").result.content[0].text).length === 2
+    && JSON.parse(lim(1).result.content[0].text).length === 1 && JSON.parse(lim(10).result.content[0].text).length === 2;
   // Real read path: temp state dir, IC_STATE_DIR, 2 MB cap, ENOENT.
   const tmp = mkdtempSync(join(tmpdir(), "bmcp-"));
   let real = false;
@@ -169,7 +174,7 @@ if (process.argv.includes("--selftest")) {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
     rmSync(tmp, { recursive: true, force: true });
   }
-  const ok2 = good && errOk && hyg && msgs && longOk && real;
+  const ok2 = good && errOk && hyg && msgs && longOk && limOk && real;
   console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
   process.exit(ok2 ? 0 : 1);
 } else {
