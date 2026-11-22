@@ -104,6 +104,10 @@ guard_expect 0 'rm -f docs/improvement/.audit-active'
 guard_expect 0 "rm -f $root/guard/docs/improvement/.audit-active"
 guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
 guard_expect 2 "rm -f $root/guard/docs/improvement/.audit-active other.txt"
+guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
+: > "$root/guard/docs/improvement/.audit-active"
+msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
+case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
@@ -130,6 +134,7 @@ guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
 guard_file_expect 2 - file_path src/a.js
 guard_expect 0 'rm -f docs/improvement/.audit-active'
 guard_expect 0 "rm -f \\\"$root/guard/docs/improvement/.audit-active\\\""
+guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 rm -f "$root/guard/docs/improvement/.audit-active"
