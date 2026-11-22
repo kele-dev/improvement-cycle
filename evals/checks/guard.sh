@@ -185,6 +185,12 @@ case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
+# A marker just under 4 hours old stays active and is refreshed by a guarded call.
+if touch -d '230 minutes ago' "$root/guard/docs/improvement/.audit-active" 2>/dev/null; then
+	guard_expect 2 'npm install left-pad'
+	[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
+	guard_expect 2 'npm install left-pad'
+fi
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js

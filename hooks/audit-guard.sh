@@ -4,11 +4,12 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
-# A marker older than 4 hours is a leftover of an interrupted cycle: ignore it, but say so.
+# Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
-	printf '%s\n' "improvement-cycle audit guard: $marker is older than 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+	printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
 	exit 0
 fi
+touch "$marker" 2>/dev/null
 
 tool=""
 path=""
@@ -46,7 +47,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
-	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi
 
@@ -141,7 +142,7 @@ if [ "$deny" -eq 0 ]; then
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
-	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself 4 hours after the audit started. To end it now, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi
 exit 0
