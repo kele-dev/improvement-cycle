@@ -4,6 +4,11 @@
 input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
+# One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
+guard_log() {
+	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
+	return 0
+}
 # Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
@@ -47,6 +52,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
+	guard_log file-write
 	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi
@@ -142,6 +148,7 @@ if [ "$deny" -eq 0 ]; then
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
+	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
 	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
 	exit 2
 fi

@@ -105,7 +105,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle)
 - `docs/improvement/DASHBOARD.md` (open items as a checklist; ticked items are offered as picks in phase 3)
 - `docs/improvement/GOALS.md` (goal profile that anchors Impact, feature ideas and goal links per finding; changed with "change goal", which keeps a History)
-- `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question)
+- `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question) and `docs/improvement/.guard.log` (one line per guard denial, never committed, removed in phase 6)
 
 ## Phases
 

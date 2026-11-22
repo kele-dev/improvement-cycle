@@ -182,6 +182,17 @@ guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 : > "$root/guard/docs/improvement/.audit-active"
 msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+# A denial appends exactly one line to the guard log, without the command text.
+rm -f "$root/guard/docs/improvement/.guard.log"
+guard_expect 2 'rm -rf SECRETWORD'
+if [ "$(wc -l < "$root/guard/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
+	|| grep -q SECRETWORD "$root/guard/docs/improvement/.guard.log" \
+	|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ bash-mutation$' "$root/guard/docs/improvement/.guard.log"; then
+	guard_ok=1; echo "  guard: denial did not log exactly one command-free line"
+fi
+guard_expect 0 'git status'
+[ "$(wc -l < "$root/guard/docs/improvement/.guard.log" | tr -d ' ')" = 1 ] || { guard_ok=1; echo "  guard: an allowed call wrote to the guard log"; }
+rm -f "$root/guard/docs/improvement/.guard.log"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
@@ -248,7 +259,7 @@ guard_expect 0 'npm install left-pad'
 rm -f "$root/guard/docs/improvement/.audit-active"
 }
 mkdir -p "$root/nonode"
-for t in sh cat find tr sed grep touch rm; do
+for t in sh cat find tr sed grep touch rm date; do
 	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
 done
 [ -x "$root/nonode/node" ] && guard_ok=1
