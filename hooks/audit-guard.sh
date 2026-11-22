@@ -92,8 +92,21 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` /])sort( .*)? (-[a-zA-Z]*o|--output)' \
 	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
 	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
-	-e '(^|[ :])migrate([ :]|$)'; then
+	-e '(^|[ :])migrate([ :]|$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?yarn *($|[;&|)])' \
+	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
 	deny=1
+fi
+# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
+	if printf '%s\n' "$cmd" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
+		deny=1
+	elif printf '%s\n' "$cmd" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
+		&& ! printf '%s\n' "$cmd" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
+		deny=1
+	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +config( |$)' \
