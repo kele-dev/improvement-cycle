@@ -35,6 +35,11 @@ jobs:
       - name: claude CLI (pinned, for plugin validate)
         if: runner.os == 'Linux'
         run: npm install -g @anthropic-ai/claude-code@2.1.325
+      - name: node 18 (README floor)
+        if: runner.os == 'macOS'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '18'
       - name: shell syntax
         run: |
           for f in $(git ls-files '*.sh'); do sh -n "$f" || exit 1; done
