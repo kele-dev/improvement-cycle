@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.8.0 (plugin)
+Version: 2.8.1 (plugin)
 
 ## Install
 
@@ -140,6 +140,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.8.1: phase 5 guard allow-list refuses sh -c, node -e and install-type commands; merge needs the user's yes like push and PR; goal and cycle report commits are path-limited; the audit guard quotes the marker path in its recovery commands and accepts the quoted rm; CI runs claude plugin validate on Linux with CHECK_STRICT and runs the macOS leg on Node 18; check-skill gains checks for the guard allow-list, path-limited commits and the quoted recovery command; backlog records where IC-093 and IC-094 were done and drops the removed data integrity dimension from its band text
 - 2.8.0: goal questions are option cards (pick fields, one question per field with drafted candidates and Keep current, then Save / Cancel; `/cyclegoal` without arguments runs it; reconfirm offers Fill unset fields); standards.md has a closed Status vocabulary, resolved citing contradictions and new verified rows (SemVer 2.0.0, OSV schema, CycloneDX 1.7, SPDX 3.0, Hadolint, OpenAPI 3.2.1, test pyramid, Open Data Contract Standard, IaC scanner rule IDs, OWASP MASVS v2.1.0); check-skill lints the standards tables, checks backlog band consistency and goal cards, and is split into evals/checks/; scoring.md drops the undefined data integrity dimension; score-backlog matches files as delimited tokens; CI adds dependabot, concurrency, timeout, a Node check and shellcheck at warning severity
 - 2.7.1: backend performance references in standards.md (OpenTelemetry http and db duration metrics, SRE golden signals, USE) with honest labels: no formal standard defines backend latency thresholds, numeric targets come from the goal profile
 - 2.7.0: goal profile (GOALS.md, adaptive first-run interview, one-question reconfirm, "change goal" with History) anchors Impact, feature ideas and a goal link per finding; references/standards.md maps the 9 dimensions to verified standards; every finding carries std:/goal: in Evidence, judgement-only findings are labelled and never P0 by override (except data loss or main-flow crash on a Must-not-fail goal); check-skill covers standards, goals template and SKILL references
