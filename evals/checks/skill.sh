@@ -78,6 +78,7 @@ done
 IFS=$oldifs
 check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
 check "guard-allowlist" "$(grep -qF '(so `sh -c`, `node -e` and `node --eval` never pass)' "$SKILL" && grep -qF '`npm run <script>`' "$SKILL" && grep -qF '`cargo test`' "$SKILL" && ! grep -qF 'first word is one of' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
+check "guard-blind-warning" "$(grep -qF 'the guard hook cannot see the marker, so it will not protect this run' "$SKILL"; echo $?)" "phase 0 step 4 must tell the user the guard hook is blind when the state directory is outside the session project directory"
 check "path-limited-commits" "$(grep -qF 'path-limited commit' "$SKILL" && grep -qF 'git commit -m <message> -- <state paths>' "$SKILL" && grep -qF 'git commit -m <message> -- <GOALS.md path>' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits must be path-limited (git commit -- <paths>)"
 check "untrusted-commit-hooks" "$(grep -qF 'core.hooksPath=/dev/null' "$SKILL" && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
 check "short-evidence-chat" "$(grep -qF 'short evidence: the first `file:line` plus a phrase cut to about 80 characters' "$SKILL" && grep -qF 'short evidence (the first `file:line` plus a phrase cut to about 80 characters' "$SKILL"; echo $?)" "chat tables must show a short evidence cell (no std or goal tail)"
