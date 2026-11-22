@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.7.1 (plugin)
+Version: 2.8.0 (plugin)
 
 ## Install
 
@@ -140,6 +140,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.8.0: goal questions are option cards (pick fields, one question per field with drafted candidates and Keep current, then Save / Cancel; `/cyclegoal` without arguments runs it; reconfirm offers Fill unset fields); standards.md has a closed Status vocabulary, resolved citing contradictions and new verified rows (SemVer 2.0.0, OSV schema, CycloneDX 1.7, SPDX 3.0, Hadolint, OpenAPI 3.2.1, test pyramid, Open Data Contract Standard, IaC scanner rule IDs, OWASP MASVS v2.1.0); check-skill lints the standards tables, checks backlog band consistency and goal cards, and is split into evals/checks/; scoring.md drops the undefined data integrity dimension; score-backlog matches files as delimited tokens; CI adds dependabot, concurrency, timeout, a Node check and shellcheck at warning severity
 - 2.7.1: backend performance references in standards.md (OpenTelemetry http and db duration metrics, SRE golden signals, USE) with honest labels: no formal standard defines backend latency thresholds, numeric targets come from the goal profile
 - 2.7.0: goal profile (GOALS.md, adaptive first-run interview, one-question reconfirm, "change goal" with History) anchors Impact, feature ideas and a goal link per finding; references/standards.md maps the 9 dimensions to verified standards; every finding carries std:/goal: in Evidence, judgement-only findings are labelled and never P0 by override (except data loss or main-flow crash on a Must-not-fail goal); check-skill covers standards, goals template and SKILL references
 - 2.6.0: audit-guard closes awk/sed/sort/tar/script-file bypasses, prints a notice on a stale marker and gives a plain-language 4-hour block message and fewer process spawns; backlog-mcp error, protocol and size hardening; `install.sh --remove`, cleanup and rollback of failed installs, single harness list; Windows runner in CI; scenario-fixtures check; status view with evidence and "show IC-nnn"; DASHBOARD `- [-]` reject mark and `templates/dashboard.md`; stronger Guard rule; check-skill runs the guard suite once
