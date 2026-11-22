@@ -17,13 +17,26 @@ bad_status=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; 
 check "standards-status-vocab" "$([ -z "$bad_status" ]; echo $?)" "standards.md Status cell at line ${bad_status:-?} is not C, U, practice, convention, verify or none"
 bad_cite=$(awk -F'|' '/^\| / && !/^\| Standard/ && !/^\|[-: |]*\|$/ { s = $5; sub(/^ +/, "", s); if (s ~ /^verify/ && $6 !~ /none: judgement/) { print NR; exit } }' "$STD" 2>/dev/null)
 check "standards-verify-cite" "$([ -z "$bad_cite" ]; echo $?)" "standards.md verify row at line ${bad_cite:-?} does not cite 'none: judgement'"
-# staleness: WARN only, never changes the exit status; needs GNU date -d
-std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
-if [ -n "$std_date" ] && std_ts=$(date -d "$std_date" +%s 2>/dev/null); then
-	if [ $(( ($(date +%s) - std_ts) / 86400 )) -gt 180 ]; then
+# staleness: WARN only, never changes the exit status. Day arithmetic is done in awk
+# (no GNU date -d, no BSD date -j), so it behaves the same on Linux, macOS and Windows.
+std_age_days() { # std_age_days <YYYY-MM-DD> <YYYY-MM-DD>: whole days from the first to the second
+	awk -v a="$1" -v b="$2" '
+		function dn(s,  p, y, m, d) {
+			split(s, p, "-"); y = p[1] + 0; m = p[2] + 0; d = p[3] + 0
+			if (m < 3) { y--; m += 9 } else { m -= 3 }
+			return 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * m + 2) / 5) + d
+		}
+		BEGIN { print dn(b) - dn(a) }'
+}
+std_stale_warn() { # std_stale_warn <date> <today>: prints the WARN when older than 180 days
+	if printf '%s\n' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && [ "$(std_age_days "$1" "$2")" -gt 180 ]; then
 		echo "WARN: standards.md Data verified date is older than 180 days"
 	fi
-fi
+}
+std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
+std_today=$(date +%Y-%m-%d)
+std_stale_warn "$std_date" "$std_today"
+check "standards-stale-warn" "$([ "$(std_age_days 2024-02-28 2024-03-01)" = 2 ] && [ -n "$(std_stale_warn 2020-01-01 "$std_today")" ] && [ -z "$(std_stale_warn "$std_today" "$std_today")" ]; echo $?)" "std_stale_warn must warn for a clearly stale fixture date (2020-01-01), stay silent for today and count days across a leap day"
 goals_ok=0
 for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
 	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
