@@ -1,4 +1,4 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154
 # Checks for goal profile, standards table, staleness, cyclegoal skill and the plugin validator.
 
 # Goal profile and standards basis

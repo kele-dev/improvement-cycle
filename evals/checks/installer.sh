@@ -1,4 +1,4 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154
 # Checks for install.sh: dry-run, copies, user install, failure rollback and remove.
 
 # Installer checks (all temp dirs live under one root)
@@ -69,7 +69,7 @@ fail_rc=0
 PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_rc=$?
 [ "$fail_rc" -ne 0 ] || fail_ok=1
 [ -f "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER" ] || fail_ok=1
-[ -z "$(ls -A "$root/failmv/proj/.agents/skills" | grep -E '\.(new|old)\.')" ] || fail_ok=1
+if find "$root/failmv/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fail_ok=1; fi
 check "installer-failed-replace" "$fail_ok" "failed replace did not exit non-zero, restore the old install, or clean .new/.old debris"
 
 # --remove deletes only our install, honours --dry-run, and refuses a foreign folder

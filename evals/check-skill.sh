@@ -17,6 +17,7 @@ check() { # check <name> <condition-exit-status> <reason>
 
 SKILLDIR=skills/improvement-cycle
 SKILL=$SKILLDIR/SKILL.md
+# shellcheck disable=SC2034 # used by the sourced area files
 PLUGIN=.claude-plugin/plugin.json
 README=README.md
 

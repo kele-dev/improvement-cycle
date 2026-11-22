@@ -1,4 +1,4 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154
 # Checks for the audit guard hook (hooks/audit-guard.sh and hooks.json).
 
 # Audit guard hook (cmd arguments are JSON-escaped command strings)

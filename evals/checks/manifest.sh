@@ -1,4 +1,4 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154
 # Checks for the version, changelog, plugin manifest, agents, phases, harness table and Agent Skills spec.
 
 # Version and changelog

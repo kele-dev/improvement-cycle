@@ -1,0 +1,2 @@
+# The checks use "$([ cond ]; echo $?)" on purpose: $? is read right after the test.
+disable=SC2319

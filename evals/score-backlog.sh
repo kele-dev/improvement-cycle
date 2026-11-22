@@ -54,7 +54,7 @@ grep '^| IC-' "$BACKLOG" | sed 's/; std:[^|]*//' > "$tmp/rows"
 hits=0
 n=0
 taken=" "
-while IFS='	' read -r id dim file kw; do
+while IFS='	' read -r _ _ file kw; do
 	n=$((n + 1))
 	esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
 	i=0
@@ -74,7 +74,7 @@ done < "$tmp/key"
 rows=$(wc -l < "$tmp/rows" | tr -d ' ')
 relevant=0
 while IFS= read -r row; do
-	while IFS='	' read -r id dim file kw; do
+	while IFS='	' read -r _ _ file kw; do
 		esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
 		printf '%s\n' "$row" | grep -qE "(^|[^A-Za-z0-9_.-])${esc}([^A-Za-z0-9_-]|\$)" || continue
 		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then relevant=$((relevant + 1)); break; fi
