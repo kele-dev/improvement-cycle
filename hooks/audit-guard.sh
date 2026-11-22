@@ -34,7 +34,15 @@ if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)
 	tool=file-tool
 fi
 if [ -n "$tool" ] && [ "$tool" != Bash ]; then
-	base=${CLAUDE_PROJECT_DIR:-$PWD}
+	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
+	norm() {
+		n=$(printf '%s\n' "$1" | tr '\\' '/' | sed -E 's#//+#/#g')
+		d=$(printf '%s\n' "$n" | sed -n -E 's#^([A-Za-z]):/.*#\1#p' | tr 'A-Z' 'a-z')
+		[ -n "$d" ] && n="/$d/${n#?:/}"
+		printf '%s\n' "$n"
+	}
+	base=$(norm "${CLAUDE_PROJECT_DIR:-$PWD}")
+	path=$(norm "$path")
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
@@ -70,6 +78,11 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|$)' \
 	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |$)' \
 	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(make|gmake|npx)( |$)' \
+	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |$)' \
+	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |$)' \
+	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
+	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
 	-e '(^|[;&|( ])eval ' \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \
@@ -94,6 +107,18 @@ fi
 scriptrun='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
+	deny=1
+fi
+# An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
+cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
+if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
+	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
+	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
+	deny=1
+fi
+# A shell at command position running a script file or reading stdin; sh -n only checks syntax.
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
+	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then

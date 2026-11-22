@@ -14,10 +14,25 @@ concurrency:
 jobs:
   check-skill:
     timeout-minutes: 15
+    name: check-skill (${{ matrix.os }}, node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # node 18 is the tested compatibility floor (README); every OS runs it.
+        # The extra Linux leg on node 22 runs the pinned claude CLI with CHECK_STRICT=1.
+        include:
+          - os: ubuntu-latest
+            node: '18'
+            strict: '0'
+          - os: ubuntu-latest
+            node: '22'
+            strict: '1'
+          - os: macos-latest
+            node: '18'
+            strict: '0'
+          - os: windows-latest
+            node: '18'
+            strict: '0'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -27,19 +42,13 @@ jobs:
       - name: line endings
         run: git config --global core.autocrlf false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: node 22 for the claude CLI
-        if: runner.os == 'Linux'
+      - name: node ${{ matrix.node }} (18 is the README floor, 22 is for the claude CLI)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
       - name: claude CLI (pinned, for plugin validate)
-        if: runner.os == 'Linux'
+        if: matrix.strict == '1'
         run: npm install -g @anthropic-ai/claude-code@2.1.325
-      - name: node 18 (README floor)
-        if: runner.os == 'macOS'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '18'
       - name: shell syntax
         run: |
           for f in $(git ls-files '*.sh'); do sh -n "$f" || exit 1; done
@@ -50,8 +59,8 @@ jobs:
         run: |
           node --version
           sh --version 2>/dev/null | head -n 1 || true
-      # On Linux CHECK_STRICT=1 turns every skip (plugin-validate, node) into a failure.
+      # On the strict leg (Linux, node 22) CHECK_STRICT=1 turns every skip (plugin-validate, node) into a failure.
       - name: check-skill
         env:
-          CHECK_STRICT: ${{ runner.os == 'Linux' && '1' || '0' }}
+          CHECK_STRICT: ${{ matrix.strict }}
         run: sh evals/check-skill.sh

@@ -26,6 +26,6 @@ The state dir is `docs/improvement/` in the target repo (the cwd unless the user
 1. Map the text to the matching GOALS.md field or fields. If it is unclear which field is meant, ask the user with the candidate fields as options.
 2. Show each change as `field: old -> new` and ask once with options Save / Cancel. Stop without writing on Cancel.
 3. Rewrite GOALS.md with the new values. Append one History row per changed field: date, cycle number of the latest cycle report (000 when there is none), field, old, new. Set Status to confirmed and Last confirmed to today and that cycle.
-4. Commit GOALS.md alone as `docs(improvement): goals update` in the repo that holds the state, as a path-limited commit (`git add <GOALS.md path>`, then `git commit -m <message> -- <GOALS.md path>`) so work the user staged stays out. If the state is in no git repo, commit nothing and say so.
+4. Commit GOALS.md alone as `docs(improvement): goals update` in the repo that holds the state, as a path-limited commit (`git add <GOALS.md path>`, then `git commit -m <message> -- <GOALS.md path>`) so work the user staged stays out. In an untrusted repo (trust state `n/a: not trusted`) run it as `git -c core.hooksPath=/dev/null commit ...` so the repo's own hooks (project code) do not run, and say so; in a trusted repo commit normally. If the state is in no git repo, commit nothing and say so.
 
 Finish with one line naming the changed fields and the commit hash (or that nothing was committed).
