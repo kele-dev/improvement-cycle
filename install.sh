@@ -74,17 +74,18 @@ if [ "$dry" -eq 1 ]; then
   exit 0
 fi
 
+nl='
+'
+
 # --remove: delete only folders whose SKILL.md names improvement-cycle; refuse before deleting anything.
 if [ "$remove" -eq 1 ]; then
-  printf '%s\n' "$targets" | while IFS= read -r t; do
+  IFS=$nl
+  for t in $targets; do
     if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
       echo "error: $t is not an improvement-cycle install; refusing to remove it" >&2
       exit 1
     fi
   done
-  nl='
-'
-  IFS=$nl
   for t in $targets; do
     if [ -e "$t" ]; then
       rm -rf "$t"
@@ -97,12 +98,14 @@ if [ "$remove" -eq 1 ]; then
 fi
 
 # Pass 1: refuse before copying anything if an existing folder is not ours.
-printf '%s\n' "$targets" | while IFS= read -r t; do
+IFS=$nl
+for t in $targets; do
   if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
     echo "error: $t exists and is not an improvement-cycle install; refusing to replace it" >&2
     exit 1
   fi
 done
+unset IFS
 
 # Pass 2: replace each distinct target once. The trap removes temp debris on any exit.
 cur=""
