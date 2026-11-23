@@ -71,6 +71,8 @@ fi
 deny=0
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
+gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
+cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
 	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
@@ -81,13 +83,13 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'pip3? install' \
 	-e '(cargo|go) (install|add|get)( |$)' \
 	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |$)' \
+	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |\$)" \
+	-e "${gitopt}branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|\$)" \
+	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(make|gmake|npx)( |$)' \
+	-e "${cmdpos}(make|gmake|npx)( |\$)" \
 	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |$)' \
+	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
 	-e '(^|[;&|( ])eval ' \
@@ -100,9 +102,9 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
 	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
 	-e '(^|[ :])migrate([ :]|$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?yarn *($|[;&|)])' \
+	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
+	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
+	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
 	deny=1
 fi
@@ -116,7 +118,7 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |
 	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +config( |$)' \
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
 	deny=1
 fi
@@ -130,7 +132,6 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	deny=1
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
 if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
 	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
