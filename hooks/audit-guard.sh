@@ -11,7 +11,11 @@ guard_log() {
 }
 # Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
-	printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+	# Once per marker: a sentinel newer than the marker means the notice was already shown.
+	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
+		printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
+	fi
 	exit 0
 fi
 touch "$marker" 2>/dev/null
