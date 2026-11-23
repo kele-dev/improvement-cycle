@@ -70,22 +70,39 @@ for h in $names; do
   fi
 done
 
-if [ "$dry" -eq 1 ]; then
-  exit 0
-fi
-
 nl='
 '
 
-# --remove: delete only folders whose SKILL.md names improvement-cycle; refuse before deleting anything.
-if [ "$remove" -eq 1 ]; then
+# Refuse (exit 1) if an existing target is not an improvement-cycle install. $1 is the verb: remove or replace.
+check_owned() {
   IFS=$nl
   for t in $targets; do
     if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
-      echo "error: $t is not an improvement-cycle install; refusing to remove it" >&2
+      if [ "$1" = remove ]; then
+        echo "error: $t is not an improvement-cycle install; refusing to remove it" >&2
+      else
+        echo "error: $t exists and is not an improvement-cycle install; refusing to replace it" >&2
+      fi
       exit 1
     fi
   done
+  unset IFS
+}
+
+if [ "$dry" -eq 1 ]; then
+  if [ "$remove" -eq 1 ]; then check_owned remove; else check_owned replace; fi
+  IFS=$nl
+  for t in $targets; do
+    if [ "$remove" -eq 1 ]; then echo "dry run: would remove $t"; else echo "dry run: would install $t"; fi
+  done
+  unset IFS
+  exit 0
+fi
+
+# --remove: delete only folders whose SKILL.md names improvement-cycle; refuse before deleting anything.
+if [ "$remove" -eq 1 ]; then
+  check_owned remove
+  IFS=$nl
   for t in $targets; do
     if [ -e "$t" ]; then
       rm -rf "$t"
@@ -98,14 +115,7 @@ if [ "$remove" -eq 1 ]; then
 fi
 
 # Pass 1: refuse before copying anything if an existing folder is not ours.
-IFS=$nl
-for t in $targets; do
-  if [ -e "$t" ] && ! tr -d '\r' < "$t/SKILL.md" 2>/dev/null | grep -qx 'name: improvement-cycle'; then
-    echo "error: $t exists and is not an improvement-cycle install; refusing to replace it" >&2
-    exit 1
-  fi
-done
-unset IFS
+check_owned replace
 
 # Pass 2: replace each distinct target once. The trap removes temp debris on any exit.
 cur=""
@@ -136,4 +146,5 @@ for t in $targets; do
     exit 1
   fi
   rm -rf "$t.old.$$"
+  echo "installed $t"
 done
