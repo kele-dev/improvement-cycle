@@ -1,18 +1,18 @@
 # Improvement Dashboard
 
-Date: 2026-11-22 (cycle 016)
+Date: 2026-11-23 (cycle 017)
 
 Tick `[x]` to pre-select an item for the next cycle's phase 3. Ticks are suggestions; the skill still asks you.
 Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.
 
 - [ ] IC-110 P1 DX/CI-CD/dependencies: No release tags, so a plugin version cannot be mapped to an immutable commit
-- [ ] IC-111 P1 DX/CI-CD/dependencies: Dependabot update to actions/checkout 7.0.1 is open and undecided while CI pins v4.4.0
 - [ ] IC-112 P1 Code quality & tests: guard.sh duplicates about 20 hook cases between the full and no-node lists
-- [ ] IC-113 P1 UX & accessibility: Installer prints no success line and a dry run prints the same lines as a real install
-- [ ] IC-114 P1 UX & accessibility: Stale-marker notice repeats on every Bash, Write and Edit call until the marker is removed
 - [ ] IC-131 P1 UX & accessibility: install.sh prints the same usage line for any bad argument, has no --help and never names the bad token
 - [ ] IC-150 P1 UX & accessibility: Guard block message offers only a POSIX rm -f command, no Windows or file-manager alternative (low: README says Git Bash is required)
 - [ ] IC-151 P1 UX & accessibility: The guard hook runs via sh; when sh is not on PATH it silently does not run and README Requirements do not mention it (confidence 1, needs investigation)
+- [ ] IC-169 P1 UX & accessibility: install.sh prints previous install restored even when the rollback move failed
+- [ ] IC-170 P1 UX & accessibility: backlog-mcp read errors do not mention IC_STATE_DIR or a next step
+- [ ] IC-171 P1 Code quality & tests: Drive-letter guard cases are skipped silently when the temp root is not a Git Bash /x/ path
 - [ ] IC-116 P2 UX & accessibility: Goal edit flow puts None only in the second field question, so fields in question 1 plus None in question 2 is undefined
 - [ ] IC-117 P2 UX & accessibility: README harness table uses "group a inline" without defining group a
 - [ ] IC-118 P2 Performance: check-skill spends its 66 s mostly on one hook process per case (about 130 cases)
@@ -38,6 +38,9 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-157 P2 UX & accessibility: cyclegoal and improvement-cycle skill descriptions claim the same goal trigger phrases, so both match with the plugin (overlap partly deliberate for non-plugin installs; downgraded by critic)
 - [ ] IC-158 P2 UX & accessibility: install.sh never installs skills/cyclegoal, so non-plugin harnesses have only the phrase route (documented limitation; downgraded by critic)
 - [ ] IC-159 P2 New features: proposal: read-only install.sh --status listing installed harness folders and their versions
+- [ ] IC-172 P2 Stability: backlog-mcp buffers a whole input line before the 1 MB MAX_LINE check
+- [ ] IC-173 P2 DX/CI-CD/dependencies: Plugin repo .gitignore does not ignore docs/improvement/.audit-active, though README says it is never committed
+- [ ] IC-174 P2 Code quality & tests: backlog-mcp turns a non-integer limit into the default 20 while the schema says integer and a bad priority is rejected
 - [ ] IC-121 P3 Performance: SKILL.md is loaded in full every cycle and five lines exceed 900 characters
 - [ ] IC-122 P3 Code quality & tests: Several checks assert exact SKILL.md prose, so rewording breaks CI without a behaviour change
 - [ ] IC-123 P3 Performance: backlog-mcp re-reads and re-parses BACKLOG.md on every tools/call
@@ -46,3 +49,4 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-160 P3 Code quality & tests: The check idiom "$([ ... ]; echo $?)" appears 47 times and scorer.sh depends on statement order (works today; fragility only, downgraded by critic)
 - [ ] IC-161 P3 Performance: audit-guard.sh reads stdin before testing for the marker, so every hooked call pays for it even outside an audit (related to IC-119)
 - [ ] IC-162 P3 UX & accessibility: install.sh redirect order prints a shell cannot-open error before the refusal when SKILL.md is missing
+- [ ] IC-175 P3 Code quality & tests: backlog-mcp selftest (about 80 lines, spawns node) lives in the shipped server file
