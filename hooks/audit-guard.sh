@@ -74,7 +74,7 @@ fi
 
 deny=0
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
+writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
@@ -147,9 +147,20 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|d
 	deny=1
 fi
 if [ "$deny" -eq 0 ]; then
-	rest=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"$`]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+	rest=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
 	case $rest in
 	*">"*) deny=1 ;;
+	esac
+fi
+# Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
+if [ "$deny" -eq 0 ]; then
+	case $cmd in
+	*'$('* | *'`'*)
+		rest2=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+		case $rest2 in
+		*">"*) deny=1 ;;
+		esac
+		;;
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
