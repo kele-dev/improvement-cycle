@@ -11,7 +11,11 @@ guard_log() {
 }
 # Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
-	printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+	# Once per marker: a sentinel newer than the marker means the notice was already shown.
+	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
+		printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
+	fi
 	exit 0
 fi
 touch "$marker" 2>/dev/null
@@ -53,7 +57,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ]; then
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
 	guard_log file-write
-	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
 	exit 2
 fi
 
@@ -70,7 +74,9 @@ fi
 
 deny=0
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"][wax]|system\(|exec\()'
+writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
+gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
+cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
 	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
@@ -81,13 +87,13 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e 'pip3? install' \
 	-e '(cargo|go) (install|add|get)( |$)' \
 	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |$)' \
+	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |\$)" \
+	-e "${gitopt}branch( +[^;&|]*)? +(-[dDmMcC]|--delete|--move|--copy|--set-upstream-to)( |=|\$)" \
+	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(make|gmake|npx)( |$)' \
+	-e "${cmdpos}(make|gmake|npx)( |\$)" \
 	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |$)' \
-	-e 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |$)' \
+	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
 	-e '(^|[;&|( ])eval ' \
@@ -100,9 +106,9 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
 	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
 	-e '(^|[ :])migrate([ :]|$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |$)' \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?yarn *($|[;&|)])' \
+	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
+	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
+	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
 	deny=1
 fi
@@ -116,7 +122,7 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |
 	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq 'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +config( |$)' \
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
 	deny=1
 fi
@@ -130,7 +136,6 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	deny=1
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
 if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
 	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
@@ -147,9 +152,20 @@ if [ "$deny" -eq 0 ]; then
 	*">"*) deny=1 ;;
 	esac
 fi
+# Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
+if [ "$deny" -eq 0 ]; then
+	case $cmd in
+	*'$('* | *'`'*)
+		rest2=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+		case $rest2 in
+		*">"*) deny=1 ;;
+		esac
+		;;
+	esac
+fi
 if [ "$deny" -eq 1 ]; then
 	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
-	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends by itself after 4 hours without a hooked call. To end it now, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
 	exit 2
 fi
 exit 0

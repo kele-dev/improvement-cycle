@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.8.3 (plugin)
+Version: 2.8.4 (plugin)
 
 ## Install
 
@@ -105,7 +105,7 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 - `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle)
 - `docs/improvement/DASHBOARD.md` (open items as a checklist; ticked items are offered as picks in phase 3)
 - `docs/improvement/GOALS.md` (goal profile that anchors Impact, feature ideas and goal links per finding; changed with "change goal", which keeps a History)
-- `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question) and `docs/improvement/.guard.log` (one line per guard denial, never committed, removed in phase 6)
+- `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question) and `docs/improvement/.guard.log` (one line per guard denial, never committed, removed in phase 6; a `.guard.stale` sentinel next to it limits the "guard is OFF" notice to once per stale marker)
 
 ## Phases
 
@@ -144,6 +144,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 ## Changelog
 
 - 2.8.3: the guard denylist is extended (gh mutations, patch, rsync, archives, docker, kubectl, curl write flags, yarn), the guard marker is refreshed on each guarded call, guard denials are logged by reason class, backlog-mcp errors are diagnosable with a real-file selftest and limit validation, a state-rewrite backup rule is added, and install restores the old install when a replace fails
+- 2.8.4: the audit guard also scans command substitutions inside double quotes, catches more file-write calls (cpSync, writeSync, symlinkSync, linkSync, truncateSync, open modes with > or +, perl open) and shows the stale-marker notice once; block messages tell the agent to ask the user instead of removing the marker; the state rewrite backup works under the guard and never overwrites a larger .prev; install.sh refusal checks now stop the script, print an installed line per target, and a dry run checks ownership.
 - 2.8.2: the guard also blocks sh and bash script files, stdin interpreters, npm test, run and exec, make, npx and git output flags, normalizes Windows-style paths, and is armed only after the phase 0 baseline so baseline commands run; the skill warns when the guard cannot see the state directory and disables repo git hooks when committing state in an untrusted repo; chat tables show a short evidence column; CI runs Node 18 on ubuntu, macOS and Windows plus a Linux Node 22 leg for claude plugin validate; the standards staleness warning works without GNU date; backlog-mcp rejects inherited priority keys; the README first-run list covers the goal questions
 - 2.8.1: phase 5 guard allow-list refuses sh -c, node -e and install-type commands; merge needs the user's yes like push and PR; goal and cycle report commits are path-limited; the audit guard quotes the marker path in its recovery commands and accepts the quoted rm; CI runs claude plugin validate on Linux with CHECK_STRICT and runs the macOS leg on Node 18; check-skill gains checks for the guard allow-list, path-limited commits and the quoted recovery command; backlog records where IC-093 and IC-094 were done and drops the removed data integrity dimension from its band text
 - 2.8.0: goal questions are option cards (pick fields, one question per field with drafted candidates and Keep current, then Save / Cancel; `/cyclegoal` without arguments runs it; reconfirm offers Fill unset fields); standards.md has a closed Status vocabulary, resolved citing contradictions and new verified rows (SemVer 2.0.0, OSV schema, CycloneDX 1.7, SPDX 3.0, Hadolint, OpenAPI 3.2.1, test pyramid, Open Data Contract Standard, IaC scanner rule IDs, OWASP MASVS v2.1.0); check-skill lints the standards tables, checks backlog band consistency and goal cards, and is split into evals/checks/; scoring.md drops the undefined data integrity dimension; score-backlog matches files as delimited tokens; CI adds dependabot, concurrency, timeout, a Node check and shellcheck at warning severity

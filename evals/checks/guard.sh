@@ -44,6 +44,11 @@ guard_expect 0 'grep -rn \"=>\" src'
 guard_expect 2 '/bin/rm -rf src'
 guard_expect 2 '\\rm -rf src'
 guard_expect 2 'echo $(rm -rf src)'
+guard_expect 2 'echo \"$(date > f)\"'
+guard_expect 0 'echo \"$(git log 2>/dev/null)\"'
+guard_expect 0 'echo \"a > b\"'
+guard_expect 2 'echo \"$HOME\" > out.txt \"\"'
+guard_expect 2 'echo \"$x\" > f \"y\"'
 guard_expect 2 'sh -c x'
 guard_expect 2 'bash -lc x'
 guard_expect 2 'git -C . commit -m x'
@@ -60,6 +65,12 @@ guard_expect 2 'perl -pi -e s/a/b/ f'
 guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
 guard_expect 2 'python3 -c \"open('"'"'f'"'"','"'"'w'"'"').write('"'"'x'"'"')\"'
 guard_expect 2 'python3 -c \"import pathlib;pathlib.Path('"'"'f'"'"').write_text('"'"'x'"'"')\"'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').cpSync('"'"'a'"'"','"'"'b'"'"')\"'
+guard_expect 2 'node -e \"require('"'"'fs'"'"').symlinkSync('"'"'a'"'"','"'"'b'"'"')\"'
+guard_expect 2 'python3 -c \"open('"'"'f'"'"','"'"'r+'"'"')\"'
+guard_expect 2 'perl -e '"'"'open F, \">x\"'"'"''
+guard_expect 0 'perl -e '"'"'open F, \"<x\"'"'"''
+guard_expect 2 'perl -e '"'"'open my $f, \">\", \"x\"'"'"''
 guard_expect 0 'python3 -c \"import json,sys;json.load(open(sys.argv[1]))\" a.json'
 guard_expect 0 'python3 -c \"import yaml,sys;yaml.safe_load(open(sys.argv[1]))\" a.yml'
 guard_expect 0 'node --check x.js'
@@ -202,6 +213,13 @@ if touch -d '230 minutes ago' "$root/guard/docs/improvement/.audit-active" 2>/de
 	[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
 	guard_expect 2 'npm install left-pad'
 fi
+# A stale marker prints the guard-is-OFF notice once, not on every call.
+touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
+rm -f "$root/guard/docs/improvement/.guard.stale"
+stale_in='{"tool_name":"Bash","tool_input":{"command":"npm install left-pad"}}'
+stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; } | grep -c 'guard is OFF')
+[ "$stale_n" = 1 ] || { guard_ok=1; echo "  guard: stale-marker notice shown $stale_n times over two calls, expected 1"; }
+rm -f "$root/guard/docs/improvement/.guard.stale"
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js

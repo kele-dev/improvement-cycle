@@ -10,6 +10,29 @@ dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep
 expected_lines=$harness_count
 check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
 
+# A normal install prints one 'installed ' line per target (codex = one target)
+mkdir -p "$root/inst"
+inst_lines=$(sh install.sh codex --project "$root/inst" 2>/dev/null | grep -c '^installed ')
+check "installer-prints-installed" "$([ "$inst_lines" -eq 1 ]; echo $?)" "normal install printed $inst_lines 'installed ' lines (expected 1)"
+
+# --dry-run reports the would-be install, exits 0 and creates nothing
+mkdir -p "$root/dryrun"
+dryrun_ok=0
+dry_out=$(sh install.sh codex --project "$root/dryrun" --dry-run 2>/dev/null) || dryrun_ok=1
+printf '%s\n' "$dry_out" | grep -q 'dry run: would install' || dryrun_ok=1
+[ ! -e "$root/dryrun/.agents/skills/improvement-cycle" ] || dryrun_ok=1
+check "installer-dry-run-writes-nothing" "$dryrun_ok" "--dry-run did not print 'dry run: would install', exit 0, or created the target"
+
+# --dry-run against a foreign folder is refused (exit 1) and leaves it intact
+mkdir -p "$root/dryforeign/.agents/skills/improvement-cycle"
+printf 'name: other\n' > "$root/dryforeign/.agents/skills/improvement-cycle/SKILL.md"
+dryf_rc=0
+sh install.sh codex --project "$root/dryforeign" --dry-run >/dev/null 2>&1 || dryf_rc=$?
+dryf_ok=0
+[ "$dryf_rc" -eq 1 ] || dryf_ok=1
+grep -q '^name: other$' "$root/dryforeign/.agents/skills/improvement-cycle/SKILL.md" || dryf_ok=1
+check "installer-dry-run-refuses-foreign" "$dryf_ok" "--dry-run over a foreign folder was not refused with exit 1 or the file changed"
+
 copy="$root/with space"
 mkdir -p "$copy"
 copy_ok=0
