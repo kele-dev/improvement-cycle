@@ -70,7 +70,7 @@ fi
 
 deny=0
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"][wax]|system\(|exec\()'
+writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
 	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
