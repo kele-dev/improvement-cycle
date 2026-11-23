@@ -131,8 +131,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-nl='
-'
 IFS=$nl
 for t in $targets; do
   cur=$t
