@@ -76,10 +76,11 @@ deny=0
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
-cmdpos='(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(/[^ ;&|]*/)?'
+pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
+cmdpos='(^|[;&|(`])[[:space:]]*'"$pre"'(\\+|/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
-	-e '(^|[;&|(`]) *((sudo|env|command|nohup|xargs|time) +)*(\\+|/[^ ;&|]*/)?(rmdir|unlink|ln|install|touch|mkdir)( |$)' \
+	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir)( |\$)" \
 	-e 'sed -i' \
 	-e 'perl[^;&|]* -[a-zA-Z]*i' \
 	-e '(npm|pnpm|yarn|bun) (install|i|add|ci|update|remove|uninstall)( |$)' \
@@ -92,10 +93,10 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
 	-e "${cmdpos}(make|gmake|npx)( |\$)" \
-	-e '(^|[;&|(`])[[:space:]]*((sudo|env|command|nohup|time|exec) +)*(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |$)' \
+	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |\$)" \
 	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
-	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
-	-e '\|[[:space:]]*((sudo|env|exec) +)*(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
+	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
+	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
 	-e '(^|[;&|( ])eval ' \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \

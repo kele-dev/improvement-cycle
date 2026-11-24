@@ -174,6 +174,17 @@ guard_expect 2 'echo \"it'"'"'s\" > f '"'"'x'"'"''
 guard_expect 0 'echo \"it'"'"'s fine\"'
 guard_expect 0 'echo \"it'"'"'s $(git log 2>/dev/null)\"'
 guard_expect 0 'echo '"'"'$(x > y)'"'"''
+guard_expect 2 'FOO=1 touch f'
+guard_expect 2 'nice touch f'
+guard_expect 2 'timeout 5 touch f'
+guard_expect 2 'env -i touch f'
+guard_expect 2 'GH_TOKEN=x gh pr merge 1'
+guard_expect 2 'sudo -u root npm run build'
+guard_expect 2 'nice -n 10 make all'
+guard_expect 0 'command -v make'
+guard_expect 0 'LANG=C grep -rn install src'
+guard_expect 0 'timeout 10 git log --oneline'
+guard_expect 0 'nice -n 5 grep -rn touch src'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
