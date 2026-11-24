@@ -26,15 +26,24 @@ scope=project
 project=.
 dry=0
 remove=0
+seen_project=0
+seen_user=0
 while [ $# -gt 0 ]; do
   case "${1-}" in
-    --project) [ $# -ge 2 ] || usage; scope=project; project=$2; shift 2 ;;
-    --user) scope=user; shift ;;
+    --project)
+      [ $# -ge 2 ] || usage
+      if [ "$seen_project" -eq 1 ]; then echo "error: --project given more than once" >&2; usage; fi
+      case "$2" in "") echo "error: --project needs a folder, got an empty value" >&2; usage ;; esac
+      case "$2" in -*) echo "error: --project needs a folder, got the flag '$2'" >&2; usage ;; esac
+      seen_project=1; scope=project; project=$2; shift 2 ;;
+    --user) seen_user=1; scope=user; shift ;;
     --dry-run) dry=1; shift ;;
     --remove) remove=1; shift ;;
     *) usage ;;
   esac
 done
+if [ "$seen_user" -eq 1 ] && [ "$seen_project" -eq 1 ]; then echo "error: --user and --project cannot be combined" >&2; usage; fi
+if [ "$seen_project" -eq 1 ] && [ ! -d "$project" ]; then echo "error: --project folder does not exist: $project" >&2; usage; fi
 
 # Print the skills base folder for a harness in the chosen scope.
 base_for() {
