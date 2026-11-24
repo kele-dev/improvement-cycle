@@ -43,7 +43,7 @@ fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
 	tool=file-tool
 fi
-if [ -n "$tool" ] && [ "$tool" != Bash ]; then
+if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
 	norm() {
 		n=$(printf '%s\n' "$1" | tr '\\' '/' | sed -E 's#//+#/#g')
@@ -71,8 +71,14 @@ fi
 [ "$cmd" = "rm -f $marker" ] && exit 0
 [ "$cmd" = "rm -f \"$marker\"" ] && exit 0
 [ "$cmd" = "rm -f '$marker'" ] && exit 0
+[ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force docs/improvement/.audit-active" ] && exit 0
+[ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force '$marker'" ] && exit 0
 
 deny=0
+# PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
+psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
+psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient'
+if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny=1; fi
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
@@ -166,10 +172,12 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|d
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
 	deny=1
 fi
+nul='/dev/null|&[0-9-]+'
+[ "$tool" = PowerShell ] && nul="$nul|\\\$null"
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
 cmdq=$(printf '%s\n' "$cmd" | sed -E -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
 if [ "$deny" -eq 0 ]; then
-	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
 	*">"*) deny=1 ;;
 	esac
@@ -178,7 +186,7 @@ fi
 if [ "$deny" -eq 0 ]; then
 	case $cmd in
 	*'$('* | *'`'*)
-		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 		case $rest2 in
 		*">"*) deny=1 ;;
 		esac
@@ -187,7 +195,9 @@ if [ "$deny" -eq 0 ]; then
 fi
 if [ "$deny" -eq 1 ]; then
 	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
-	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
+	unmark="rm -f '$marker'"
+	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
+	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark" >&2
 	exit 2
 fi
 exit 0

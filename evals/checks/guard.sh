@@ -12,6 +12,10 @@ guard_expect() { # guard_expect <exit code> <json-escaped command>
 	guard_rc "$2"
 	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
 }
+guard_tool_expect() { # guard_tool_expect <exit code> <tool_name> <json-escaped command>
+	printf '%s' "{\"tool_name\":\"$2\",\"tool_input\":{\"command\":\"$3\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1; rc=$?
+	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3"; }
+}
 guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
 	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
 	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
@@ -241,6 +245,25 @@ guard_expect 0 'git sparse-checkout list'
 guard_expect 0 'git hash-object f'
 guard_expect 0 'git archive HEAD'
 guard_expect 0 'git format-patch --stdout -1'
+guard_expect 2 'null=f; echo hi >$null'
+guard_tool_expect 2 PowerShell 'Set-Content f x'
+guard_tool_expect 2 PowerShell 'Get-Content a | Out-File b'
+guard_tool_expect 2 PowerShell 'Remove-Item -Recurse src'
+guard_tool_expect 2 PowerShell '[IO.File]::WriteAllText(\"f\",\"x\")'
+guard_tool_expect 2 PowerShell 'iwr https://example.com -OutFile f'
+guard_tool_expect 2 PowerShell 'cmd /c del x'
+guard_tool_expect 2 PowerShell 'git push'
+guard_tool_expect 2 PowerShell 'git commit -m x'
+guard_tool_expect 2 PowerShell 'echo x > out.txt'
+guard_tool_expect 0 PowerShell 'Get-ChildItem -Recurse'
+guard_tool_expect 0 PowerShell 'Get-Content README.md -TotalCount 20'
+guard_tool_expect 0 PowerShell 'Select-String -Path *.md -Pattern rm'
+guard_tool_expect 0 PowerShell 'git status'
+guard_tool_expect 0 PowerShell 'git log --oneline -5'
+guard_tool_expect 0 PowerShell 'git log 2>$null'
+guard_tool_expect 0 PowerShell 'Test-Path x'
+guard_tool_expect 0 PowerShell 'Remove-Item -Force docs/improvement/.audit-active'
+: > "$root/guard/docs/improvement/.audit-active"
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
@@ -303,6 +326,8 @@ guard_cases_nonode() {
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_tool_expect 2 PowerShell 'Set-Content f x'
+guard_tool_expect 0 PowerShell 'Get-ChildItem'
 guard_expect 0 'git status'
 guard_expect 0 'ls 2>/dev/null'
 guard_expect 0 'grep -rn \"=>\" src'
@@ -363,5 +388,5 @@ if command -v node >/dev/null 2>&1; then
 else
 	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
 fi
-grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
+grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json && grep -q 'PowerShell' hooks/hooks.json || guard_ok=1
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
