@@ -11,6 +11,11 @@ else
 	fail "changelog-version" "no changelog line starting '- $version:' in README.md"
 fi
 
+cl_versions=$(awk '/^## Changelog/{f=1;next} /^## /{f=0} f&&/^- [0-9]+\.[0-9]+\.[0-9]+:/{v=$2;sub(/:$/,"",v);print v}' "$README")
+cl_first=$(printf '%s\n' "$cl_versions" | head -n 1)
+cl_sorted=$(printf '%s\n' "$cl_versions" | sort -t. -k1,1nr -k2,2nr -k3,3nr)
+check "changelog-order" "$([ -n "$cl_versions" ] && [ "$cl_first" = "$version" ] && [ "$cl_versions" = "$cl_sorted" ]; echo $?)" "README changelog must start with the README version ($version, found '$cl_first') and list versions newest first"
+
 # Plugin manifest
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$PLUGIN" 2>/dev/null
