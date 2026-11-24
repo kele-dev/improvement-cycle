@@ -264,6 +264,9 @@ guard_tool_expect 0 PowerShell 'git log 2>$null'
 guard_tool_expect 0 PowerShell 'Test-Path x'
 guard_tool_expect 0 PowerShell 'Remove-Item -Force docs/improvement/.audit-active'
 : > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'printf '"'"'%s'"'"' \"\\\"\" > f; echo '"'"'\"'"'"''
+guard_expect 2 'echo \"a\\\"b\" > f '"'"'\"'"'"''
+guard_tool_expect 2 PowerShell '$f=1; echo x >$nullx'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md

@@ -15,7 +15,7 @@ if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
 		printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
 		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
-			guard_log open-stale
+		guard_log open-stale
 	fi
 	exit 0
 fi
@@ -40,7 +40,7 @@ else
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	printf '%s\n' "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead." >&2
-		guard_log open-unparsed; logged_open=1
+	guard_log open-unparsed; logged_open=1
 fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
 	tool=file-tool
@@ -175,9 +175,9 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|d
 	deny=1
 fi
 nul='/dev/null|&[0-9-]+'
-[ "$tool" = PowerShell ] && nul="$nul|\\\$null"
+[ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
-cmdq=$(printf '%s\n' "$cmd" | sed -E -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
+cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
 if [ "$deny" -eq 0 ]; then
 	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
