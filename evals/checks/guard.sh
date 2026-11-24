@@ -311,9 +311,19 @@ fi
 # A stale marker prints the guard-is-OFF notice once, not on every call.
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 rm -f "$root/guard/docs/improvement/.guard.stale"
+rm -f "$root/guard/docs/improvement/.guard.log"
 stale_in='{"tool_name":"Bash","tool_input":{"command":"npm install left-pad"}}'
 stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; } | grep -c 'guard is OFF')
 [ "$stale_n" = 1 ] || { guard_ok=1; echo "  guard: stale-marker notice shown $stale_n times over two calls, expected 1"; }
+[ "$(grep -c ' open-stale$' "$root/guard/docs/improvement/.guard.log")" = 1 ] || { guard_ok=1; echo "  guard: stale marker not logged once as open-stale"; }
+# A fail-open payload logs only its reason class: unparseable input, then a payload with no command.
+rm -f "$root/guard/docs/improvement/.guard.log"
+touch "$root/guard/docs/improvement/.audit-active"
+printf '%s' 'not json' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1 || { guard_ok=1; echo "  guard: unparsed input did not fail open"; }
+grep -q ' open-unparsed$' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: unparsed input not logged as open-unparsed"; }
+printf '%s' '{"tool_name":"Bash","tool_input":{}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1 || { guard_ok=1; echo "  guard: payload without command did not fail open"; }
+grep -q ' open-raw$' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: payload without command not logged as open-raw"; }
+rm -f "$root/guard/docs/improvement/.guard.log"
 rm -f "$root/guard/docs/improvement/.guard.stale"
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'

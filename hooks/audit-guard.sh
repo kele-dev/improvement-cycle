@@ -15,6 +15,7 @@ if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
 		printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
 		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
+			guard_log open-stale
 	fi
 	exit 0
 fi
@@ -39,6 +40,7 @@ else
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	printf '%s\n' "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead." >&2
+		guard_log open-unparsed; logged_open=1
 fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
 	tool=file-tool
@@ -64,7 +66,7 @@ fi
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
 fi
-[ -n "$cmd" ] || cmd=$input
+if [ -z "$cmd" ]; then cmd=$input; [ -n "${logged_open:-}" ] || guard_log open-raw; fi
 
 # Allow only the exact marker removal.
 [ "$cmd" = "rm -f docs/improvement/.audit-active" ] && exit 0
