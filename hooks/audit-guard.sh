@@ -80,7 +80,8 @@ pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|
 cmdpos='(^|[;&|(`])[[:space:]]*'"$pre"'(\\+|/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
-	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir)( |\$)" \
+	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
+	-e '(^|[;&|(` /])openssl( [^;&|]*)? -(out|keyout)( |$)' \
 	-e 'sed -i' \
 	-e 'perl[^;&|]* -[a-zA-Z]*i' \
 	-e '(npm|pnpm|yarn|bun) (install|i|add|ci|update|remove|uninstall)( |$)' \
