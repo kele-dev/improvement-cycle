@@ -146,8 +146,10 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|d
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
 	deny=1
 fi
+# Apostrophes inside double quotes do not start a single-quoted string: drop them first.
+cmdq=$(printf '%s\n' "$cmd" | sed -E -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
 if [ "$deny" -eq 0 ]; then
-	rest=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
 	case $rest in
 	*">"*) deny=1 ;;
 	esac
@@ -156,7 +158,7 @@ fi
 if [ "$deny" -eq 0 ]; then
 	case $cmd in
 	*'$('* | *'`'*)
-		rest2=$(printf '%s\n' "$cmd" | sed -E -e "s/'[^']*'/Q/g" -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
+		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's#&?[0-9]*>>?[[:space:]]*(/dev/null|&[0-9-]+)##g')
 		case $rest2 in
 		*">"*) deny=1 ;;
 		esac

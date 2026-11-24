@@ -169,6 +169,11 @@ guard_expect 2 'pnpm install'
 guard_expect 2 'pnpm add x'
 guard_expect 0 'yarn --version'
 guard_expect 0 'grep -rn docker src'
+guard_expect 2 'echo \"it'"'"'s $(date > f) '"'"'x'"'"'\"'
+guard_expect 2 'echo \"it'"'"'s\" > f '"'"'x'"'"''
+guard_expect 0 'echo \"it'"'"'s fine\"'
+guard_expect 0 'echo \"it'"'"'s $(git log 2>/dev/null)\"'
+guard_expect 0 'echo '"'"'$(x > y)'"'"''
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
