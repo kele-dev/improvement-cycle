@@ -198,6 +198,16 @@ guard_expect 0 'grep -rn ssh src'
 guard_expect 0 'ssh-keygen -lf k.pub'
 guard_expect 0 'openssl x509 -in c.pem -noout -text'
 guard_expect 0 'ls -l ed'
+guard_expect 2 'git -c core.fsmonitor='"'"'touch f'"'"' status'
+guard_expect 2 'git -c alias.x='"'"'!touch f'"'"' x'
+guard_expect 2 'git -c core.hooksPath=h status'
+guard_expect 2 'git -c diff.x.textconv=t log -p'
+guard_expect 2 'git -c credential.helper=h fetch'
+guard_expect 0 'git -c color.ui=never log --oneline'
+guard_expect 0 'git -c core.pager=cat log --oneline'
+guard_expect 0 'git -c core.quotepath=off status'
+guard_expect 0 'git -C include log'
+guard_expect 0 'git -C pager.d status'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
