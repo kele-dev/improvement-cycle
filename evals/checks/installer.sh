@@ -137,3 +137,24 @@ HOME="$root/homerm" sh install.sh claude --user >/dev/null 2>&1 || rm_ok=1
 HOME="$root/homerm" sh install.sh claude --user --remove >/dev/null 2>&1 || rm_ok=1
 [ ! -e "$root/homerm/.claude/skills/improvement-cycle" ] || rm_ok=1
 check "installer-remove" "$rm_ok" "--remove failed to delete our install, ignored --dry-run, or touched a foreign folder"
+
+# --project must name an existing folder; bad or conflicting flags exit 2 with the error text and write nothing
+mkdir -p "$root/pv"
+pv_ok=0
+pv() {
+  pv_want=$1; shift
+  pv_rc=0
+  HOME="$root/pvhome" sh install.sh codex "$@" >"$root/pv.out" 2>&1 || pv_rc=$?
+  [ "$pv_rc" -eq 2 ] || pv_ok=1
+  grep -qF -- "$pv_want" "$root/pv.out" || pv_ok=1
+}
+pv "empty value" --project ""
+pv "'--dry-run'" --project --dry-run
+pv "more than once" --project "$root/pv" --project "$root/pv"
+pv "cannot be combined" --project "$root/pv" --user
+pv "cannot be combined" --user --project "$root/pv"
+pv "does not exist" --project "$root/pv/missing"
+[ ! -e "$root/pv/.agents" ] || pv_ok=1
+[ ! -e "$root/pvhome/.agents" ] || pv_ok=1
+[ ! -e ./--dry-run ] || pv_ok=1
+check "installer-project-validation" "$pv_ok" "--project validation: wrong exit code, missing error text, or something was written"

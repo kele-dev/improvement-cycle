@@ -12,6 +12,10 @@ guard_expect() { # guard_expect <exit code> <json-escaped command>
 	guard_rc "$2"
 	[ "$?" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2"; }
 }
+guard_tool_expect() { # guard_tool_expect <exit code> <tool_name> <json-escaped command>
+	printf '%s' "{\"tool_name\":\"$2\",\"tool_input\":{\"command\":\"$3\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1; rc=$?
+	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3"; }
+}
 guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
 	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
 	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
@@ -169,6 +173,100 @@ guard_expect 2 'pnpm install'
 guard_expect 2 'pnpm add x'
 guard_expect 0 'yarn --version'
 guard_expect 0 'grep -rn docker src'
+guard_expect 2 'echo \"it'"'"'s $(date > f) '"'"'x'"'"'\"'
+guard_expect 2 'echo \"it'"'"'s\" > f '"'"'x'"'"''
+guard_expect 0 'echo \"it'"'"'s fine\"'
+guard_expect 0 'echo \"it'"'"'s $(git log 2>/dev/null)\"'
+guard_expect 0 'echo '"'"'$(x > y)'"'"''
+guard_expect 2 'FOO=1 touch f'
+guard_expect 2 'nice touch f'
+guard_expect 2 'timeout 5 touch f'
+guard_expect 2 'env -i touch f'
+guard_expect 2 'GH_TOKEN=x gh pr merge 1'
+guard_expect 2 'sudo -u root npm run build'
+guard_expect 2 'nice -n 10 make all'
+guard_expect 0 'command -v make'
+guard_expect 0 'LANG=C grep -rn install src'
+guard_expect 0 'timeout 10 git log --oneline'
+guard_expect 0 'nice -n 5 grep -rn touch src'
+guard_expect 2 'ed f'
+guard_expect 2 'ex -s f'
+guard_expect 2 'shred -u f'
+guard_expect 2 'split -l 10 f'
+guard_expect 2 'scp a host:b'
+guard_expect 2 'ssh host touch f'
+guard_expect 2 'sort a | sponge a'
+guard_expect 2 'rename s/a/b/ *'
+guard_expect 2 'openssl enc -in a -out b'
+guard_expect 0 'grep -rn ssh src'
+guard_expect 0 'ssh-keygen -lf k.pub'
+guard_expect 0 'openssl x509 -in c.pem -noout -text'
+guard_expect 0 'ls -l ed'
+guard_expect 2 'git -c core.fsmonitor='"'"'touch f'"'"' status'
+guard_expect 2 'git -c alias.x='"'"'!touch f'"'"' x'
+guard_expect 2 'git -c core.hooksPath=h status'
+guard_expect 2 'git -c diff.x.textconv=t log -p'
+guard_expect 2 'git -c credential.helper=h fetch'
+guard_expect 0 'git -c color.ui=never log --oneline'
+guard_expect 0 'git -c core.pager=cat log --oneline'
+guard_expect 0 'git -c core.quotepath=off status'
+guard_expect 0 'git -C include log'
+guard_expect 0 'git -C pager.d status'
+guard_expect 2 'git branch feature'
+guard_expect 2 'git branch -f x HEAD'
+guard_expect 2 'git branch -u origin/x'
+guard_expect 2 'git update-index --refresh'
+guard_expect 2 'git bundle create b HEAD'
+guard_expect 2 'git notes add -m x'
+guard_expect 2 'git reflog expire --all'
+guard_expect 2 'git sparse-checkout set a'
+guard_expect 2 'git bisect start'
+guard_expect 2 'git replace a b'
+guard_expect 2 'git replace -d a'
+guard_expect 2 'git archive -o x.zip HEAD'
+guard_expect 2 'git archive --output=x.zip HEAD'
+guard_expect 2 'git hash-object -w f'
+guard_expect 2 'git format-patch -1'
+guard_expect 2 'git format-patch -o out -1'
+guard_expect 2 'git branch evil; git branch -a'
+guard_expect 2 'git format-patch -1 && echo --stdout'
+guard_expect 0 'git branch'
+guard_expect 0 'git branch -a'
+guard_expect 0 'git branch -vv'
+guard_expect 0 'git branch --show-current'
+guard_expect 0 'git branch --merged main'
+guard_expect 0 'git branch --list '"'"'feat*'"'"''
+guard_expect 0 'git branch 2>/dev/null'
+guard_expect 0 'git branch | grep x'
+guard_expect 0 'git reflog'
+guard_expect 0 'git notes list'
+guard_expect 0 'git bisect log'
+guard_expect 0 'git sparse-checkout list'
+guard_expect 0 'git hash-object f'
+guard_expect 0 'git archive HEAD'
+guard_expect 0 'git format-patch --stdout -1'
+guard_expect 2 'null=f; echo hi >$null'
+guard_tool_expect 2 PowerShell 'Set-Content f x'
+guard_tool_expect 2 PowerShell 'Get-Content a | Out-File b'
+guard_tool_expect 2 PowerShell 'Remove-Item -Recurse src'
+guard_tool_expect 2 PowerShell '[IO.File]::WriteAllText(\"f\",\"x\")'
+guard_tool_expect 2 PowerShell 'iwr https://example.com -OutFile f'
+guard_tool_expect 2 PowerShell 'cmd /c del x'
+guard_tool_expect 2 PowerShell 'git push'
+guard_tool_expect 2 PowerShell 'git commit -m x'
+guard_tool_expect 2 PowerShell 'echo x > out.txt'
+guard_tool_expect 0 PowerShell 'Get-ChildItem -Recurse'
+guard_tool_expect 0 PowerShell 'Get-Content README.md -TotalCount 20'
+guard_tool_expect 0 PowerShell 'Select-String -Path *.md -Pattern rm'
+guard_tool_expect 0 PowerShell 'git status'
+guard_tool_expect 0 PowerShell 'git log --oneline -5'
+guard_tool_expect 0 PowerShell 'git log 2>$null'
+guard_tool_expect 0 PowerShell 'Test-Path x'
+guard_tool_expect 0 PowerShell 'Remove-Item -Force docs/improvement/.audit-active'
+: > "$root/guard/docs/improvement/.audit-active"
+guard_expect 2 'printf '"'"'%s'"'"' \"\\\"\" > f; echo '"'"'\"'"'"''
+guard_expect 2 'echo \"a\\\"b\" > f '"'"'\"'"'"''
+guard_tool_expect 2 PowerShell '$f=1; echo x >$nullx'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 0 Edit file_path docs/improvement/BACKLOG.md
@@ -216,9 +314,19 @@ fi
 # A stale marker prints the guard-is-OFF notice once, not on every call.
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 rm -f "$root/guard/docs/improvement/.guard.stale"
+rm -f "$root/guard/docs/improvement/.guard.log"
 stale_in='{"tool_name":"Bash","tool_input":{"command":"npm install left-pad"}}'
 stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; } | grep -c 'guard is OFF')
 [ "$stale_n" = 1 ] || { guard_ok=1; echo "  guard: stale-marker notice shown $stale_n times over two calls, expected 1"; }
+[ "$(grep -c ' open-stale$' "$root/guard/docs/improvement/.guard.log")" = 1 ] || { guard_ok=1; echo "  guard: stale marker not logged once as open-stale"; }
+# A fail-open payload logs only its reason class: unparseable input, then a payload with no command.
+rm -f "$root/guard/docs/improvement/.guard.log"
+touch "$root/guard/docs/improvement/.audit-active"
+printf '%s' 'not json' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1 || { guard_ok=1; echo "  guard: unparsed input did not fail open"; }
+grep -q ' open-unparsed$' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: unparsed input not logged as open-unparsed"; }
+printf '%s' '{"tool_name":"Bash","tool_input":{}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh >/dev/null 2>&1 || { guard_ok=1; echo "  guard: payload without command did not fail open"; }
+grep -q ' open-raw$' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: payload without command not logged as open-raw"; }
+rm -f "$root/guard/docs/improvement/.guard.log"
 rm -f "$root/guard/docs/improvement/.guard.stale"
 rm -f "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
@@ -231,6 +339,8 @@ guard_cases_nonode() {
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
+guard_tool_expect 2 PowerShell 'Set-Content f x'
+guard_tool_expect 0 PowerShell 'Get-ChildItem'
 guard_expect 0 'git status'
 guard_expect 0 'ls 2>/dev/null'
 guard_expect 0 'grep -rn \"=>\" src'
@@ -291,5 +401,5 @@ if command -v node >/dev/null 2>&1; then
 else
 	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
 fi
-grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json || guard_ok=1
+grep -q 'Write' hooks/hooks.json && grep -q 'NotebookEdit' hooks/hooks.json && grep -q 'PowerShell' hooks/hooks.json || guard_ok=1
 check "audit-guard" "$guard_ok" "audit-guard.sh blocked or allowed the wrong command, or hooks.json is invalid"
