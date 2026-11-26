@@ -291,6 +291,9 @@ guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 : > "$root/guard/docs/improvement/.audit-active"
 msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null)
+case $fmsg in *"Remove-Item -Force '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
+case $msg in *"in a file manager"*) ;; *) guard_ok=1; echo "  guard: block message lacks the file-manager alternative" ;; esac
 rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
 [ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 	&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \

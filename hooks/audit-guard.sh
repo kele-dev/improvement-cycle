@@ -63,7 +63,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
 	guard_log file-write
-	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker' (in PowerShell: Remove-Item -Force '$marker'; the user can also delete that file in a file manager)" >&2
 	exit 2
 fi
 
@@ -207,7 +207,7 @@ if [ "$deny" -eq 1 ]; then
 	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
 	unmark="rm -f '$marker'"
 	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
-	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark" >&2
+	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark (the user can also delete that file in a file manager)" >&2
 	exit 2
 fi
 exit 0
