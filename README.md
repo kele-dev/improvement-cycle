@@ -133,6 +133,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 - POSIX shell (Git Bash on Windows) for evidence commands and install.sh
 - `sh` on the PATH of the agent harness for the audit guard hook (`hooks/hooks.json` runs `sh hooks/audit-guard.sh`; on Windows this is the Git Bash `sh`). If `sh` is missing, the guard hook does not run, nothing is blocked during the audit, and read-only audit rests on the skill's rules only.
+- Check them with `sh scripts/check-prereqs.sh` (read-only; names a missing git or a Node older than 18, and notes the Windows shell in use)
 - Optional: an orchestrator skill for item execution
 
 ## Backlog as an MCP server (optional)
