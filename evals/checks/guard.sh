@@ -18,17 +18,28 @@ guard_tool_expect() { # guard_tool_expect <exit code> <tool_name> <json-escaped 
 }
 guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
 	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
-	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="${GUARD_PROJ:-$root/guard}" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
 	rc=$?
 	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
 }
-guard_drive_cases() { # drive-letter payloads, only when the temp root has the Git Bash /x/... form
+guard_drive_cases() { # drive-letter payloads need a Windows form of the temp root: Git Bash /x/... or cygpath -m
+	wroot=""
 	case $root in
-	/[a-zA-Z]/*)
-		dl=$(printf '%s' "$root" | cut -c2 | tr 'a-z' 'A-Z')
-		dp=$(printf '%s' "${root#/?}" | sed 's#/#\\\\#g')
+	/[a-zA-Z]/*) wroot=$(printf '%s' "$root" | sed -E 's#^/([a-zA-Z])/#\1:/#') ;;
+	*) if command -v cygpath >/dev/null 2>&1; then wroot=$(cygpath -m "$root" 2>/dev/null); fi ;;
+	esac
+	case $wroot in
+	[a-zA-Z]:/*)
+		dl=$(printf '%s' "$wroot" | cut -c1 | tr 'a-z' 'A-Z')
+		dp=$(printf '%s' "${wroot#?:}" | sed 's#/#\\\\#g')
+		GUARD_PROJ="$wroot/guard"
 		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
 		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
+		unset GUARD_PROJ
+		;;
+	*)
+		[ -n "${guard_drive_noted:-}" ] || echo "NOTE guard-drive-letter: drive-letter cases not run (temp root has no Windows drive form; they run on Windows)"
+		guard_drive_noted=1
 		;;
 	esac
 }
