@@ -89,7 +89,8 @@ exec "$real_mv" "\$@"
 EOF
 chmod +x "$root/failmv/bin/mv"
 fail_rc=0
-PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" >/dev/null 2>&1 || fail_rc=$?
+fm_err=$(PATH="$root/failmv/bin:$PATH" sh install.sh codex --project "$root/failmv/proj" 2>&1 >/dev/null) || fail_rc=$?
+case $fm_err in *"; previous install restored"*) ;; *) fail_ok=1 ;; esac
 [ "$fail_rc" -ne 0 ] || fail_ok=1
 [ -f "$root/failmv/proj/.agents/skills/improvement-cycle/MARKER" ] || fail_ok=1
 if find "$root/failmv/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fail_ok=1; fi
@@ -112,7 +113,8 @@ exec "$real_mv" "\$@"
 EOF
 chmod +x "$root/failrb/bin/mv"
 fr_rc=0
-PATH="$root/failrb/bin:$PATH" sh install.sh codex --project "$root/failrb/proj" >/dev/null 2>&1 || fr_rc=$?
+fr_err=$(PATH="$root/failrb/bin:$PATH" sh install.sh codex --project "$root/failrb/proj" 2>&1 >/dev/null) || fr_rc=$?
+case $fr_err in *"moving the previous install back failed"*"previous install restored: "*) ;; *) fr_ok=1 ;; esac
 [ "$fr_rc" -ne 0 ] || fr_ok=1
 [ -f "$root/failrb/proj/.agents/skills/improvement-cycle/MARKER" ] || fr_ok=1
 if find "$root/failrb/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fr_ok=1; fi

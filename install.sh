@@ -132,7 +132,10 @@ cleanup() {
   [ -n "$cur" ] || return 0
   rm -rf "$cur.new.$$"
   # restore the old install when the target is missing (interrupted or failed replace)
-  if [ ! -e "$cur" ] && [ -e "$cur.old.$$" ]; then mv "$cur.old.$$" "$cur" || true; fi
+  if [ ! -e "$cur" ] && [ -e "$cur.old.$$" ]; then
+    if mv "$cur.old.$$" "$cur"; then echo "previous install restored: $cur" >&2
+    else echo "error: could not restore the previous install; it is kept at $cur.old.$$" >&2; fi
+  fi
   # keep the old install if the new one is missing (rollback failed)
   if [ -e "$cur" ]; then rm -rf "$cur.old.$$"; fi
   return 0
@@ -147,9 +150,14 @@ for t in $targets; do
   cp -R "$src" "$t.new.$$"
   if [ -e "$t" ]; then mv "$t" "$t.old.$$"; fi
   if ! mv "$t.new.$$" "$t"; then
-    # roll back to the old install
-    if [ -e "$t.old.$$" ]; then mv "$t.old.$$" "$t" || true; fi
-    echo "error: could not install into $t; previous install restored" >&2
+    # roll back to the old install; the exit trap retries a failed rollback
+    if [ ! -e "$t.old.$$" ]; then
+      echo "error: could not install into $t (there was no previous install)" >&2
+    elif mv "$t.old.$$" "$t"; then
+      echo "error: could not install into $t; previous install restored" >&2
+    else
+      echo "error: could not install into $t, and moving the previous install back failed; retrying on exit" >&2
+    fi
     exit 1
   fi
   rm -rf "$t.old.$$"
