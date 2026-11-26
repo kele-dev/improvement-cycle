@@ -162,6 +162,11 @@ gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
+# Git also reads config from the environment, which bypasses the -c check above.
+gitenv='(^|[;&|(`{!])[[:space:]]*((then|do|else|elif|if|while|until|!)[[:space:]]+)*'"$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +)?GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)='
+# -i: Git for Windows reads environment variable names in any case.
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eiq "$gitenv"; then deny_by git-config-env; fi
+if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq '\$\{?env:GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)\}?[[:space:]]*='; then deny_by git-config-env; fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny_by interpreter-write
 fi
