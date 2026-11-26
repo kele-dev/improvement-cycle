@@ -131,6 +131,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 ## Requirements
 
 - POSIX shell (Git Bash on Windows) for evidence commands and install.sh
+- `sh` on the PATH of the agent harness for the audit guard hook (`hooks/hooks.json` runs `sh hooks/audit-guard.sh`; on Windows this is the Git Bash `sh`). If `sh` is missing, the guard hook does not run, nothing is blocked during the audit, and read-only audit rests on the skill's rules only.
 - Optional: an orchestrator skill for item execution
 
 ## Backlog as an MCP server (optional)
