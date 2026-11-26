@@ -71,6 +71,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 - Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
 - Status: "show backlog" (or "tampilkan backlog") prints open items and counts without running an audit
 - Item detail: "show IC-nnn" (for example "show IC-042") shows one backlog item and its evidence without running an audit
+- Last cycle: "show last cycle" summarises the newest cycle report (picks and results, blocked or deferred items, next-cycle candidates) without running an audit
 - Scheduled audit: at the end of a cycle the skill offers to schedule a recurring audit-only cycle (for example weekly); scheduled runs never ask a goal question
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
 - Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile and asks which fields change as option questions (candidates drafted from README and manifests, Other for a custom value); `/cyclegoal <text>` maps the text to fields and asks Save / Cancel; both commit GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
