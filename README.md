@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.8.5 (plugin)
+Version: 2.8.6 (plugin)
 
 ## Install
 
@@ -148,6 +148,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.8.6: guard block messages name the rule and offer a PowerShell or file-manager way out, and block git config injection through GIT_CONFIG_* and GIT_EXTERNAL_DIFF; exit-0 guard notices are sent as systemMessage; install.sh rollback messages are truthful; backlog-mcp read errors are clearer; the "show last cycle" view is added; phase 3 lists more open IDs; scripts/check-prereqs.sh is added; drive-letter guard tests now run on Windows
 - 2.8.5: the audit guard ignores apostrophes inside double quotes, sees commands behind VAR=value and option-taking wrappers (nice, timeout, setsid, stdbuf, ionice), blocks more writers (ed, ex, shred, split, scp, ssh, sponge, rename, openssl -out), git -c keys that run programs and more git subcommands (branch NAME, archive -o, format-patch, bundle create, notes, update-index, replace, reflog expire, hash-object -w, sparse-checkout, bisect), hooks the PowerShell tool with a minimal denylist and logs fail-open events; install.sh validates --project; the README changelog is newest first and Usage lists show IC-nnn and the scheduled audit offer
 - 2.8.4: the audit guard also scans command substitutions inside double quotes, catches more file-write calls (cpSync, writeSync, symlinkSync, linkSync, truncateSync, open modes with > or +, perl open) and shows the stale-marker notice once; block messages tell the agent to ask the user instead of removing the marker; the state rewrite backup works under the guard and never overwrites a larger .prev; install.sh refusal checks now stop the script, print an installed line per target, and a dry run checks ownership.
 - 2.8.3: the guard denylist is extended (gh mutations, patch, rsync, archives, docker, kubectl, curl write flags, yarn), the guard marker is refreshed on each guarded call, guard denials are logged by reason class, backlog-mcp errors are diagnosable with a real-file selftest and limit validation, a state-rewrite backup rule is added, and install restores the old install when a replace fails
