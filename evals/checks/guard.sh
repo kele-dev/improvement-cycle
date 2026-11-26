@@ -18,17 +18,28 @@ guard_tool_expect() { # guard_tool_expect <exit code> <tool_name> <json-escaped 
 }
 guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> <input key> <path>
 	if [ "$2" = - ]; then tn=""; else tn="\"tool_name\":\"$2\","; fi
-	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	printf '%s' "{${tn}\"tool_input\":{\"$3\":\"$4\"}}" | CLAUDE_PROJECT_DIR="${GUARD_PROJ:-$root/guard}" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
 	rc=$?
 	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
 }
-guard_drive_cases() { # drive-letter payloads, only when the temp root has the Git Bash /x/... form
+guard_drive_cases() { # drive-letter payloads need a Windows form of the temp root: Git Bash /x/... or cygpath -m
+	wroot=""
 	case $root in
-	/[a-zA-Z]/*)
-		dl=$(printf '%s' "$root" | cut -c2 | tr 'a-z' 'A-Z')
-		dp=$(printf '%s' "${root#/?}" | sed 's#/#\\\\#g')
+	/[a-zA-Z]/*) wroot=$(printf '%s' "$root" | sed -E 's#^/([a-zA-Z])/#\1:/#') ;;
+	*) if command -v cygpath >/dev/null 2>&1; then wroot=$(cygpath -m "$root" 2>/dev/null); fi ;;
+	esac
+	case $wroot in
+	[a-zA-Z]:/*)
+		dl=$(printf '%s' "$wroot" | cut -c1 | tr 'a-z' 'A-Z')
+		dp=$(printf '%s' "${wroot#?:}" | sed 's#/#\\\\#g')
+		GUARD_PROJ="$wroot/guard"
 		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
 		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
+		unset GUARD_PROJ
+		;;
+	*)
+		[ -n "${guard_drive_noted:-}" ] || echo "NOTE guard-drive-letter: drive-letter cases not run (temp root has no Windows drive form; they run on Windows)"
+		guard_drive_noted=1
 		;;
 	esac
 }
@@ -212,6 +223,22 @@ guard_expect 0 'git -c core.pager=cat log --oneline'
 guard_expect 0 'git -c core.quotepath=off status'
 guard_expect 0 'git -C include log'
 guard_expect 0 'git -C pager.d status'
+guard_expect 2 'GIT_CONFIG_PARAMETERS=x git status'
+guard_expect 2 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x git status'
+guard_expect 2 'export GIT_CONFIG_COUNT=1'
+guard_expect 2 'env GIT_CONFIG_PARAMETERS=x git log'
+guard_expect 2 'ls; GIT_CONFIG_PARAMETERS=x git status'
+guard_tool_expect 2 PowerShell '$env:GIT_CONFIG_PARAMETERS=\"x\"; git status'
+guard_expect 0 'echo $GIT_CONFIG_COUNT'
+guard_expect 0 'grep -rn GIT_CONFIG_COUNT= src'
+guard_expect 0 'printenv GIT_CONFIG_PARAMETERS'
+guard_expect 2 'git_config_parameters=x git status'
+guard_expect 2 '{ GIT_CONFIG_PARAMETERS=x git status; }'
+guard_expect 2 'if true; then GIT_CONFIG_COUNT=1 git status; fi'
+guard_expect 2 'GIT_CONFIG_GLOBAL=x.cfg git status'
+guard_expect 2 'GIT_EXTERNAL_DIFF=x git diff'
+guard_expect 0 'GIT_CONFIG_NOSYSTEM=1 git log'
+guard_tool_expect 2 PowerShell '${env:GIT_CONFIG_COUNT}=1'
 guard_expect 2 'git branch feature'
 guard_expect 2 'git branch -f x HEAD'
 guard_expect 2 'git branch -u origin/x'
@@ -291,6 +318,14 @@ guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 : > "$root/guard/docs/improvement/.audit-active"
 msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null)
+case $fmsg in *"Remove-Item -Force '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
+case $msg in *"in a file manager"*) ;; *) guard_ok=1; echo "  guard: block message lacks the file-manager alternative" ;; esac
+rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
+[ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
+	&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
+	&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
+	|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
 # A denial appends exactly one line to the guard log, without the command text.
 rm -f "$root/guard/docs/improvement/.guard.log"
 guard_expect 2 'rm -rf SECRETWORD'
@@ -316,9 +351,17 @@ touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 rm -f "$root/guard/docs/improvement/.guard.stale"
 rm -f "$root/guard/docs/improvement/.guard.log"
 stale_in='{"tool_name":"Bash","tool_input":{"command":"npm install left-pad"}}'
-stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; } | grep -c 'guard is OFF')
+stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>/dev/null; } | grep -c 'guard is OFF')
 [ "$stale_n" = 1 ] || { guard_ok=1; echo "  guard: stale-marker notice shown $stale_n times over two calls, expected 1"; }
 [ "$(grep -c ' open-stale$' "$root/guard/docs/improvement/.guard.log")" = 1 ] || { guard_ok=1; echo "  guard: stale marker not logged once as open-stale"; }
+mkdir -p "$root/bs\\q/docs/improvement"
+: > "$root/bs\\q/docs/improvement/.audit-active"; touch -t 202001010000 "$root/bs\\q/docs/improvement/.audit-active"
+js_out=$(printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/bs\\q" sh hooks/audit-guard.sh 2>/dev/null)
+if command -v node >/dev/null 2>&1; then
+	printf '%s' "$js_out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=/guard is OFF/.test(JSON.parse(s).systemMessage)}catch(e){}process.exit(ok?0:1)})' || { guard_ok=1; echo "  guard: stale notice is not a JSON systemMessage"; }
+else
+	case $js_out in '{"systemMessage":"'*'guard is OFF'*) ;; *) guard_ok=1; echo "  guard: stale notice is not a JSON systemMessage" ;; esac
+fi
 # A fail-open payload logs only its reason class: unparseable input, then a payload with no command.
 rm -f "$root/guard/docs/improvement/.guard.log"
 touch "$root/guard/docs/improvement/.audit-active"
@@ -369,6 +412,8 @@ guard_expect 2 'curl -X POST https://example.com'
 guard_expect 2 'curl -d a=b https://example.com'
 guard_expect 2 'yarn'
 guard_expect 2 'pnpm add x'
+guard_expect 2 'GIT_CONFIG_PARAMETERS=x git status'
+guard_expect 0 'grep -rn GIT_CONFIG_COUNT= src'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 2 Edit file_path src/a.js

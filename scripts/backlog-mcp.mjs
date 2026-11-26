@@ -44,10 +44,11 @@ export const loadRows = () => {
 
 export function readError(e) {
   const code = typeof e?.code === "string" ? e.code : "unknown";
-  if (e?.message === "file too large") return { code: "TOOBIG", text: "cannot read BACKLOG.md (file too large)" };
-  if (code === "ENOENT") return { code, text: "BACKLOG.md not found in the state directory" };
-  if (code === "EACCES") return { code, text: "permission denied reading BACKLOG.md" };
-  return { code, text: "cannot read BACKLOG.md" };
+  const hint = process.env.IC_STATE_DIR ? "IC_STATE_DIR is set" : "IC_STATE_DIR is not set, so docs/improvement under the server's working directory is used";
+  if (e?.message === "file too large") return { code: "TOOBIG", text: `cannot read BACKLOG.md (file too large, over 2 MB; ${hint}). Archive old rows, or set IC_STATE_DIR to the right folder.` };
+  if (code === "ENOENT") return { code, text: `BACKLOG.md not found in the state directory (${hint}). Run an improvement cycle in the project first, or set IC_STATE_DIR to the folder that holds BACKLOG.md.` };
+  if (code === "EACCES") return { code, text: `permission denied reading BACKLOG.md (${hint}). Check the read permission of the file and its folder.` };
+  return { code, text: `cannot read BACKLOG.md (${hint}). Check that IC_STATE_DIR points to an existing, readable folder.` };
 }
 
 const MAX_LINE = 1024 * 1024;
@@ -135,10 +136,11 @@ if (process.argv.includes("--selftest")) {
     && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
   const mk = (code, message) => () => { const e = new Error(message || "x"); if (code) e.code = code; throw e; };
   const msgOf = (f) => handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, f).result.content[0].text;
-  const msgs = msgOf(mk("ENOENT", "ENOENT C:\\secret\\p")) === "BACKLOG.md not found in the state directory"
-    && msgOf(mk("EACCES")) === "permission denied reading BACKLOG.md"
-    && msgOf(mk("EIO")) === "cannot read BACKLOG.md"
-    && msgOf(mk(null, "file too large")) === "cannot read BACKLOG.md (file too large)";
+  const hasMsg = (t, p) => typeof t === "string" && t.startsWith(p) && t.includes("IC_STATE_DIR") && !t.includes("secret");
+  const msgs = hasMsg(msgOf(mk("ENOENT", "ENOENT C:\\secret\\p")), "BACKLOG.md not found in the state directory")
+    && hasMsg(msgOf(mk("EACCES")), "permission denied reading BACKLOG.md")
+    && hasMsg(msgOf(mk("EIO")), "cannot read BACKLOG.md")
+    && hasMsg(msgOf(mk(null, "file too large")), "cannot read BACKLOG.md (file too large");
   const longIn = "x".repeat(MAX_LINE + 10) + "\n" + JSON.stringify({ jsonrpc: "2.0", id: 12, method: "ping" }) + "\n";
   const lp = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: longIn, encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 });
   let lo = [];
@@ -165,10 +167,10 @@ if (process.argv.includes("--selftest")) {
     const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
     writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
     const big = run();
-    const bigOk = big?.isError === true && big.content[0].text === "cannot read BACKLOG.md (file too large)";
+    const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
     process.env.IC_STATE_DIR = join(tmp, "missing");
     const miss = run();
-    const missOk = miss?.isError === true && miss.content[0].text === "BACKLOG.md not found in the state directory";
+    const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
     real = rowsOk && rpcOk && bigOk && missOk;
   } finally {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;

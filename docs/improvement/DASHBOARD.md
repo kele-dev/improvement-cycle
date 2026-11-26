@@ -1,22 +1,14 @@
 # Improvement Dashboard
 
-Date: 2026-11-25 (cycle 018)
+Date: 2026-11-26 (cycle 019)
 
 Tick `[x]` to pre-select an item for the next cycle's phase 3. Ticks are suggestions; the skill still asks you.
 Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.
 
-- [ ] IC-135 P1 Observability & ops: Guard deny message names no rule or command, and exit-0 notices are not delivered as a JSON systemMessage (remaining asks after the cycle 018 partial)
 - [ ] IC-110 P1 DX/CI-CD/dependencies: No release tags, so a plugin version cannot be mapped to an immutable commit
 - [ ] IC-112 P1 Code quality & tests: guard.sh duplicates about 20 hook cases between the full and no-node lists
 - [ ] IC-131 P1 UX & accessibility: install.sh prints the same usage line for any bad argument, has no --help and never names the bad token
-- [ ] IC-150 P1 UX & accessibility: Guard block message offers only a POSIX rm -f command, no Windows or file-manager alternative (low: README says Git Bash is required)
-- [ ] IC-151 P1 UX & accessibility: The guard hook runs via sh; when sh is not on PATH it silently does not run and README Requirements do not mention it (confidence 1, needs investigation)
-- [ ] IC-169 P1 UX & accessibility: install.sh prints previous install restored even when the rollback move failed
-- [ ] IC-170 P1 UX & accessibility: backlog-mcp read errors do not mention IC_STATE_DIR or a next step
-- [ ] IC-171 P1 Code quality & tests: Drive-letter guard cases are skipped silently when the temp root is not a Git Bash /x/ path
-- [ ] IC-132 P2 New features: proposal: read-only show last cycle view that summarises the newest cycle report (picks, results, blocked, next-cycle candidates) without an audit; hotspot x1.5, capped at P2
-- [ ] IC-190 P2 New features: proposal: phase 3 lists the open IDs beyond the top 10 (ID, priority, title) so lower items can be picked without typing; hotspot x1.5, capped at P2
-- [ ] IC-133 P2 New features: proposal: read-only prerequisite check for sh, node 18+, git and Git Bash on Windows that names what is missing before a run; capped at P2
+- [ ] IC-193 P1 Security: Guard command-position rules ignore commands after {, then, do or !
 - [ ] IC-116 P2 UX & accessibility: Goal edit flow puts None only in the second field question, so fields in question 1 plus None in question 2 is undefined
 - [ ] IC-117 P2 UX & accessibility: README harness table uses "group a inline" without defining group a
 - [ ] IC-118 P2 Performance: check-skill spends its 66 s mostly on one hook process per case (about 130 cases)
@@ -25,7 +17,6 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-153 P2 UX & accessibility: README install section has no failure step for the private-repo access requirement (hotspot x1.5)
 - [ ] IC-154 P2 New features: proposal: list unmerged local improve/* and feature/* branches in phase 0 or the status view (read-only)
 - [ ] IC-182 P2 Security: The no-node sed fallback of the audit guard does not decode JSON unicode escapes, so an escaped > or & is missed
-- [ ] IC-191 P2 Security: GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and GIT_CONFIG_KEY_n environment variables bypass the git -c check of the audit guard
 - [ ] IC-119 P2 Performance: Audit guard starts node on every hooked call while the marker exists, only to parse the JSON payload
 - [ ] IC-120 P2 Performance: score-backlog.sh forks printf and grep for every key and row pair
 - [ ] IC-136 P2 Security: backlog-mcp result returns title and evidence as raw text with no in-band data marker
@@ -48,6 +39,7 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-185 P2 DX/CI-CD/dependencies: CI loops over tracked shell files with unquoted command substitution, so a path with a space would break sh -n and shellcheck
 - [ ] IC-186 P2 Code quality & tests: scorer.sh removes its mktemp directory inline with no trap, unlike installer.sh and score-backlog.sh
 - [ ] IC-192 P2 Observability & ops: open-unparsed is logged for JSON that parses but has no tool_name (file-tool payload), which inflates guard_open in the cycle Metrics line
+- [ ] IC-194 P2 Security: Guard lets GIT_DIR, GIT_PAGER and GIT_EXEC_PATH prefixes and indirect or .NET environment writes through
 - [ ] IC-121 P3 Performance: SKILL.md is loaded in full every cycle and five lines exceed 900 characters
 - [ ] IC-122 P3 Code quality & tests: Several checks assert exact SKILL.md prose, so rewording breaks CI without a behaviour change
 - [ ] IC-123 P3 Performance: backlog-mcp re-reads and re-parses BACKLOG.md on every tools/call
