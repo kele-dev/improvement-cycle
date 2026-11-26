@@ -9,11 +9,15 @@ guard_log() {
 	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
 	return 0
 }
+# Exit-0 notices go to stdout as JSON {"systemMessage": ...} so the harness shows them to the user.
+notice() {
+	printf '{"systemMessage":"%s"}\n' "$(printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
 # Every hooked call refreshes the marker mtime, so 4 hours means 4 hours without a hooked call: an older marker is a leftover of an interrupted cycle, so ignore it but say so.
 if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	# Once per marker: a sentinel newer than the marker means the notice was already shown.
 	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
-		printf '%s\n' "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'" >&2
+		notice "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'"
 		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
 		guard_log open-stale
 	fi
@@ -39,7 +43,7 @@ else
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
-	printf '%s\n' "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead." >&2
+	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
 fi
 if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
@@ -59,7 +63,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	case "/$p/" in */../*) p="" ;; esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
 	guard_log file-write
-	printf '%s\n' "Blocked: the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
+	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker'" >&2
 	exit 2
 fi
 
@@ -76,11 +80,13 @@ if [ -z "$cmd" ]; then cmd=$input; [ -n "${logged_open:-}" ] || guard_log open-r
 [ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force docs/improvement/.audit-active" ] && exit 0
 [ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force '$marker'" ] && exit 0
 
+rule=""
+deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
 psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient'
-if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny=1; fi
+if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
@@ -123,56 +129,58 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
-	deny=1
+	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then deny_by git-write
+	elif printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |$)'; then deny_by package-or-build
+	else deny_by write-command; fi
 fi
 # git format-patch writes patch files unless it runs with --stdout (checked per command part).
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
-	deny=1
+	deny_by git-format-patch
 fi
 # git branch NAME creates a branch unless a list-mode option is present (checked per command part).
 brnew="${gitopt}branch( +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*( |\$)"
 brlist="${gitopt}branch( +[^;&|]*)? +(-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)( |=|\$)"
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
-	deny=1
+	deny_by git-branch-create
 fi
 # gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
 	if printf '%s\n' "$cmd" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
-		deny=1
+		deny_by gh-api-write
 	elif printf '%s\n' "$cmd" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
 		&& ! printf '%s\n' "$cmd" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
-		deny=1
+		deny_by gh-api-write
 	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
-	deny=1
+	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
 gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.)"
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
-	deny=1
+	deny_by git-config-exec
 fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
-	deny=1
+	deny_by interpreter-write
 fi
 # Running a script file can write anywhere; allow only syntax checks.
 scriptrun='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
-	deny=1
+	deny_by script-run
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
 if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
 	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
-	deny=1
+	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax.
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
-	deny=1
+	deny_by shell-script
 fi
 nul='/dev/null|&[0-9-]+'
 [ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
@@ -181,7 +189,7 @@ cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "
 if [ "$deny" -eq 0 ]; then
 	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
-	*">"*) deny=1 ;;
+	*">"*) deny_by redirect ;;
 	esac
 fi
 # Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
@@ -190,7 +198,7 @@ if [ "$deny" -eq 0 ]; then
 	*'$('* | *'`'*)
 		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 		case $rest2 in
-		*">"*) deny=1 ;;
+		*">"*) deny_by redirect-in-substitution ;;
 		esac
 		;;
 	esac
@@ -199,7 +207,7 @@ if [ "$deny" -eq 1 ]; then
 	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
 	unmark="rm -f '$marker'"
 	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
-	printf '%s\n' "Blocked: the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark" >&2
+	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark" >&2
 	exit 2
 fi
 exit 0

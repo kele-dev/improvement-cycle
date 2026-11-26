@@ -291,6 +291,11 @@ guard_expect 0 "rm -f '$root/guard/docs/improvement/.audit-active'"
 : > "$root/guard/docs/improvement/.audit-active"
 msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
+[ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
+	&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
+	&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
+	|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
 # A denial appends exactly one line to the guard log, without the command text.
 rm -f "$root/guard/docs/improvement/.guard.log"
 guard_expect 2 'rm -rf SECRETWORD'
@@ -316,9 +321,17 @@ touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 rm -f "$root/guard/docs/improvement/.guard.stale"
 rm -f "$root/guard/docs/improvement/.guard.log"
 stale_in='{"tool_name":"Bash","tool_input":{"command":"npm install left-pad"}}'
-stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null; } | grep -c 'guard is OFF')
+stale_n=$({ printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>/dev/null; printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>/dev/null; } | grep -c 'guard is OFF')
 [ "$stale_n" = 1 ] || { guard_ok=1; echo "  guard: stale-marker notice shown $stale_n times over two calls, expected 1"; }
 [ "$(grep -c ' open-stale$' "$root/guard/docs/improvement/.guard.log")" = 1 ] || { guard_ok=1; echo "  guard: stale marker not logged once as open-stale"; }
+mkdir -p "$root/bs\\q/docs/improvement"
+: > "$root/bs\\q/docs/improvement/.audit-active"; touch -t 202001010000 "$root/bs\\q/docs/improvement/.audit-active"
+js_out=$(printf '%s' "$stale_in" | CLAUDE_PROJECT_DIR="$root/bs\\q" sh hooks/audit-guard.sh 2>/dev/null)
+if command -v node >/dev/null 2>&1; then
+	printf '%s' "$js_out" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=/guard is OFF/.test(JSON.parse(s).systemMessage)}catch(e){}process.exit(ok?0:1)})' || { guard_ok=1; echo "  guard: stale notice is not a JSON systemMessage"; }
+else
+	case $js_out in '{"systemMessage":"'*'guard is OFF'*) ;; *) guard_ok=1; echo "  guard: stale notice is not a JSON systemMessage" ;; esac
+fi
 # A fail-open payload logs only its reason class: unparseable input, then a payload with no command.
 rm -f "$root/guard/docs/improvement/.guard.log"
 touch "$root/guard/docs/improvement/.audit-active"
