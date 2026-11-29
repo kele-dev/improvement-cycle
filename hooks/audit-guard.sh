@@ -91,7 +91,8 @@ interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|-
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
-cmdpos='(^|[;&|(`])[[:space:]]*'"$pre"'(\\+|/[^ ;&|]*/)?'
+kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
+cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre"'(\\+|/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -163,7 +164,7 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pa
 	deny_by git-config-exec
 fi
 # Git also reads config from the environment, which bypasses the -c check above.
-gitenv='(^|[;&|(`{!])[[:space:]]*((then|do|else|elif|if|while|until|!)[[:space:]]+)*'"$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +)?GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)='
+gitenv='(^|[;&|(`{!])[[:space:]]*'"$kw$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +)?GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)='
 # -i: Git for Windows reads environment variable names in any case.
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eiq "$gitenv"; then deny_by git-config-env; fi
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq '\$\{?env:GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)\}?[[:space:]]*='; then deny_by git-config-env; fi
