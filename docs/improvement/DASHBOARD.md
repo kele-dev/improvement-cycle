@@ -1,6 +1,6 @@
 # Improvement Dashboard
 
-Date: 2026-11-26 (cycle 019)
+Date: 2026-11-29 (cycle 020)
 
 Tick `[x]` to pre-select an item for the next cycle's phase 3. Ticks are suggestions; the skill still asks you.
 Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.
@@ -8,7 +8,6 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-110 P1 DX/CI-CD/dependencies: No release tags, so a plugin version cannot be mapped to an immutable commit
 - [ ] IC-112 P1 Code quality & tests: guard.sh duplicates about 20 hook cases between the full and no-node lists
 - [ ] IC-131 P1 UX & accessibility: install.sh prints the same usage line for any bad argument, has no --help and never names the bad token
-- [ ] IC-193 P1 Security: Guard command-position rules ignore commands after {, then, do or !
 - [ ] IC-116 P2 UX & accessibility: Goal edit flow puts None only in the second field question, so fields in question 1 plus None in question 2 is undefined
 - [ ] IC-117 P2 UX & accessibility: README harness table uses "group a inline" without defining group a
 - [ ] IC-118 P2 Performance: check-skill spends its 66 s mostly on one hook process per case (about 130 cases)
@@ -16,7 +15,6 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-152 P2 DX/CI-CD/dependencies: CI workflow is never parsed or linted; check-skill only greps its text
 - [ ] IC-153 P2 UX & accessibility: README install section has no failure step for the private-repo access requirement (hotspot x1.5)
 - [ ] IC-154 P2 New features: proposal: list unmerged local improve/* and feature/* branches in phase 0 or the status view (read-only)
-- [ ] IC-182 P2 Security: The no-node sed fallback of the audit guard does not decode JSON unicode escapes, so an escaped > or & is missed
 - [ ] IC-119 P2 Performance: Audit guard starts node on every hooked call while the marker exists, only to parse the JSON payload
 - [ ] IC-120 P2 Performance: score-backlog.sh forks printf and grep for every key and row pair
 - [ ] IC-136 P2 Security: backlog-mcp result returns title and evidence as raw text with no in-band data marker
@@ -39,7 +37,6 @@ Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to con
 - [ ] IC-185 P2 DX/CI-CD/dependencies: CI loops over tracked shell files with unquoted command substitution, so a path with a space would break sh -n and shellcheck
 - [ ] IC-186 P2 Code quality & tests: scorer.sh removes its mktemp directory inline with no trap, unlike installer.sh and score-backlog.sh
 - [ ] IC-192 P2 Observability & ops: open-unparsed is logged for JSON that parses but has no tool_name (file-tool payload), which inflates guard_open in the cycle Metrics line
-- [ ] IC-194 P2 Security: Guard lets GIT_DIR, GIT_PAGER and GIT_EXEC_PATH prefixes and indirect or .NET environment writes through
 - [ ] IC-121 P3 Performance: SKILL.md is loaded in full every cycle and five lines exceed 900 characters
 - [ ] IC-122 P3 Code quality & tests: Several checks assert exact SKILL.md prose, so rewording breaks CI without a behaviour change
 - [ ] IC-123 P3 Performance: backlog-mcp re-reads and re-parses BACKLOG.md on every tools/call
