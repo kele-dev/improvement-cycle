@@ -85,7 +85,7 @@ deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
-psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient'
+psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable'
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
@@ -163,11 +163,16 @@ gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
-# Git also reads config from the environment, which bypasses the -c check above.
-gitenv='(^|[;&|(`{!])[[:space:]]*'"$kw$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +)?GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)='
+# Git also reads config, programs and paths from the environment, which bypasses the -c check above.
+gitnames='GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND|EDITOR|SEQUENCE_EDITOR|INDEX_FILE|PAGER)'
+gitenv='(^|[;&|(`{!])[[:space:]]*'"$kw$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +["'"'"']?)?'"$gitnames"'='
+# A listed name exported without =, or an export whose name comes from a variable.
+gitexport='(^|[;&|(`{!])[[:space:]]*'"$kw"'(export|(declare|typeset|local) +-[a-zA-Z]*x[a-zA-Z]*)( +[^ ;&|]+)* +(["'"'"']?'"$gitnames"'([ ;&|)]|$)|["'"'"']?\$)'
+# GIT_PAGER set to empty, cat, less or more only pages output: drop those before checking.
+pagerok="s/(^|[^A-Za-z0-9_])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr][[:space:]]*=[[:space:]]*(''|\"\"|(cat|less|more)|'(cat|less|more)( +-[A-Za-z]+)*'|\"(cat|less|more)( +-[A-Za-z]+)*\")([[:space:];&|)}]|\$)/\1 \8/g;s/(^|[^A-Za-z0-9_])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([[:space:];&|)}]|\$)/\1 \2/g"
 # -i: Git for Windows reads environment variable names in any case.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eiq "$gitenv"; then deny_by git-config-env; fi
-if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq '\$\{?env:GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)\}?[[:space:]]*='; then deny_by git-config-env; fi
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq -e "$gitenv" -e "$gitexport" -e '(^|[;&|(`{!])[[:space:]]*'"$kw"'set +(-[a-zA-Z]*a[a-zA-Z]*|-o +allexport)([ ;&|]|$).*'"$gitnames"; then deny_by git-config-env; fi
+if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny_by interpreter-write
 fi
