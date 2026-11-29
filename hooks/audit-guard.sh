@@ -28,6 +28,22 @@ touch "$marker" 2>/dev/null
 tool=""
 path=""
 cmd=""
+# No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII), one hex code per pass.
+jdec() {
+	s=$1
+	i=0
+	while [ "$i" -lt 64 ]; do
+		h=$(printf '%s\n' "$s" | sed -n -E 's/.*\\u00([2-7][0-9A-Fa-f]).*/\1/p')
+		[ -n "$h" ] || break
+		c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
+		case $c in '\' | '&' | '/') c="\\$c" ;; esac
+		s=$(printf '%s\n' "$s" | sed -E "s/\\\\u00$h/$c/g")
+		i=$((i + 1))
+	done
+	# Escapes left after the pass limit: fail closed.
+	case $s in *'\u00'[2-7]*) s='/../ >' ;; esac
+	printf '%s\n' "$s"
+}
 if command -v node >/dev/null 2>&1; then
 	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
 	{
@@ -41,6 +57,7 @@ else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
@@ -69,6 +86,7 @@ fi
 
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
 if [ -z "$cmd" ]; then cmd=$input; [ -n "${logged_open:-}" ] || guard_log open-raw; fi
 

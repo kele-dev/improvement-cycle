@@ -43,8 +43,26 @@ guard_drive_cases() { # drive-letter payloads need a Windows form of the temp ro
 		;;
 	esac
 }
+# JSON \u00XX escapes must be read the same with and without node.
+guard_cases_unicode() {
+guard_expect 2 'echo x \u003e out.txt'
+guard_expect 2 'echo x \u003E out.txt'
+guard_expect 2 'ls \u0026\u0026 touch x'
+guard_expect 2 'ls \u007c sh'
+guard_expect 2 'echo $(date \u003e f)'
+guard_expect 2 '\u0074ouch x'
+guard_expect 0 'ls 2\u003e/dev/null'
+guard_expect 0 'echo \u0022a \u003e b\u0022'
+guard_expect 0 'git log \u007c head'
+guard_expect 0 'grep -rn \u0022a\u0022 src'
+guard_file_expect 2 Write file_path 'docs/improvement/\u002e\u002e/src/a.js'
+guard_file_expect 0 Write file_path 'docs/improvement/BACKLOG\u002emd'
+# 64 other escape codes use up the decoder's pass limit: the payload before them must still be denied.
+guard_expect 2 "echo x \\u003e out.txt $(i=64; while [ "$i" -lt 128 ]; do printf '\\u00%02x' "$i"; i=$((i + 1)); done)"
+}
 guard_cases() {
 : >"$root/guard/docs/improvement/.audit-active"
+guard_cases_unicode
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'git commit -m x'
@@ -425,6 +443,7 @@ guard_cases
 # Reduced subset for the no-node path: only the sed/grep payload parsing differs, the deny rules are shared.
 guard_cases_nonode() {
 : > "$root/guard/docs/improvement/.audit-active"
+guard_cases_unicode
 guard_expect 2 'npm install left-pad'
 guard_expect 2 'echo x > out.txt'
 guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
