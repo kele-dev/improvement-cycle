@@ -28,6 +28,22 @@ touch "$marker" 2>/dev/null
 tool=""
 path=""
 cmd=""
+# No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII), one hex code per pass.
+jdec() {
+	s=$1
+	i=0
+	while [ "$i" -lt 64 ]; do
+		h=$(printf '%s\n' "$s" | sed -n -E 's/.*\\u00([2-7][0-9A-Fa-f]).*/\1/p')
+		[ -n "$h" ] || break
+		c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
+		case $c in '\' | '&' | '/') c="\\$c" ;; esac
+		s=$(printf '%s\n' "$s" | sed -E "s/\\\\u00$h/$c/g")
+		i=$((i + 1))
+	done
+	# Escapes left after the pass limit: fail closed.
+	case $s in *'\u00'[2-7]*) s='/../ >' ;; esac
+	printf '%s\n' "$s"
+}
 if command -v node >/dev/null 2>&1; then
 	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
 	{
@@ -41,6 +57,7 @@ else
 	flat=$(printf '%s' "$input" | tr '\n' ' ')
 	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
@@ -69,6 +86,7 @@ fi
 
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
 if [ -z "$cmd" ]; then cmd=$input; [ -n "${logged_open:-}" ] || guard_log open-raw; fi
 
@@ -85,13 +103,14 @@ deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
-psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient'
+psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable'
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
-cmdpos='(^|[;&|(`])[[:space:]]*'"$pre"'(\\+|/[^ ;&|]*/)?'
+kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
+cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre"'(\\+|/[^ ;&|]*/)?'
 if printf '%s\n' "$cmd" | grep -Eq \
 	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -162,11 +181,18 @@ gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
-# Git also reads config from the environment, which bypasses the -c check above.
-gitenv='(^|[;&|(`{!])[[:space:]]*((then|do|else|elif|if|while|until|!)[[:space:]]+)*'"$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +)?GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)='
+# Git also reads config, programs and paths from the environment, which bypasses the -c check above.
+gitnames='GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND|EDITOR|SEQUENCE_EDITOR|INDEX_FILE|PAGER)'
+gitenv='(^|[;&|(`{!])[[:space:]]*'"$kw$pre"'((export|declare|typeset|readonly|local)( +-[a-zA-Z]+)*( +[^ ;&|]+)* +["'"'"']?)?'"$gitnames"'\+?='
+# A listed name exported without =, or an export whose name comes from a variable.
+gitexport='(^|[;&|(`{!])[[:space:]]*'"$kw"'(export|(declare|typeset|local) +-[a-zA-Z]*x[a-zA-Z]*)( +[^ ;&|]+)* +(["'"'"']?'"$gitnames"'([ ;&|)]|$)|["'"'"']?\$)'
+# GIT_PAGER set to empty, cat, less or more only pages output: drop those before checking.
+pagerok="s/(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr][[:space:]]*=[[:space:]]*(''|\"\"|(cat|less|more)|'(cat|less|more)( +-[A-Za-z]+)*'|\"(cat|less|more)( +-[A-Za-z]+)*\")([[:space:];&|)}]|\$)/\1 \8/g;s/(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([[:space:];&|)}]|\$)/\1 \2/g"
 # -i: Git for Windows reads environment variable names in any case.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eiq "$gitenv"; then deny_by git-config-env; fi
-if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq '\$\{?env:GIT_(CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF)\}?[[:space:]]*='; then deny_by git-config-env; fi
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq -e "$gitenv" -e "$gitexport" -e '(^|[;&|(`{!])[[:space:]]*'"$kw"'set +(-[a-zA-Z]*a[a-zA-Z]*|-o +allexport)([ ;&|]|$).*'"$gitnames"; then deny_by git-config-env; fi
+# PowerShell: drop only a complete $env:GIT_PAGER assignment of one allowed literal (an expression such as '' + 'x' stays).
+pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:space:]]*('(cat|less|more)?'|\"(cat|less|more)?\")[[:space:]]*(;|\$)/;/g"
+if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny_by interpreter-write
 fi
