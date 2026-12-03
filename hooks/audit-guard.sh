@@ -106,6 +106,9 @@ fi
 [ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force '$marker'" ] && exit 0
 
 rule=""
+# The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
+cmdu=$cmd
+case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
 deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
@@ -163,6 +166,7 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	elif printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |$)'; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
+if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # git format-patch writes patch files unless it runs with --stdout (checked per command part).
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
 	deny_by git-format-patch
@@ -204,7 +208,7 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq -e 
 # PowerShell: drop only a complete $env:GIT_PAGER assignment of one allowed literal (an expression such as '' + 'x' stays).
 pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:space:]]*('(cat|less|more)?'|\"(cat|less|more)?\")[[:space:]]*(;|\$)/;/g"
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
+if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny_by interpreter-write
 fi
 # Running a script file can write anywhere; allow only syntax checks.
@@ -214,19 +218,19 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	deny_by script-run
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
-	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
+if [ "$deny" -eq 0 ] && ! printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" \
+	&& printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
+if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.
 direct="${cmdpos}((\.|source)[[:space:]]+)?(\.\.?[/\\]|[^ ;&|()<>=]*\.(sh|ps1|bat|cmd)([ ;&|)]|\$))"
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eiq "$direct"; then deny_by direct-run; fi
+if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "$direct"; then deny_by direct-run; fi
 nul='/dev/null|&[0-9-]+'
 [ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
