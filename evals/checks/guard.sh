@@ -469,11 +469,14 @@ rm -f "$root/guard/docs/improvement/.guard.log"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
-# A marker just under 4 hours old stays active and is refreshed by a guarded call.
-if touch -d '230 minutes ago' "$root/guard/docs/improvement/.audit-active" 2>/dev/null; then
+# A marker just under 4 hours old stays active and is refreshed by a guarded call. node or GNU touch -d sets the old time (BSD touch has no relative -d).
+m230="$root/guard/docs/improvement/.audit-active"
+if { command -v node >/dev/null 2>&1 && node -e 'const t=new Date(Date.now()-230*60000);require("fs").utimesSync(process.argv[1],t,t)' "$m230" 2>/dev/null; } || touch -d '230 minutes ago' "$m230" 2>/dev/null; then
 	guard_expect 2 'npm install left-pad'
 	[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
 	guard_expect 2 'npm install left-pad'
+else
+	skip audit-guard-marker-age "cannot set a 230-minute-old marker time (no node and no GNU touch -d)"
 fi
 # A stale marker prints the guard-is-OFF notice once, not on every call.
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
