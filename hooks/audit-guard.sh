@@ -88,7 +88,14 @@ if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
 	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
 	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
-if [ -z "$cmd" ]; then cmd=$input; [ -n "${logged_open:-}" ] || guard_log open-raw; fi
+if [ -z "$cmd" ]; then
+	[ -n "${logged_open:-}" ] || guard_log open-raw
+	# Unparsed payload (for example a bare \x that is not valid JSON): also check the command text on its own line, so command-position rules see it.
+	ex=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	cmd=$input
+	[ -z "$ex" ] || cmd="$input
+$ex"
+fi
 
 # Allow only the exact marker removal.
 [ "$cmd" = "rm -f docs/improvement/.audit-active" ] && exit 0
