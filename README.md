@@ -43,7 +43,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 | Cline | `sh install.sh cline --project <repo>` or `--user` | no (group a inline) |
 | Amp | `sh install.sh amp --project <repo>` or `--user` | no (group a inline) |
 
-`.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode, Antigravity and Amp. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
+`.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode and Amp, and Antigravity for a `--project` install; an Antigravity `--user` install goes to `~/.gemini/config/skills`. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
 
 ## Remove
 
