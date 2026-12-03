@@ -105,7 +105,11 @@ deny=0
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
 psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable'
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
-interp='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
+# Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
+inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
+# Syntax-only runs that never execute the file.
+synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
+interp='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
@@ -133,7 +137,7 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |\$)" \
 	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
-	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(node|python3?|perl|ruby|php|deno|bun)( *$| +-( |$)| +[^ -])' \
+	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
 	-e '(^|[;&|( ])eval ' \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
 	-e '(^|[;&|( ])wget ' \
@@ -197,15 +201,15 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$interp" && printf '%s\
 	deny_by interpreter-write
 fi
 # Running a script file can write anywhere; allow only syntax checks.
-scriptrun='(^|[;&|(` /])(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
+scriptrun='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
+	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by script-run
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
 if [ "$deny" -eq 0 ] && ! printf '%s\n' "$cmd" | grep -Eq "$interp" \
-	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}(node|python3?|perl|ruby|php|deno|bun)( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq '(node +(--check|-c)|python3? +-m +py_compile|perl +-c|ruby +-c|php +-l)( |$)'; then
+	&& printf '%s\n' "$cmd" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
+	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax.
