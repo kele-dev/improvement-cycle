@@ -191,6 +191,8 @@ guard_expect 2 '.\\x.ps1'
 guard_expect 2 '& .\\x.ps1'
 guard_expect 2 '..\\x\\run'
 guard_expect 2 'tools\\BUILD.CMD'
+guard_expect 2 '\"..\\x\\run\"'
+guard_tool_expect 2 PowerShell '& \".\\tool.exe\"'
 # malformed payload (bare \x): raw-text fallback
 guard_expect 2 '.\x.ps1'
 guard_expect 2 '& .\x.ps1'

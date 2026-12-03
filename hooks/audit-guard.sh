@@ -108,7 +108,7 @@ fi
 rule=""
 # The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
 cmdu=$cmd
-case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
+case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
 # Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
 k=" $cmd $cmdu "
 has() { case $k in *"$1"*) return 0 ;; esac; return 1; }
