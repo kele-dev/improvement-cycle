@@ -184,6 +184,32 @@ guard_expect 0 'python3.12 --version'
 guard_expect 0 'python3.12 -c \"import json,sys;json.load(open(sys.argv[1]))\" a.json'
 guard_expect 0 'grep -rn python3.12 src'
 guard_expect 0 'pip show pypy3'
+guard_expect 2 './build.sh'
+guard_expect 2 './gradlew build'
+guard_expect 2 '../x/run'
+guard_expect 2 '.\x.ps1'
+guard_expect 2 '& .\x.ps1'
+guard_expect 2 '..\x\run'
+guard_expect 2 'tools\BUILD.CMD'
+guard_expect 2 'run.bat'
+guard_expect 2 'path/to/tool.sh'
+guard_expect 2 'ls; ./run'
+guard_expect 2 'cd x && ./configure'
+guard_expect 2 'VAR=1 ./run.sh'
+guard_expect 2 '. ./env.sh'
+guard_expect 2 'source x.sh'
+guard_expect 2 'if true; then ./run; fi'
+guard_tool_expect 2 PowerShell '& .\x.ps1'
+guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
+guard_expect 0 'ls ./src'
+guard_expect 0 'grep -rn x ./src'
+guard_expect 0 'grep -rn x .\src'
+guard_expect 0 'find . -name x.sh'
+guard_expect 0 'FILE=a.sh git status'
+guard_expect 0 'git log --oneline -- ./src'
+guard_expect 0 'cat a.sh'
+guard_expect 0 'ls ../other'
+guard_expect 0 'cd ..'
 guard_expect 0 'node --check x.js'
 guard_expect 2 'gh pr create --title x'
 guard_expect 2 'gh pr merge 5'
@@ -408,6 +434,7 @@ rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command
 [ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 	&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
 	&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
+	&& [ "$(rule_of './build.sh')" = direct-run ] \
 	|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
 # A denial appends exactly one line to the guard log, without the command text.
 rm -f "$root/guard/docs/improvement/.guard.log"
@@ -504,6 +531,9 @@ guard_expect 0 'GIT_PAGER=cat git log'
 guard_expect 2 'python3.12 x.py'
 guard_expect 2 'nodejs -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
 guard_expect 0 'nodejs --check x.js'
+guard_expect 2 './build.sh'
+guard_expect 2 '.\x.ps1'
+guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 2 Edit file_path src/a.js
