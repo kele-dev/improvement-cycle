@@ -109,6 +109,11 @@ rule=""
 # The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
 cmdu=$cmd
 case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
+# Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
+k=" $cmd $cmdu "
+has() { case $k in *"$1"*) return 0 ;; esac; return 1; }
+kint=0
+case $k in *node* | *python* | *pypy* | *perl* | *ruby* | *php* | *deno* | *bun*) kint=1 ;; esac
 deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
@@ -162,23 +167,23 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
-	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then deny_by git-write
+	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then deny_by git-write
 	elif printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |$)'; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
 if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # git format-patch writes patch files unless it runs with --stdout (checked per command part).
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
+if [ "$deny" -eq 0 ] && has format-patch && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
 	deny_by git-format-patch
 fi
 # git branch NAME creates a branch unless a list-mode option is present (checked per command part).
 brnew="${gitopt}branch( +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*( |\$)"
 brlist="${gitopt}branch( +[^;&|]*)? +(-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)( |=|\$)"
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
+if [ "$deny" -eq 0 ] && has branch && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
 	deny_by git-branch-create
 fi
 # gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
+if [ "$deny" -eq 0 ] && has gh && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
 	if printf '%s\n' "$cmd" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
 		deny_by gh-api-write
 	elif printf '%s\n' "$cmd" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
@@ -187,13 +192,13 @@ if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |
 	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
+if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
 	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
 gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.)"
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
+if [ "$deny" -eq 0 ] && { has -c || has -C; } && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
 # Git also reads config, programs and paths from the environment, which bypasses the -c check above.
@@ -204,45 +209,49 @@ gitexport='(^|[;&|(`{!])[[:space:]]*'"$kw"'(export|(declare|typeset|local) +-[a-
 # GIT_PAGER set to empty, cat, less or more only pages output: drop those before checking.
 pagerok="s/(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr][[:space:]]*=[[:space:]]*(''|\"\"|(cat|less|more)|'(cat|less|more)( +-[A-Za-z]+)*'|\"(cat|less|more)( +-[A-Za-z]+)*\")([[:space:];&|)}]|\$)/\1 \8/g;s/(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([[:space:];&|)}]|\$)/\1 \2/g"
 # -i: Git for Windows reads environment variable names in any case.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq -e "$gitenv" -e "$gitexport" -e '(^|[;&|(`{!])[[:space:]]*'"$kw"'set +(-[a-zA-Z]*a[a-zA-Z]*|-o +allexport)([ ;&|]|$).*'"$gitnames"; then deny_by git-config-env; fi
+kenv=0
+case $k in *[Gg][Ii][Tt]_* | *[Ee][Xx][Pp][Oo][Rr][Tt]* | *[Dd][Ee][Cc][Ll][Aa][Rr][Ee]* | *[Tt][Yy][Pp][Ee][Ss][Ee][Tt]* | *[Ll][Oo][Cc][Aa][Ll]*) kenv=1 ;; esac
+if [ "$deny" -eq 0 ] && [ "$kenv" = 1 ] && printf '%s\n' "$cmd" | sed -E "$pagerok" | grep -Eiq -e "$gitenv" -e "$gitexport" -e '(^|[;&|(`{!])[[:space:]]*'"$kw"'set +(-[a-zA-Z]*a[a-zA-Z]*|-o +allexport)([ ;&|]|$).*'"$gitnames"; then deny_by git-config-env; fi
 # PowerShell: drop only a complete $env:GIT_PAGER assignment of one allowed literal (an expression such as '' + 'x' stays).
 pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:space:]]*('(cat|less|more)?'|\"(cat|less|more)?\")[[:space:]]*(;|\$)/;/g"
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
-if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
 	deny_by interpreter-write
 fi
 # Running a script file can write anywhere; allow only syntax checks.
 scriptrun='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by script-run
 fi
 # An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-if [ "$deny" -eq 0 ] && ! printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" \
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && ! printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" \
 	&& printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax.
-if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
+if [ "$deny" -eq 0 ] && has sh && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.
 direct="${cmdpos}((\.|source)[[:space:]]+)?(\.\.?[/\\]|[^ ;&|()<>=]*\.(sh|ps1|bat|cmd)([ ;&|)]|\$))"
-if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "$direct"; then deny_by direct-run; fi
+if [ "$deny" -eq 0 ] && has . && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "$direct"; then deny_by direct-run; fi
 nul='/dev/null|&[0-9-]+'
 [ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
+# Without > there is no redirect, so the redirect checks below are skipped.
+noredir=""; case $cmd in *'>'*) ;; *) noredir=1 ;; esac
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
-cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
-if [ "$deny" -eq 0 ]; then
+[ -n "${noredir:-}" ] || cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
+if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
 	*">"*) deny_by redirect ;;
 	esac
 fi
 # Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
-if [ "$deny" -eq 0 ]; then
+if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	case $cmd in
 	*'$('* | *'`'*)
 		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
@@ -253,7 +262,7 @@ if [ "$deny" -eq 0 ]; then
 	esac
 fi
 if [ "$deny" -eq 1 ]; then
-	if printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
+	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
 	unmark="rm -f '$marker'"
 	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
 	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark (the user can also delete that file in a file manager)" >&2
