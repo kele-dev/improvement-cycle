@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.8.7 (plugin)
+Version: 2.8.8 (plugin)
 
 ## Install
 
@@ -43,7 +43,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 | Cline | `sh install.sh cline --project <repo>` or `--user` | no (group a inline) |
 | Amp | `sh install.sh amp --project <repo>` or `--user` | no (group a inline) |
 
-`.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode, Antigravity and Amp. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
+`.agents/skills` serves Codex, Gemini, Cursor, Copilot, OpenCode and Amp, and Antigravity for a `--project` install; an Antigravity `--user` install goes to `~/.gemini/config/skills`. Claude Code without the plugin falls back to built-in agents (Plan/Explore). Details are in `skills/improvement-cycle/references/harnesses.md`.
 
 ## Remove
 
@@ -148,6 +148,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.8.8: the audit guard covers versioned and alternate interpreters (python3.12, nodejs, pypy3), blocks running files directly (./x, .\x.ps1, x.sh, . ./env.sh) and quoted command names ("rm", r''m), and runs a rule's grep only when its key word is present (faster tests); phase 3 caps ticked DASHBOARD picks and names dropped ones; a missing or empty GOALS.md runs the goal interview everywhere and goal writes are committed; the marker-age test is portable; README names the Antigravity user install folder
 - 2.8.7: the audit guard sees commands after {, then, do, else and !; blocks more git environment variables (exec path, ssh, askpass, editor, index file, pager other than cat/less/more) and indirect or PowerShell environment writes; the no-node fallback decodes JSON unicode escapes
 - 2.8.6: guard block messages name the rule and offer a PowerShell or file-manager way out, and block git config injection through GIT_CONFIG_* and GIT_EXTERNAL_DIFF; exit-0 guard notices are sent as systemMessage; install.sh rollback messages are truthful; backlog-mcp read errors are clearer; the "show last cycle" view is added; phase 3 lists more open IDs; scripts/check-prereqs.sh is added; drive-letter guard tests now run on Windows
 - 2.8.5: the audit guard ignores apostrophes inside double quotes, sees commands behind VAR=value and option-taking wrappers (nice, timeout, setsid, stdbuf, ionice), blocks more writers (ed, ex, shred, split, scp, ssh, sponge, rename, openssl -out), git -c keys that run programs and more git subcommands (branch NAME, archive -o, format-patch, bundle create, notes, update-index, replace, reflog expire, hash-object -w, sparse-checkout, bisect), hooks the PowerShell tool with a minimal denylist and logs fail-open events; install.sh validates --project; the README changelog is newest first and Usage lists show IC-nnn and the scheduled audit offer

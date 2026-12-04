@@ -18,8 +18,8 @@ The state dir is `docs/improvement/` in the target repo (the cwd unless the user
 
 ## No argument
 
-- GOALS.md exists: run the Goal edit flow of the "Goal change" section in `<skill-dir>/../improvement-cycle/SKILL.md` (show the profile, then option questions; picking only None changes nothing).
-- GOALS.md is missing: run the drafted-profile interview of phase 0, step 10, in `<skill-dir>/../improvement-cycle/SKILL.md` (draft from README, manifests and docs with a source per field, apply nothing until the user confirms, at most 2 batches of questions). Write GOALS.md with Status confirmed, or empty if the user skips.
+- GOALS.md exists and its Status is confirmed: run the Goal edit flow of the "Goal change" section in `<skill-dir>/../improvement-cycle/SKILL.md` (show the profile, then option questions; picking only None changes nothing).
+- GOALS.md is missing or its Status is empty: run the drafted-profile interview of phase 0, step 10, in `<skill-dir>/../improvement-cycle/SKILL.md` (draft from README, manifests and docs with a source per field, apply nothing until the user confirms, at most 2 batches of questions). Write GOALS.md with Status confirmed, or empty if the user skips, and commit it as in step 4 below.
 
 ## With text
 

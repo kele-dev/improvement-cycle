@@ -169,6 +169,75 @@ guard_expect 0 'sed '"'"'s/a/b/g'"'"' a'
 guard_expect 0 'sort -u a'
 guard_expect 0 'tar -tf a.tar'
 guard_expect 0 'tar tzf a.tgz'
+guard_expect 2 'python3.12 -c \"open('"'"'f'"'"','"'"'w'"'"').write('"'"'x'"'"')\"'
+guard_expect 2 'python3.12 x.py'
+guard_expect 2 'nodejs -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_expect 2 'pypy3 x.py'
+guard_expect 2 'nodejs x.js'
+guard_expect 2 'python3.12 -m http.server'
+guard_expect 2 'cat x | python3.12'
+guard_expect 2 '/usr/bin/python3.11 x.py'
+guard_expect 2 'perl5.36 x.pl'
+guard_expect 0 'nodejs --check x.js'
+guard_expect 0 'python3.12 -m py_compile x.py'
+guard_expect 0 'python3.12 --version'
+guard_expect 0 'python3.12 -c \"import json,sys;json.load(open(sys.argv[1]))\" a.json'
+guard_expect 0 'grep -rn python3.12 src'
+guard_expect 0 'pip show pypy3'
+guard_expect 2 './build.sh'
+guard_expect 2 './gradlew build'
+guard_expect 2 '../x/run'
+guard_expect 2 '.\\x.ps1'
+guard_expect 2 '& .\\x.ps1'
+guard_expect 2 '..\\x\\run'
+guard_expect 2 'tools\\BUILD.CMD'
+guard_expect 2 '\"..\\x\\run\"'
+guard_tool_expect 2 PowerShell '& \".\\tool.exe\"'
+# malformed payload (bare \x): raw-text fallback
+guard_expect 2 '.\x.ps1'
+guard_expect 2 '& .\x.ps1'
+guard_expect 2 '..\x\run'
+guard_expect 2 'tools\BUILD.CMD'
+guard_tool_expect 2 PowerShell '& .\x.ps1'
+guard_expect 0 'grep -rn x .\src'
+guard_expect 2 'run.bat'
+guard_expect 2 'path/to/tool.sh'
+guard_expect 2 'ls; ./run'
+guard_expect 2 'cd x && ./configure'
+guard_expect 2 'VAR=1 ./run.sh'
+guard_expect 2 '. ./env.sh'
+guard_expect 2 'source x.sh'
+guard_expect 2 'if true; then ./run; fi'
+guard_tool_expect 2 PowerShell '& .\\x.ps1'
+guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
+guard_expect 0 'ls ./src'
+guard_expect 0 'grep -rn x ./src'
+guard_expect 0 'grep -rn x .\\src'
+guard_expect 0 'find . -name x.sh'
+guard_expect 0 'FILE=a.sh git status'
+guard_expect 0 'git log --oneline -- ./src'
+guard_expect 0 'cat a.sh'
+guard_expect 0 'ls ../other'
+guard_expect 0 'cd ..'
+guard_expect 2 '\"rm\" -f x'
+guard_expect 2 ''"'"'cp'"'"' a b'
+guard_expect 2 'r'"'"''"'"'m x'
+guard_expect 2 '\\rm x'
+guard_expect 2 'ls; \"touch\" f'
+guard_expect 2 '\"python3\" x.py'
+guard_expect 2 '\"./build.sh\"'
+guard_expect 2 ''"'"'sh'"'"' x.sh'
+guard_expect 2 '\"node\" -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_expect 0 'grep -rnE \"exec|eval\" src'
+guard_expect 0 'grep -rnE \"python|node\" .'
+guard_expect 0 'grep -rnE \"cmake|make\" .'
+guard_expect 0 'grep -rn \"rm\" src'
+guard_expect 0 'grep -rn \"rm -rf\" src'
+guard_expect 0 'grep -n '"'"'cp'"'"' f'
+guard_expect 0 'git log --format='"'"'%h %s'"'"''
+guard_expect 0 'git log --grep=\"rm\"'
+guard_expect 0 'python3 -c \"import os; print(1)\"'
+guard_expect 0 'awk -F'"'"'|'"'"' '"'"'{print $2}'"'"' f'
 guard_expect 0 'node --check x.js'
 guard_expect 2 'gh pr create --title x'
 guard_expect 2 'gh pr merge 5'
@@ -393,6 +462,7 @@ rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command
 [ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 	&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
 	&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
+	&& [ "$(rule_of './build.sh')" = direct-run ] \
 	|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
 # A denial appends exactly one line to the guard log, without the command text.
 rm -f "$root/guard/docs/improvement/.guard.log"
@@ -408,11 +478,14 @@ rm -f "$root/guard/docs/improvement/.guard.log"
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
 guard_expect 0 'npm install left-pad'
 guard_file_expect 0 Edit file_path src/a.js
-# A marker just under 4 hours old stays active and is refreshed by a guarded call.
-if touch -d '230 minutes ago' "$root/guard/docs/improvement/.audit-active" 2>/dev/null; then
+# A marker just under 4 hours old stays active and is refreshed by a guarded call. node or GNU touch -d sets the old time (BSD touch has no relative -d).
+m230="$root/guard/docs/improvement/.audit-active"
+if { command -v node >/dev/null 2>&1 && node -e 'const t=new Date(Date.now()-230*60000);require("fs").utimesSync(process.argv[1],t,t)' "$m230" 2>/dev/null; } || touch -d '230 minutes ago' "$m230" 2>/dev/null; then
 	guard_expect 2 'npm install left-pad'
 	[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
 	guard_expect 2 'npm install left-pad'
+else
+	skip audit-guard-marker-age "cannot set a 230-minute-old marker time (no node and no GNU touch -d)"
 fi
 # A stale marker prints the guard-is-OFF notice once, not on every call.
 touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
@@ -486,6 +559,16 @@ guard_expect 0 'grep -rn GIT_CONFIG_COUNT= src'
 guard_expect 2 '{ touch x; }'
 guard_expect 2 'GIT_EXEC_PATH=x git status'
 guard_expect 0 'GIT_PAGER=cat git log'
+guard_expect 2 'python3.12 x.py'
+guard_expect 2 'nodejs -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
+guard_expect 0 'nodejs --check x.js'
+guard_expect 2 './build.sh'
+guard_expect 2 '.\\x.ps1'
+# malformed payload (bare \x): raw-text fallback
+guard_expect 2 '.\x.ps1'
+guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
+guard_expect 2 '\"rm\" -f x'
+guard_expect 0 'grep -rn \"rm\" src'
 guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 guard_file_expect 0 Write file_path "$root/guard/docs/improvement/cycles/005-x.md"
 guard_file_expect 2 Edit file_path src/a.js
