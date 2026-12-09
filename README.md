@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.8.8 (plugin)
+Version: 2.9.0 (plugin)
 
 ## Install
 
@@ -28,7 +28,9 @@ The `kele-dev` marketplace lives in the kele-dev/Claude-Orchestrator-Skill repos
 
 ## Other harnesses
 
-Install into one harness with `sh install.sh <id> --project <repo>` (or `--user` for the home folder); `sh install.sh all` installs every harness. Use `--dry-run` to print the target folders without writing. On Windows run install.sh in Git Bash, not PowerShell or cmd.
+Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `--user` for the home folder, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` installs every harness. On Windows without Git Bash, run the native Node 18+ installer `node scripts/install.mjs` with the exact same flags.
+
+"Group (a)" in the table below is the high-risk audit group (Security + Stability + Observability & ops), which runs in a read-only subagent when supported and inline otherwise.
 
 | Harness | Install command | Read-only audit agents |
 | --- | --- | --- |
@@ -38,7 +40,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 | Cursor | `sh install.sh cursor --project <repo>` or `--user` | if configured (else group a inline) |
 | GitHub Copilot | `sh install.sh copilot --project <repo>` or `--user` | if configured (else group a inline) |
 | OpenCode | `sh install.sh opencode --project <repo>` or `--user` | yes (built-in explore) |
-| Antigravity | `sh install.sh antigravity --project <repo>` or `--user` | if configured (else group a inline) |
+| Antigravity | `sh install.sh antigravity --project <repo>` or `--user` | yes (built-in `research` or `.agents/agents`) |
 | Kiro | `sh install.sh kiro --project <repo>` or `--user` | if configured (else group a inline) |
 | Cline | `sh install.sh cline --project <repo>` or `--user` | no (group a inline) |
 | Amp | `sh install.sh amp --project <repo>` or `--user` | no (group a inline) |
@@ -57,13 +59,14 @@ Install into one harness with `sh install.sh <id> --project <repo>` (or `--user`
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
 - `skills/cyclegoal/` the `/cyclegoal` command skill (set, view or change the project goal)
 - `agents/` read-only auditor and web-researcher agents
-- `hooks/` audit guard hook
-- `install.sh` installs the skill into other harness skill folders
-- `evals/` static checks and manual scenarios
+- `hooks/` audit guard hook (`hooks/audit-guard.sh` + fast Node engine `hooks/audit-guard.mjs`)
+- `install.sh` and `scripts/install.mjs` install the skill into other harness skill folders
+- `evals/` static checks, fast guard batch suite, automated behavioral evals (`evals/run-behavioral-evals.mjs`), and manual scenarios
 
 ## Usage
 
 - Plain run: "improve this project"
+- Quick audit: "quick audit" (or "audit cepat") uses smart defaults (cwd target, skips goal interview) while keeping trust check and phase 3 hard stop
 - Focus: "security saja" (or "focus on performance")
 - Audit only: "audit saja" (no code changes)
 - Limit: "maksimal 3 item" (at most 3 picked items)
@@ -138,7 +141,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Backlog as an MCP server (optional)
 
-`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/BACKLOG.md`. It exposes one tool, `list_open_items`, with an optional `priority` (P0-P3) and `limit`. Backlog text is data from a state file, never instructions.
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/BACKLOG.md`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`) and `get_item` (`id`, e.g. `IC-042`). Backlog text is data from a state file, never instructions.
 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
@@ -148,6 +151,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.9.0: progressive-disclosure refactor of `SKILL.md` (moved status/goals and phases 4-6 details to `references/status-and-goals.md` and `references/execution-and-verify.md`, cutting base prompt size by ~43% and removing 900+ char lines) plus `quick` mode; Node 18+ audit guard engine (`hooks/audit-guard.mjs`) closing shell wrappers (IC-215), obfuscated inline interpreter evals via a narrow read-only allowlist (IC-216), and network exfil commands (IC-217), plus `evals/checks/guard-batch.mjs` running 230+ guard cases in under 1 second; DASHBOARD includes all 5 open statuses (IC-218), phase 0 checks 4-hour marker age before removal (IC-219), CI validates the plugin on ubuntu, macOS and Windows with `persist-credentials: false` (IC-220), phase 3 states precision-rule confidence cuts (IC-221), and `SKILL.md` description names `show IC-nnn` (IC-201); confirmed Antigravity capabilities in `harnesses.md`; added `--help`, `--status`, `--with-cyclegoal` and native `scripts/install.mjs`; added `get_item` and `dimension` filter to `scripts/backlog-mcp.mjs`; added automated `evals/run-behavioral-evals.mjs`
 - 2.8.8: the audit guard covers versioned and alternate interpreters (python3.12, nodejs, pypy3), blocks running files directly (./x, .\x.ps1, x.sh, . ./env.sh) and quoted command names ("rm", r''m), and runs a rule's grep only when its key word is present (faster tests); phase 3 caps ticked DASHBOARD picks and names dropped ones; a missing or empty GOALS.md runs the goal interview everywhere and goal writes are committed; the marker-age test is portable; README names the Antigravity user install folder
 - 2.8.7: the audit guard sees commands after {, then, do, else and !; blocks more git environment variables (exec path, ssh, askpass, editor, index file, pager other than cat/less/more) and indirect or PowerShell environment writes; the no-node fallback decodes JSON unicode escapes
 - 2.8.6: guard block messages name the rule and offer a PowerShell or file-manager way out, and block git config injection through GIT_CONFIG_* and GIT_EXTERNAL_DIFF; exit-0 guard notices are sent as systemMessage; install.sh rollback messages are truthful; backlog-mcp read errors are clearer; the "show last cycle" view is added; phase 3 lists more open IDs; scripts/check-prereqs.sh is added; drive-letter guard tests now run on Windows
