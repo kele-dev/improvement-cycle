@@ -41,6 +41,10 @@ For read-only status requests ("show backlog", "backlog status", "tampilkan back
 
 When the user says "change goal", "ubah tujuan", or "ganti goal", follow `Goal edit flow` in `references/status-and-goals.md` (standalone: run no phase; inside a cycle: apply and continue). When `GOALS.md` is missing or its Status is empty, or on "set project goals", run the drafted-profile interview in `references/status-and-goals.md`. The `cyclegoal` skill is the explicit command for this section.
 
+## Skill sync across harnesses
+
+When the user asks to update or sync this skill across installed harnesses on this machine, run no audit phase: check detected harnesses with `node <repo>/scripts/install.mjs auto --user --status` (or `sh <repo>/install.sh auto --user --status`) and update them with `--update` (or `--link` when the user wants `git pull` to auto-sync). Never overwrite foreign skill folders.
+
 ## Phase 0 - Load state and baseline
 
 0. **Target and state location:** Use the path in the request, else cwd. Confirm target path if cwd lacks manifest/source files or is non-application code (skipped in `quick` mode when cwd has files). Look for existing state in target's `docs/improvement/`, then cwd's; if none exists and target is a non-git folder outside cwd, ask where state lives (otherwise use target's `docs/improvement/`). Record target and `- State location:` in the cycle report.

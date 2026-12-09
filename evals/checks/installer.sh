@@ -180,3 +180,20 @@ sh install.sh codex --project "$root/ext" --status 2>/dev/null | grep -q 'instal
 sh install.sh codex --project "$root/ext" --remove --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
 [ ! -e "$root/ext/.agents/skills/cyclegoal" ] || ext_ok=1
 check "installer-status-help-cyclegoal" "$ext_ok" "install.sh --help, --status, --with-cyclegoal, or absent --remove --dry-run failed"
+
+# auto-detect and --update mode (isolated temp HOME and minimal PATH so real machine harnesses are not read)
+auto_ok=0
+mkdir -p "$root/autohome/.codex" "$root/autohome/.gemini/antigravity"
+auto_out=$(HOME="$root/autohome" PATH="/usr/bin:/bin" sh install.sh auto --user --dry-run 2>/dev/null) || auto_ok=1
+printf '%s\n' "$auto_out" | grep -q 'detected harnesses:.*codex' || auto_ok=1
+printf '%s\n' "$auto_out" | grep -q 'detected harnesses:.*antigravity' || auto_ok=1
+printf '%s\n' "$auto_out" | grep -q 'kiro' && auto_ok=1
+# --update skips uninstalled harnesses and updates only existing installs (plus sibling cyclegoal)
+mkdir -p "$root/upd"
+sh install.sh codex --project "$root/upd" --with-cyclegoal >/dev/null 2>&1 || auto_ok=1
+upd_out=$(sh install.sh all --project "$root/upd" --update 2>/dev/null) || auto_ok=1
+printf '%s\n' "$upd_out" | grep -q 'skipped (not installed):' || auto_ok=1
+[ "$(printf '%s\n' "$upd_out" | grep -c '^installed ')" -eq 2 ] || auto_ok=1
+[ ! -e "$root/upd/.claude/skills/improvement-cycle" ] || auto_ok=1
+[ ! -e "$root/upd/.kiro/skills/improvement-cycle" ] || auto_ok=1
+check "installer-auto-and-update" "$auto_ok" "install.sh auto detection or --update filtering failed"
