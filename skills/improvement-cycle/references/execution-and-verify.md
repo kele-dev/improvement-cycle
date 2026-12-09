@@ -6,12 +6,14 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
 
 1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying uncommitted state files when `<state>` is inside the target repo; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (phase 0 step 4).
 2. Process each picked item one at a time, highest priority first:
+   - Declare the item's expected file scope (`Scope:` list of target files) before editing.
    - For a `proposal` row whose Evidence names `record: cycles/<file>#<IC-ID>`, read that block from that report first and execute only its first slice using its verify command.
    - If an orchestration skill is installed (see `references/harnesses.md`), load it and pass a brief: goal, evidence, acceptance criteria, verify command, and files in scope (nothing else may change). The per-item commit overrides the orchestration skill's default "do not commit"; commit through that skill's commit step.
    - Otherwise do the work directly: use an installed debugging or test-driven-development skill if available, else write a failing check first and then fix.
-3. Run the item's verify command. Pass is required before commit.
+   - If an execution subagent or required verification tool fails, do NOT silently fall back to an unverified edit: stop, report the failure, and ask the user whether to retry, continue directly, or mark the item `blocked`.
+3. Run the item's verify command. Pass is required before commit. Check scope deterministically before staging: run `git diff --name-only` and `git status --short` (excluding `<state>`) and compare against the declared `Scope:`. For any outside-scope file, either revert/unstage it or report every outside-scope path with its reason and get explicit user approval before committing.
 4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item.
-   - Record the commit hash and the `Guard:` line in the cycle report.
+   - Record the commit hash, declared `Scope:`, `Files changed:` (noting any approved outside-scope addition), `Verify:` verdict (`pass` | `partial (<reason>)` | `fail (<reason>)`), and the `Guard:` line in the cycle report.
    - A `Guard:` command must be one repeatable plain command; never a bare `grep -c word file`. Use `grep -qF '<distinctive phrase>' <file>` or a tracked `sh <script>` / `node <script>` check that asserts the expected count (phase 5 never runs `sh -c` or `node -e`).
 5. Never push, open a PR, merge, or run migrations/deploys without asking, and never enable auto-merge.
 
@@ -28,6 +30,11 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - Any `git diff`, `git log`, or `git show` guard containing `--output` is refused the same way (`n/a: unsafe guard`, since it writes a file).
 4. A failing guard is a regression of that old ID: handle it as in step 5 and add a `proposed` item `"regression of IC-NNN"` in phase 6.
 5. Fill `After metrics vs baseline` in the cycle report. On any regression, identify the responsible item, fix it once and rerun; if still regressed, `git revert` that item's commit and mark it `blocked` with the reason.
+6. Record `- Verification verdict:` under `After metrics vs baseline`:
+   - `pass`: every runnable baseline check and applicable `Guard:` ran and passed with zero regressions and zero skipped/unchecked required checks.
+   - `partial (<reason>)`: one or more required checks were skipped, `n/a` (for example `not trusted`, missing runner, `unsafe guard`), or syntax-only; state the unchecked gap plainly in chat.
+   - `fail (<reason>)`: any check failed or regressed.
+   - Honest completion rule: exit 0 on a syntax-only or partial check does NOT prove runtime behavior. Never mark an item `done` in `BACKLOG.md` or claim `"verified"` / `"all checks passed"` when its item-level verify did not run, was syntax-only, or failed (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification).
 
 ## Phase 6 recording, commit, and scheduling
 

@@ -31,6 +31,8 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 
 ## Findings summary
 
+Mark out-of-focus rows `out of focus`, no-UI rows `n/a`, and failed/unrun audit groups `incomplete (<reason>)`.
+
 | Dimension | Findings | P0 | P1 | P2 | P3 |
 |-----------|----------|----|----|----|----|
 | Performance | | | | | |
@@ -57,8 +59,9 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 
 ### <IC-NNN> <title>
 - Commit: <hash> `improve(<dimension>): <title>`
-- Files changed: <list>
-- Verify: `<command>` -> <result>
+- Scope: <declared target files>
+- Files changed: <actual files from git diff --name-only; note any approved outside-scope path>
+- Verify: `<command>` -> <pass | partial (<reason>) | fail (<reason>)>
 - Guard: `<the same verify command if it is a single repeatable command, else n/a>`. Not a bare `grep -c word file`: use `grep -qF '<distinctive phrase>' <file>` or a `sh`/`node` check script that asserts the expected count (the guard must be one plain command, so no pipes or `$(...)`).
 - Status: done | blocked (<reason>)
 
@@ -68,6 +71,7 @@ Commands used: test `<cmd>`, build `<cmd>`, lint `<cmd>`, typecheck `<cmd>`, aud
 |--------|----------|-------|-------|
 
 Regressions and how they were handled: <none | description, fix or revert commit>
+- Verification verdict: pass | partial (<reason>) | fail (<reason>)
 
 ## Trend
 
