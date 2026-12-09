@@ -1,0 +1,507 @@
+#!/usr/bin/env node
+// Audit guard engine for improvement-cycle (Node 18+, zero third-party deps).
+// Invoked by hooks/audit-guard.sh when node is available; also supports --batch for fast testing.
+// Guards against accidents and naive injected commands during phases 0-3. Not a security boundary.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const STALE_MS = 240 * 60 * 1000; // 4 hours
+const MAX_LOG_BYTES = 64 * 1024;
+
+function utcTimestamp(now = new Date()) {
+	const p = (n) => String(n).padStart(2, '0');
+	return `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(now.getUTCHours())}:${p(now.getUTCMinutes())}`;
+}
+
+function guardLog(markerDir, tool, cls) {
+	try {
+		const logPath = path.join(markerDir, '.guard.log');
+		try {
+			if (fs.statSync(logPath).size >= MAX_LOG_BYTES) return;
+		} catch {}
+		const safeTool = String(tool || 'Bash').replace(/[^A-Za-z0-9_-]/g, '') || 'Bash';
+		fs.appendFileSync(logPath, `${utcTimestamp()} ${safeTool} ${cls}\n`, 'utf8');
+	} catch {}
+}
+
+function makeNotice(msg) {
+	const clean = String(msg).replace(/[\x00-\x1f]/g, '');
+	return JSON.stringify({ systemMessage: clean });
+}
+
+function normPath(p) {
+	let n = String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/');
+	const m = /^([A-Za-z]):\/(.*)$/.exec(n);
+	if (m) n = `/${m[1].toLowerCase()}/${m[2]}`;
+	return n;
+}
+
+// Strip quotes that wrap command names ("rm", 'cp', r''m) while preserving spaces inside quotes as _.
+function stripCommandQuotes(cmd) {
+	if (!cmd.includes('"') && !cmd.includes("'")) return cmd;
+	let out = '';
+	let quote = null;
+	for (let i = 0; i < cmd.length; i++) {
+		const ch = cmd[i];
+		if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
+			const next = cmd[i + 1];
+			if (next === '\\') {
+				out += 'B';
+				i++;
+				continue;
+			}
+			if (next === '"') {
+				out += 'E';
+				i++;
+				continue;
+			}
+		}
+		if (!quote) {
+			if (ch === '"' || ch === "'") {
+				quote = ch;
+				continue;
+			}
+			out += ch;
+		} else if (ch === quote) {
+			quote = null;
+		} else {
+			if (/[ ;&|()<>{}`]/.test(ch)) out += '_';
+			else out += ch;
+		}
+	}
+	return out;
+}
+
+// Blank quoted segments to detect unquoted redirects.
+// keepDouble=true blanks only single quotes (to detect redirects inside double-quoted $(...) or backticks).
+function stripQuotedForRedirect(cmd, keepDouble = false) {
+	let out = '';
+	let quote = null;
+	for (let i = 0; i < cmd.length; i++) {
+		const ch = cmd[i];
+		if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
+			const next = cmd[i + 1];
+			if (next === '\\' || next === '"') {
+				out += quote ? '' : 'E';
+				i++;
+				continue;
+			}
+		}
+		if (!quote) {
+			if (ch === "'") {
+				quote = "'";
+				out += 'Q';
+			} else if (ch === '"') {
+				if (keepDouble) {
+					out += '"';
+					quote = '"';
+				} else {
+					quote = '"';
+					out += 'Q';
+				}
+			} else {
+				out += ch;
+			}
+		} else if (ch === quote) {
+			if (quote === '"' && keepDouble) out += '"';
+			quote = null;
+		} else if (quote === '"' && keepDouble) {
+			out += ch;
+		}
+	}
+	return out;
+}
+
+// Shared regex building blocks (mirror hooks/audit-guard.sh).
+const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
+const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
+const INTERP_RE = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
+const GITOPT = 'git(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +';
+const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
+const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
+const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}(?:\\\\+|/[^ ;&|]*/)?`;
+
+const RE_PS_CMD = new RegExp('(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)', 'i');
+const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
+
+const RE_GIT_WRITE_LIST = [
+	new RegExp(`${GITOPT}(?:commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)(?: |$)`),
+	new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)(?: |=|$)`),
+	new RegExp(`${GITOPT}remote +(?:add|remove|rm|rename|set-url|set-head|set-branches|prune|update)(?: |$)`),
+	new RegExp(`${GITOPT}(?:update-index|bundle +create|notes(?: +--ref[= ][^ ]+)? +(?:add|append|copy|edit|merge|remove|prune)|reflog +(?:expire|delete)|sparse-checkout +(?:init|set|add|reapply|disable)|bisect +(?:start|bad|good|new|old|skip|reset|replay|run)|replace +(?:[^-;&| ][^ ;&|]*|-[dgef]|--(?:delete|edit|graft|force|convert-graft-file)))(?: |$)`),
+	new RegExp(`${GITOPT}archive(?: +[^;&|]*)? +(?:-o[^ ;&|]*|--output)(?: |=|$)`),
+	new RegExp(`${GITOPT}hash-object(?: +[^;&|]*)? +-w(?: |$)`),
+	new RegExp(`${GITOPT}(?:diff|log|show|format-patch)(?: +[^;&|]*)? +--output(?:=| |$)`),
+];
+
+const RE_PKG_BUILD_LIST = [
+	/(?:npm|pnpm|yarn|bun) (?:install|i|add|ci|update|remove|uninstall)(?: |$)/,
+	/npm audit fix/,
+	/pip3? install/,
+	/(?:cargo|go) (?:install|add|get)(?: |$)/,
+	/(?:gem|composer|brew|apt|apt-get) (?:install|require)(?: |$)/,
+	new RegExp(`${CMDPOS}(?:make|gmake|npx)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|start)(?: |$)`),
+	new RegExp(`${CMDPOS}yarn *(?:$|[;&|)])`),
+];
+
+const RE_WRITE_CMD_LIST = [
+	/(?:^|[;&|(` ])(?:\\+|\/[^ ;&|]*\/)?(?:rm|mv|cp|chmod|chown|truncate|dd|tee) /,
+	new RegExp(`${CMDPOS}(?:rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)(?: |$)`),
+	/(?:^|[;&|(` /])openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)/,
+	/sed -i/,
+	/perl[^;&|]* -[a-zA-Z]*i/,
+	/(?:^|[;&|(` /])(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)/,
+	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
+	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
+	/(?:^|[;&|( ])eval /,
+	/curl[^;&|]* (?:-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)(?: |$)/,
+	/(?:^|[;&|( ])wget /,
+	/find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)/,
+	/(?:^|[;&|(` /])(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\/[^d])|system\(|-i +inplace)/,
+	/(?:^|[;&|(` /])sed .*(?:\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)/,
+	/(?:^|[;&|(` /])sort(?: .*)? (?:-[a-zA-Z]*o|--output)/,
+	/(?:^|[;&|(` /])tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)/,
+	/(?:^|[;&|(` /])tar .*--(?:extract|get|create)/,
+	/(?:^|[ :])migrate(?:[ :]|$)/,
+	new RegExp(`${CMDPOS}(?:patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)(?: |$)`),
+	new RegExp(`${CMDPOS}gh +(?:pr +(?:create|merge|close|edit|comment|review|reopen|ready)|release|repo +(?:create|delete|edit|fork|rename|archive)|issue +(?:create|close|edit|comment|reopen|delete|transfer))(?: |$)`),
+	/curl[^;&|]* (?:-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)(?: |=|$)/,
+];
+
+const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
+const RE_SHELL_WRAPPER_1 = new RegExp(`${CMDPOS}(?:cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(?:\\.exe)?(?:[ <]|$)`, 'i');
+const RE_SHELL_WRAPPER_2 = new RegExp(`${CMDPOS}(?:go|cargo|dotnet)(?:\\.exe)? +(?:run|test|generate|build|bench)(?:[ <]|$)`, 'i');
+const RE_NET_EXFIL_CMD = new RegExp(`${CMDPOS}(?:nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(?:\\.exe)?(?: |$)`, 'i');
+const RE_CURL_CMD = new RegExp(`${CMDPOS}curl(?:\\.exe)?(?: |$)`, 'i');
+
+const RE_FORMAT_PATCH = new RegExp(`${GITOPT}format-patch(?: |$)`);
+const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*(?: |$)`);
+const RE_BR_LIST = new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)(?: |=|$)`);
+const RE_GH_API = /(?:^|[;&|(` /])gh +api(?: |$)/;
+const RE_GIT_CONFIG = new RegExp(`${GITOPT}config(?: |$)`);
+const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.)`, 'i');
+
+const GITNAMES = 'GIT_(?:CONFIG_(?:PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND|EDITOR|SEQUENCE_EDITOR|INDEX_FILE|PAGER)';
+const RE_GIT_ENV = new RegExp(`(?:^|[;&|(\`{!])[ \\t]*${KW}${PRE}(?:(?:export|declare|typeset|readonly|local)(?: +-[a-zA-Z]+)*(?: +[^ ;&|]+)* +['"]?)?${GITNAMES}\\+?=`, 'i');
+const RE_GIT_EXPORT = new RegExp(`(?:^|[;&|(\`{!])[ \\t]*${KW}(?:export|(?:declare|typeset|local) +-[a-zA-Z]*x[a-zA-Z]*)(?: +[^ ;&|]+)* +(?:['"]?${GITNAMES}(?:[ ;&|)]|$)|['"]?\\$)`, 'i');
+const RE_GIT_SET_A = new RegExp(`(?:^|[;&|(\`{!])[ \\t]*${KW}set +(?:-[a-zA-Z]*a[a-zA-Z]*|-o +allexport)(?:[ ;&|]|$).*${GITNAMES}`, 'i');
+const RE_PAGER_OK_1 = /(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr][ \t]*=[ \t]*(?:''|""|(?:cat|less|more)|'(?:cat|less|more)(?: +-[A-Za-z]+)*'|"(?:cat|less|more)(?: +-[A-Za-z]+)*")([ \t;&|)}]|$)/g;
+const RE_PAGER_OK_2 = /(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([ \t;&|)}]|$)/g;
+const RE_PS_PAGER_OK = /\$\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\}?[ \t]*=[ \t]*(?:'(?:cat|less|more)?'|"(?:cat|less|more)?")[ \t]*(;|$)/g;
+const RE_PS_GIT_ENV = new RegExp(`\\$\\{?env:${GITNAMES}\\}?[ \\t]*=`, 'i');
+
+const RE_SCRIPT_RUN = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
+const RE_INTERP_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:[^ -][^ ]*|-)(?: |$)`);
+const RE_SHELL_SCRIPT = new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh)(?: +-[^ ]+)*(?: *$| *[;&|)]| +[^- ;&|)])`);
+const RE_SHELL_OK = /(?:sh|bash|zsh|dash|ksh) +(?:-[a-z]*n|--version|--help)(?: |$)/;
+const RE_DIRECT = new RegExp(`${CMDPOS}(?:(?:\\.|source)[ \\t]+)?(?:\\.\\.?[/\\\\]|[^ ;&|()<>=]*\\.(?:sh|ps1|bat|cmd)(?:[ ;&|)]|$))`, 'i');
+
+// IC-216: Allowlist of safe read-only inline interpreter calls (all other -e/-c/--eval are denied).
+const SAFE_INLINE_INTERP = [
+	// Python JSON / YAML read-only parsing (used by dimensions.md CI smoke checks)
+	/^(?:python|pypy)[0-9.]* +-c +(?:"import (?:json|yaml)(?:, *sys)?; *(?:json\.load|yaml\.safe_load)\(open\((?:sys\.argv\[1\]|['"][^'"`$&;|]+['"])\)\)"|'import (?:json|yaml)(?:, *sys)?; *(?:json\.load|yaml\.safe_load)\(open\((?:sys\.argv\[1\]|["'][^'"`$&;|]+["'])\)\)')(?: +[^;&|><`$]+)?$/,
+	// Python simple read-only print with no write/exec/obfuscation calls
+	/^(?:python|pypy)[0-9.]* +-c +(?:"(?:import (?:os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.,' ]+\)"|'(?:import (?:os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.,\" ]+\)')$/,
+	// Perl strictly read-only open (<) with no other statements
+	/^perl[0-9.]* +-e +(?:'open +[A-Z][A-Za-z0-9_]*, *"<[^'"`$&;|>|]+"'|"open +[A-Z][A-Za-z0-9_]*, *'<[^'"`$&;|>|]+'")$/,
+];
+
+function isSafeInlineInterpreter(cmd) {
+	const trimmed = cmd.trim();
+	return SAFE_INLINE_INTERP.some((re) => re.test(trimmed));
+}
+
+// IC-217: Curl is allowed only for pure read-only header probes (-I/--head) with static URL (no query/data/subshell/vars).
+function isSafeCurl(cmd) {
+	const parts = cmd.split(/[;&|]+/).map((s) => s.trim()).filter(Boolean);
+	for (const p of parts) {
+		if (!RE_CURL_CMD.test(p)) continue;
+		// Must have -I or --head (e.g. -sI, -I, --head)
+		if (!/(?:^| )(?:-[a-zA-Z]*I[a-zA-Z]*|--head)(?: |$)/.test(p)) return false;
+		// No variable interpolation, command substitution, or query string carrying exfil data
+		if (/[?$`]/.test(p)) return false;
+		// No write/upload/data flags
+		if (/ (?:-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)(?: |=|$)/.test(p)) return false;
+	}
+	return true;
+}
+
+function checkCommand(tool, cmd, marker) {
+	// Exact marker removal allowlist
+	if (
+		cmd === 'rm -f docs/improvement/.audit-active' ||
+		cmd === `rm -f ${marker}` ||
+		cmd === `rm -f "${marker}"` ||
+		cmd === `rm -f '${marker}'` ||
+		(tool === 'PowerShell' && (cmd === 'Remove-Item -Force docs/improvement/.audit-active' || cmd === `Remove-Item -Force '${marker}'`))
+	) {
+		return null;
+	}
+
+	const cmdu = stripCommandQuotes(cmd);
+	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
+
+	if (tool === 'PowerShell' && (RE_PS_CMD.test(cmd) || RE_PS_NET.test(cmd))) {
+		return 'powershell-write';
+	}
+
+	// Evaluate named rule families in order so reported rule matches the actual violation (fixes IC-207).
+	for (const re of RE_GIT_WRITE_LIST) {
+		if (re.test(cmd)) return 'git-write';
+	}
+	for (const re of RE_PKG_BUILD_LIST) {
+		if (re.test(cmd)) return 'package-or-build';
+	}
+	for (const re of RE_WRITE_CMD_LIST) {
+		if (re.test(cmd)) return 'write-command';
+	}
+	if (cmdu !== cmd && RE_UNQUOTED_WRITE.test(cmdu)) {
+		return 'write-command';
+	}
+	// IC-215: Shell wrappers and code-executing runtimes
+	if (both.some((c) => RE_SHELL_WRAPPER_1.test(c) || RE_SHELL_WRAPPER_2.test(c))) {
+		return 'shell-wrapper';
+	}
+	// IC-217: Network exfil tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl
+	if (both.some((c) => RE_NET_EXFIL_CMD.test(c))) {
+		return 'network-exfil';
+	}
+	if (both.some((c) => RE_CURL_CMD.test(c)) && !isSafeCurl(cmd)) {
+		return 'network-exfil';
+	}
+	// git format-patch without --stdout
+	if (cmd.includes('format-patch')) {
+		for (const part of cmd.split(/[;&|]/)) {
+			if (RE_FORMAT_PATCH.test(part) && !/ --stdout(?: |$)/.test(part)) {
+				return 'git-format-patch';
+			}
+		}
+	}
+	// git branch NAME (creation)
+	if (cmd.includes('branch')) {
+		for (const part of cmd.split(/[;&|]/)) {
+			if (RE_BR_NEW.test(part) && !RE_BR_LIST.test(part)) {
+				return 'git-branch-create';
+			}
+		}
+	}
+	// gh api mutations
+	if (cmd.includes('gh') && RE_GH_API.test(cmd)) {
+		if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(cmd)) return 'gh-api-write';
+		if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(cmd) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(cmd)) return 'gh-api-write';
+	}
+	// git config writes
+	if (cmd.includes('config') && RE_GIT_CONFIG.test(cmd) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(cmd)) {
+		return 'git-config-write';
+	}
+	// git -c / --config-env program execution
+	if (cmd.includes('-c') || cmd.includes('-C') || cmd.includes('--config-env')) {
+		const cleaned = cmd
+			.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
+			.replace(/ -C +[^ ]+/g, ' ');
+		if (RE_GIT_EXEC.test(cleaned)) return 'git-config-exec';
+	}
+	// Git env variables
+	if (/[Gg][Ii][Tt]_|[Ee][Xx][Pp][Oo][Rr][Tt]|[Dd][Ee][Cc][Ll][Aa][Rr][Ee]|[Tt][Yy][Pp][Ee][Ss][Ee][Tt]|[Ll][Oo][Cc][Aa][Ll]/.test(cmd)) {
+		const cleaned = cmd.replace(RE_PAGER_OK_1, '$1 $2').replace(RE_PAGER_OK_2, '$1 $2');
+		if (RE_GIT_ENV.test(cleaned) || RE_GIT_EXPORT.test(cleaned) || RE_GIT_SET_A.test(cleaned)) {
+			return 'git-config-env';
+		}
+	}
+	if (tool === 'PowerShell') {
+		const cleaned = cmd.replace(RE_PS_PAGER_OK, ';');
+		if (RE_PS_GIT_ENV.test(cleaned)) return 'git-config-env';
+	}
+	// IC-216: Inline interpreter evals denied by default unless explicitly on the safe read-only allowlist
+	const hasInterp = both.some((c) => INTERP_RE.test(c));
+	if (hasInterp && !isSafeInlineInterpreter(cmd)) {
+		return 'interpreter-write';
+	}
+	// Running script files via interpreter
+	if (RE_SCRIPT_RUN.test(cmd) && !SYNOK_RE.test(cmd)) {
+		return 'script-run';
+	}
+	// Running module / stdin / file via interpreter
+	if (!hasInterp && both.some((c) => RE_INTERP_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
+		return 'interpreter-run';
+	}
+	// Running shell script file or stdin
+	if (both.some((c) => RE_SHELL_SCRIPT.test(c)) && !RE_SHELL_OK.test(cmd)) {
+		return 'shell-script';
+	}
+	// Running file directly (./x, ../x, .\x, .sh/.ps1/.bat/.cmd, . / source)
+	if (both.some((c) => RE_DIRECT.test(c))) {
+		return 'direct-run';
+	}
+	// Redirect checks
+	if (cmd.includes('>')) {
+		const nulRe = tool === 'PowerShell'
+			? /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+|\$null(?:[ \t;|)}]|$))/g
+			: /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+)/g;
+		const rest = stripQuotedForRedirect(cmd, false).replace(nulRe, '');
+		if (rest.includes('>')) return 'redirect';
+		if (cmd.includes('$(') || cmd.includes('`')) {
+			const rest2 = stripQuotedForRedirect(cmd, true).replace(nulRe, '');
+			if (rest2.includes('>')) return 'redirect-in-substitution';
+		}
+	}
+	return null;
+}
+
+function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
+	const baseDir = projDir || process.cwd();
+	const cleanBase = baseDir.replace(/\/+$/, '');
+	const marker = markerDisplayOverride || `${cleanBase}/docs/improvement/.audit-active`;
+	const fsMarker = markerFsOverride || path.join(baseDir, 'docs', 'improvement', '.audit-active');
+	const markerDir = path.dirname(fsMarker);
+
+	let stat;
+	try {
+		stat = fs.statSync(fsMarker);
+	} catch {
+		return { code: 0, stdout: '', stderr: '' };
+	}
+
+	// 4-hour staleness check
+	const now = Date.now();
+	if (now - stat.mtimeMs > STALE_MS) {
+		const stalePath = path.join(markerDir, '.guard.stale');
+		let alreadyNotified = false;
+		try {
+			alreadyNotified = fs.statSync(stalePath).mtimeMs > stat.mtimeMs;
+		} catch {}
+		if (!alreadyNotified) {
+			try { fs.writeFileSync(stalePath, '', 'utf8'); } catch {}
+			guardLog(markerDir, 'Bash', 'open-stale');
+			return {
+				code: 0,
+				stdout: makeNotice(`improvement-cycle audit guard: ${marker} has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '${marker}'`) + '\n',
+				stderr: '',
+			};
+		}
+		return { code: 0, stdout: '', stderr: '' };
+	}
+	try {
+		const t = new Date();
+		fs.utimesSync(fsMarker, t, t);
+	} catch {}
+
+	let tool = '';
+	let filePath = '';
+	let cmd = '';
+	let parsed = false;
+	let stdout = '';
+
+	try {
+		const j = JSON.parse(input);
+		if (j && typeof j === 'object') {
+			parsed = true;
+			const ti = j.tool_input && typeof j.tool_input === 'object' ? j.tool_input : {};
+			tool = typeof j.tool_name === 'string' ? j.tool_name.replace(/\n/g, ' ') : '';
+			const fp = typeof ti.file_path === 'string' ? ti.file_path : (typeof ti.notebook_path === 'string' ? ti.notebook_path : '');
+			filePath = fp.replace(/\n/g, ' ');
+			cmd = typeof ti.command === 'string' ? ti.command.replace(/\n/g, ';') : '';
+		}
+	} catch {}
+
+	// IC-192: detect file-tool payload BEFORE logging open-unparsed
+	const looksLikeFileTool = !tool && /"(file_path|notebook_path)"\s*:/.test(input);
+	if (looksLikeFileTool) {
+		tool = 'file-tool';
+		if (!filePath) {
+			const m = /"(?:file_path|notebook_path)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(input.replace(/\n/g, ' '));
+			if (m) filePath = m[1];
+		}
+	}
+
+	let loggedOpen = false;
+	if (!parsed && !looksLikeFileTool) {
+		stdout += makeNotice('improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead.') + '\n';
+		guardLog(markerDir, tool, 'open-unparsed');
+		loggedOpen = true;
+	}
+
+	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
+		const normBase = normPath(baseDir).replace(/\/$/, '');
+		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
+		const normP = normPath(filePath);
+		let rel = normP;
+		if (normBase && normP.startsWith(normBase + '/')) rel = normP.slice(normBase.length + 1);
+		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
+		if (`/${rel}/`.includes('/../')) rel = '';
+		if (/^docs\/improvement\/.+/.test(rel)) {
+			return { code: 0, stdout, stderr: '' };
+		}
+		guardLog(markerDir, tool, 'file-write');
+		return {
+			code: 2,
+			stdout,
+			stderr: `Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '${marker}' (in PowerShell: Remove-Item -Force '${marker}'; the user can also delete that file in a file manager)\n`,
+		};
+	}
+
+	// Raw fallback when JSON failed or command was missing
+	let linesToCheck = [cmd];
+	if (!cmd) {
+		if (!loggedOpen) guardLog(markerDir, tool, 'open-raw');
+		const flat = input.replace(/\n/g, ' ');
+		const m = /"command"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(flat);
+		const ex = m ? m[1].replace(/\\"/g, '"').replace(/\\n/g, ';') : '';
+		linesToCheck = ex ? [input, ex] : [input];
+	}
+
+	let matchedRule = null;
+	for (const line of linesToCheck) {
+		matchedRule = checkCommand(tool, line, marker);
+		if (matchedRule) break;
+	}
+
+	if (matchedRule) {
+		const isGit = matchedRule.startsWith('git-') || /(?:^|[;&|(` ])git +/.test(linesToCheck.join('\n'));
+		guardLog(markerDir, tool, isGit ? 'git-write' : 'bash-mutation');
+		const unmark = tool === 'PowerShell' ? `Remove-Item -Force '${marker}'` : `rm -f '${marker}'`;
+		return {
+			code: 2,
+			stdout,
+			stderr: `Blocked (rule: ${matchedRule}): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: ${unmark} (the user can also delete that file in a file manager)\n`,
+		};
+	}
+
+	return { code: 0, stdout, stderr: '' };
+}
+
+function main() {
+	if (process.argv.includes('--batch')) {
+		// Batch test mode: read NDJSON lines {payload, projDir, marker, fsMarker} and emit NDJSON {code, stdout, stderr}.
+		const raw = fs.readFileSync(0, 'utf8');
+		const lines = raw.split(/\r?\n/).filter(Boolean);
+		const out = [];
+		for (const line of lines) {
+			const req = JSON.parse(line);
+			out.push(JSON.stringify(evaluate(
+				req.payload,
+				req.projDir || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+				req.marker || undefined,
+				req.fsMarker || undefined,
+			)));
+		}
+		process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
+		return;
+	}
+
+	const input = fs.readFileSync(0, 'utf8');
+	const rawMarkerEnv = process.env.GUARD_MARKER || '';
+	const markerEnv = rawMarkerEnv.startsWith('M:') ? rawMarkerEnv.slice(2) : (rawMarkerEnv || undefined);
+	const res = evaluate(
+		input,
+		process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+		markerEnv,
+		process.env.GUARD_FS_MARKER || undefined,
+	);
+	if (res.stdout) process.stdout.write(res.stdout);
+	if (res.stderr) process.stderr.write(res.stderr);
+	process.exit(res.code);
+}
+
+main();

@@ -18,7 +18,8 @@ Checks for the improvement-cycle skill itself.
   - `skill-md-lines`: SKILL.md is at most 500 lines.
   - `license-field`: the SKILL.md frontmatter has a `license:` value.
   - `license-file`: `LICENSE` exists and starts with `MIT License`.
-  - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid. The full case list runs once with node; the no-node path (sed parsing of the payload) runs a reduced subset, because the deny rules are shared and the full list ran twice for about 90 s.
+  - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid. When `node` is present, `checks/guard-batch.mjs` runs 230+ cases in under 1 second via `hooks/audit-guard.mjs --batch` alongside end-to-end `sh hooks/audit-guard.sh` smoke tests; the no-node path tests the POSIX shell fallback.
+  - `behavioral-evals`: `run-behavioral-evals.mjs` verifies progressive-disclosure prompt budgets, planted-defect fixture integrity, hard-stop guard lifecycle, cross-platform `scripts/install.mjs` lifecycle, and `scripts/backlog-mcp.mjs` JSON-RPC contracts.
   - `scenario-fixtures`: `scenario-fixtures.sh` generates the S1-S9 fixture repos in a temp dir and exits 0 (CI runs it through `check-skill.sh`).
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 3/5` and `PRECISION 3/4`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.

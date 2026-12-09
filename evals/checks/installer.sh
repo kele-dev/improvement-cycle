@@ -167,3 +167,16 @@ printf '#!/bin/sh\necho v16.20.0\n' > "$root/prereq/bin/node"; chmod +x "$root/p
 pq_out=$(PATH="$root/prereq/bin:$PATH" sh scripts/check-prereqs.sh 2>&1) && pq_ok=1
 case $pq_out in *"missing: node 18+ (found v16.20.0)"*) ;; *) pq_ok=1 ;; esac
 check "prereq-check" "$pq_ok" "scripts/check-prereqs.sh failed on a complete setup or did not name an old node"
+
+# --help, --status, --with-cyclegoal, and --remove --dry-run on absent target (IC-131, IC-159, IC-205)
+ext_ok=0
+sh install.sh --help >/dev/null 2>&1 || ext_ok=1
+mkdir -p "$root/ext"
+sh install.sh codex --project "$root/ext" --status 2>/dev/null | grep -q 'not installed' || ext_ok=1
+sh install.sh codex --project "$root/ext" --remove --dry-run 2>/dev/null | grep -q 'not installed' || ext_ok=1
+sh install.sh codex --project "$root/ext" --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
+[ -f "$root/ext/.agents/skills/cyclegoal/SKILL.md" ] || ext_ok=1
+sh install.sh codex --project "$root/ext" --status 2>/dev/null | grep -q 'installed (+cyclegoal)' || ext_ok=1
+sh install.sh codex --project "$root/ext" --remove --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
+[ ! -e "$root/ext/.agents/skills/cyclegoal" ] || ext_ok=1
+check "installer-status-help-cyclegoal" "$ext_ok" "install.sh --help, --status, --with-cyclegoal, or absent --remove --dry-run failed"

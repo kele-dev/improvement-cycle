@@ -1,9 +1,20 @@
 #!/bin/sh
 # Blocks mutating shell commands while the audit marker exists (phases 0-3).
 # Guards against accidents and naive injected commands. Not a security boundary.
-input=$(cat)
 marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
+# Fast Node engine (Node 18+, zero deps): handles JSON, policy, logging and stale check in one process.
+if command -v node >/dev/null 2>&1; then
+	here=$(cd "$(dirname "$0")" && pwd)
+	if [ -f "$here/audit-guard.mjs" ]; then
+		fs_marker=$marker
+		if command -v cygpath >/dev/null 2>&1; then
+			fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
+		fi
+		GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
+	fi
+fi
+input=$(cat)
 # One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
 guard_log() {
 	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
@@ -59,12 +70,12 @@ else
 	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
 	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
 fi
+if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
+	tool=file-tool
+fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
-fi
-if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
-	tool=file-tool
 fi
 if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
@@ -125,7 +136,6 @@ inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|
 # Syntax-only runs that never execute the file.
 synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
 interp='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-writes='(writeFile|appendFile|unlink|rmSync|rmdirSync|mkdirSync|renameSync|cpSync|writeSync|symlinkSync|linkSync|truncateSync|copyFile|createWriteStream|child_process|execSync|spawn|shutil|subprocess|write_text|write_bytes|FileUtils|File\.(write|delete|open)|\.(remove|unlink|rename|replace|rmdir|mkdir|makedirs|touch|system)\(|open\([^,)]*,[^)]*['"'"'"](r\+|[wax>+])|open +(my +)?\$?[A-Za-z_]+ *, *['"'"'"][>+]|system\(|exec\()'
 gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
@@ -172,6 +182,21 @@ if printf '%s\n' "$cmd" | grep -Eq \
 	else deny_by write-command; fi
 fi
 if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
+# Shell wrappers and other runtimes at command position run arbitrary code.
+if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
+	deny_by shell-wrapper
+fi
+# Network exfiltration tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl.
+if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
+	deny_by network-exfil
+fi
+if [ "$deny" -eq 0 ] && has curl && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
+	if ! printf '%s\n' "$cmd" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
+		|| printf '%s\n' "$cmd" | grep -Eq '[?$`]' \
+		|| printf '%s\n' "$cmd" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)( |=|$)'; then
+		deny_by network-exfil
+	fi
+fi
 # git format-patch writes patch files unless it runs with --stdout (checked per command part).
 if [ "$deny" -eq 0 ] && has format-patch && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
 	deny_by git-format-patch
@@ -215,8 +240,12 @@ if [ "$deny" -eq 0 ] && [ "$kenv" = 1 ] && printf '%s\n' "$cmd" | sed -E "$pager
 # PowerShell: drop only a complete $env:GIT_PAGER assignment of one allowed literal (an expression such as '' + 'x' stays).
 pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:space:]]*('(cat|less|more)?'|\"(cat|less|more)?\")[[:space:]]*(;|\$)/;/g"
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" && printf '%s\n' "$cmd" | grep -Eq "$writes"; then
-	deny_by interpreter-write
+# Inline interpreter evals are denied by default unless on the narrow read-only allowlist (JSON/YAML parse, simple print, read-only perl open).
+safe_inline='^(python|pypy)[0-9.]* +-c +("import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|'"'"'[^'"'"'`$&;|]+'"'"')\)\)"|'"'"'import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|"[^"`$&;|]+")\)\)'"'"')( +[^;&|><`$]+)?$|^(python|pypy)[0-9.]* +-c +("(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.,'"'"' ]+\)"|'"'"'(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.," ]+\)'"'"')$|^perl[0-9.]* +-e +('"'"'open +[A-Z][A-Za-z0-9_]*, *"<[^'"'"'`$&;|>|]+"'"'"'|"open +[A-Z][A-Za-z0-9_]*, *'"'"'<[^'"'"'`$&;|>|]+'"'"'")$'
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp"; then
+	if ! printf '%s\n' "$cmd" | grep -Eq "$safe_inline"; then
+		deny_by interpreter-write
+	fi
 fi
 # Running a script file can write anywhere; allow only syntax checks.
 scriptrun='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'

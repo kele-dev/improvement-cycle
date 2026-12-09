@@ -77,13 +77,19 @@ for n in $dimnames; do
 done
 IFS=$oldifs
 check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
-check "guard-allowlist" "$(grep -qF '(so `sh -c`, `node -e` and `node --eval` never pass)' "$SKILL" && grep -qF '`npm run <script>`' "$SKILL" && grep -qF '`cargo test`' "$SKILL" && ! grep -qF 'first word is one of' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
-check "guard-allowlist-output" "$(grep -qF 'guard containing `--output` is refused' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse git diff, log and show guards with --output"
-check "marker-after-baseline" "$(grep -qF 'the baseline runs first because it executes project code and the guard hook blocks such commands' "$SKILL"; echo $?)" "phase 0 step 5 must create the audit marker after the baseline commands, since the guard blocks them once the marker exists"
-check "guard-blind-warning" "$(grep -qF 'the guard hook cannot see the marker, so it will not protect this run' "$SKILL"; echo $?)" "phase 0 step 4 must tell the user the guard hook is blind when the state directory is outside the session project directory"
-check "path-limited-commits" "$(grep -qF 'path-limited commit' "$SKILL" && grep -qF 'git commit -m <message> -- <state paths>' "$SKILL" && grep -qF 'git commit -m <message> -- <GOALS.md path>' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits must be path-limited (git commit -- <paths>)"
-check "untrusted-commit-hooks" "$(grep -qF 'core.hooksPath=/dev/null' "$SKILL" && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
-check "short-evidence-chat" "$(grep -qF 'short evidence: the first `file:line` plus a phrase cut to about 80 characters' "$SKILL" && grep -qF 'short evidence (the first `file:line` plus a phrase cut to about 80 characters' "$SKILL"; echo $?)" "chat tables must show a short evidence cell (no std or goal tail)"
+SKILL_DOCS="$SKILL $SKILLDIR/references/status-and-goals.md $SKILLDIR/references/execution-and-verify.md"
+# shellcheck disable=SC2086 # intentional word splitting over fixed doc paths
+doc_has() { grep -qF -- "$1" $SKILL_DOCS; }
+# shellcheck disable=SC2086
+doc_has_re() { grep -qE -- "$1" $SKILL_DOCS; }
+
+check "guard-allowlist" "$(doc_has '(so `sh -c`, `node -e` and `node --eval` never pass)' && doc_has '`npm run <script>`' && doc_has '`cargo test`' && ! grep -qF 'first word is one of' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
+check "guard-allowlist-output" "$(doc_has_re 'git diff.*--output|guard containing `--output` is refused'; echo $?)" "phase 5 Guard allow-list must refuse git diff, log and show guards with --output"
+check "marker-after-baseline" "$(doc_has 'the baseline runs first because it executes project code and the guard hook blocks such commands'; echo $?)" "phase 0 step 5 must create the audit marker after the baseline commands, since the guard blocks them once the marker exists"
+check "guard-blind-warning" "$(doc_has 'the guard hook cannot see the marker, so it will not protect this run'; echo $?)" "phase 0 step 5 must tell the user the guard hook is blind when the state directory is outside the session project directory"
+check "path-limited-commits" "$(doc_has 'path-limited commit' && doc_has 'git commit -m <message> -- <state paths>' && grep -qF 'git commit -m <message> -- <GOALS.md path>' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits must be path-limited (git commit -- <paths>)"
+check "untrusted-commit-hooks" "$(doc_has 'core.hooksPath=/dev/null' && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
+check "short-evidence-chat" "$(doc_has 'the first `file:line` plus a phrase cut to about 80 characters' && grep -qF 'no `; std:` or `; goal:` tail' "$SKILL"; echo $?)" "chat tables must show a short evidence cell (no std or goal tail)"
 check "readme-goal-questions" "$(grep -qF 'Goal unchanged?' README.md && grep -qF 'The goal interview' README.md; echo $?)" "README first-run list must mention the goal interview and Goal unchanged?"
 ci_wf=.github/workflows/check.yml
 ci_n18=0
@@ -91,7 +97,11 @@ for ci_os in ubuntu-latest macos-latest windows-latest; do
 	grep -A1 -F -- "- os: $ci_os" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
 done
 check "ci-node18-floor" "$([ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; echo $?)" "check.yml must run node '18' on ubuntu, macos and windows via setup-node, and README must say Node 18 is the tested compatibility floor"
-check "state-rewrite-safety" "$(grep -qF 'State rewrite safety: before rewriting BACKLOG.md or GOALS.md, save the old content to' "$SKILL" && grep -qF 'with the file tool' "$SKILL" && grep -qF 'Never overwrite an existing `.prev`' "$SKILL" && grep -qF 'Phase 0 step 1 checks for `.tmp` and `.prev` leftovers' "$SKILL"; echo $?)" "SKILL.md must require a file-tool .prev backup that is never overwritten when it has more rows, and a phase 0 leftover check, for BACKLOG.md and GOALS.md rewrites"
+check "state-rewrite-safety" "$(doc_has 'State rewrite safety:' && doc_has 'with the file tool' && doc_has 'Never overwrite an existing `.prev`' && doc_has 'Phase 0 step 1 checks for `.tmp` and `.prev` leftovers'; echo $?)" "skill docs must require a file-tool .prev backup that is never overwritten when it has more rows, and a phase 0 leftover check, for BACKLOG.md and GOALS.md rewrites"
 check "guard-needs-sh" "$(grep -qF 'the guard hook does not run' README.md && grep -qF 'if `sh` is not on the harness PATH' "$SKILLDIR/references/harnesses.md"; echo $?)" "README Requirements and harnesses.md must say the guard hook needs sh on PATH"
 check "status-last-cycle" "$(grep -qF '"show last cycle"' "$SKILL" && grep -qF '"show last cycle"' README.md; echo $?)" "SKILL.md Status view and README Usage must document show last cycle"
 check "phase3-more-open" "$(grep -qF 'More open: IC-NNN' "$SKILL"; echo $?)" "phase 3 must list open IDs beyond the top 10"
+check "phase3-precision-notice" "$(grep -qF 'precision rule lowered Confidence' "$SKILL"; echo $?)" "phase 3 must state when the precision rule lowered Confidence (IC-221)"
+check "dashboard-five-statuses" "$(grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILL" && grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILLDIR/templates/dashboard.md"; echo $?)" "DASHBOARD rules must list all 5 open statuses (IC-218)"
+check "marker-age-or-ask" "$(grep -qF 'older than 4 hours' "$SKILL" && grep -qF 'ask the user before removing it' "$SKILL"; echo $?)" "phase 0 must check 4-hour marker age or ask before removing .audit-active (IC-219)"
+check "description-show-item" "$(printf '%s' "$desc" | grep -qF 'show IC-nnn'; echo $?)" "SKILL.md description must mention show IC-nnn (IC-201)"

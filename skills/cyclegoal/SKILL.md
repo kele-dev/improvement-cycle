@@ -14,12 +14,12 @@ Every question is asked with ask the user and options; never ask the user to typ
 
 ## Find the state
 
-The state dir is `docs/improvement/` in the target repo (the cwd unless the user names a path), or the location recorded in the `State location` line of the latest cycle report. Create the dir and GOALS.md from the template when they do not exist and a write is needed.
+Look for existing state in the target repo's `docs/improvement/` (the path in the request, else cwd), then in the cwd's `docs/improvement/`, or at the location recorded on `- State location:` in the latest cycle report. If none exists and the target is a non-git folder outside cwd, ask where state lives; otherwise create `docs/improvement/GOALS.md` from the template when a write is needed.
 
 ## No argument
 
-- GOALS.md exists and its Status is confirmed: run the Goal edit flow of the "Goal change" section in `<skill-dir>/../improvement-cycle/SKILL.md` (show the profile, then option questions; picking only None changes nothing).
-- GOALS.md is missing or its Status is empty: run the drafted-profile interview of phase 0, step 10, in `<skill-dir>/../improvement-cycle/SKILL.md` (draft from README, manifests and docs with a source per field, apply nothing until the user confirms, at most 2 batches of questions). Write GOALS.md with Status confirmed, or empty if the user skips, and commit it as in step 4 below.
+- GOALS.md exists and its Status is confirmed: run the `Goal edit flow` in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (show the profile, then option questions; picking only None changes nothing).
+- GOALS.md is missing or its Status is empty: run the drafted-profile interview in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (draft from README, manifests and docs with a source per field, apply nothing until the user confirms, at most 2 batches of questions). Write GOALS.md with Status confirmed, or empty if the user skips, and commit it as in step 4 below.
 
 ## With text
 
