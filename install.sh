@@ -217,9 +217,9 @@ check_owned() {
 
 if [ "$dry" -eq 1 ]; then
   if [ "$remove" -eq 1 ]; then check_owned remove; else check_owned replace; fi
-  verb=install
-  [ "$update_only" -eq 1 ] && verb=update
-  [ "$link_mode" -eq 1 ] && verb=link
+  verb='install'
+  if [ "$update_only" -eq 1 ]; then verb='update'; fi
+  if [ "$link_mode" -eq 1 ]; then verb='link'; fi
   IFS=$nl
   for t in $active_targets; do
     if [ "$remove" -eq 1 ]; then
