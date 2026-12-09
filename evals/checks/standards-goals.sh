@@ -47,8 +47,10 @@ check "skill-finding-fields" "$(phase_text 1 | grep -q '^- standard:' && phase_t
 check "scoring-goals" "$(grep -q '^## Goal anchoring' "$SKILLDIR/references/scoring.md" && grep -q 'can never reach P0 by score band' "$SKILLDIR/references/scoring.md" && grep -q 'baseline safety' "$SKILLDIR/references/scoring.md"; echo $?)" "scoring.md needs '## Goal anchoring', the judgement-never-P0-by-score-band rule and 'baseline safety'"
 check "goals-status" "$(grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/templates/goals.md"; echo $?)" "templates/goals.md lacks the '- Status: <confirmed | empty>' line"
 if command -v node >/dev/null 2>&1; then
-	node scripts/backlog-mcp.mjs --selftest >/dev/null 2>&1
-	check "backlog-mcp-selftest" "$?" "scripts/backlog-mcp.mjs --selftest failed"
+	bmcp_out=$(node scripts/backlog-mcp.mjs --selftest 2>&1)
+	bmcp_rc=$?
+	[ "$bmcp_rc" -eq 0 ] || printf '%s\n' "$bmcp_out" >&2
+	check "backlog-mcp-selftest" "$bmcp_rc" "scripts/backlog-mcp.mjs --selftest failed"
 elif [ "${CI:-}" = "true" ]; then
 	check "backlog-mcp-selftest" 1 "node is required in CI (selftest would be skipped)"
 else
@@ -71,7 +73,7 @@ cg_keys=$(printf '%s
 check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
 ' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
 
-check "goal-cards" "$(grep -q 'Goal edit flow' "$SKILL" && grep -q 'Goal edit flow' "$CG" && ! grep -qF 'Ask for changes as' "$SKILL" && ! grep -qF 'types `field: value`' "$SKILL"; echo $?)" "goal questions must use the Goal edit flow (option questions), never typed field: value"
+check "goal-cards" "$(grep -q 'Goal edit flow' "$SKILL" && grep -q 'Goal edit flow' "$SKILLDIR/references/status-and-goals.md" && grep -q 'Goal edit flow' "$CG" && ! grep -qF 'Ask for changes as' "$SKILL" && ! grep -qF 'types `field: value`' "$SKILL"; echo $?)" "goal questions must use the Goal edit flow (option questions), never typed field: value"
 
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then

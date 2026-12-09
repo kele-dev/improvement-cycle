@@ -67,7 +67,8 @@ band_bad() {
 bc_bad=$(band_bad evals/fixture-defects/band-cases.md)
 bc_ok=0
 [ -z "$bc_bad" ] || bc_ok=1
-bc_dir=$(mktemp -d)
+bc_dir="$root/bc"
+mkdir -p "$bc_dir"
 sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
 band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
 rm -rf "$bc_dir"
@@ -85,3 +86,15 @@ decoy_ok=0
 sh evals/score-backlog.sh "$root/decoy-data.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 0/1' || decoy_ok=1
 sh evals/score-backlog.sh "$root/decoy-a.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 1/1' || decoy_ok=1
 check "scorer-substring-decoy" "$decoy_ok" "score-backlog.sh counted data.sh as a.sh, or missed a.sh:3"
+
+# Automated behavioral eval suite (Node 18+)
+if command -v node >/dev/null 2>&1; then
+	beh_out=$(node evals/run-behavioral-evals.mjs 2>&1)
+	beh_rc=$?
+	[ "$beh_rc" -eq 0 ] || printf '%s\n' "$beh_out" >&2
+	check "behavioral-evals" "$beh_rc" "evals/run-behavioral-evals.mjs failed"
+elif [ "${CI:-}" = "true" ]; then
+	check "behavioral-evals" 1 "node is required in CI (behavioral-evals would be skipped)"
+else
+	skip behavioral-evals "node not found"
+fi
