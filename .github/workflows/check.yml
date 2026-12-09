@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # node 18 is the tested compatibility floor (README); every OS runs it.
-        # The extra Linux leg on node 22 runs the pinned claude CLI with CHECK_STRICT=1.
+        # The Node 22 legs run the pinned claude CLI with CHECK_STRICT=1 on all three OSes.
         include:
           - os: ubuntu-latest
             node: '18'
@@ -30,9 +30,15 @@ jobs:
           - os: macos-latest
             node: '18'
             strict: '0'
+          - os: macos-latest
+            node: '22'
+            strict: '1'
           - os: windows-latest
             node: '18'
             strict: '0'
+          - os: windows-latest
+            node: '22'
+            strict: '1'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -42,6 +48,8 @@ jobs:
       - name: line endings
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: node ${{ matrix.node }} (18 is the README floor, 22 is for the claude CLI)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -51,10 +59,11 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.325
       - name: shell syntax
         run: |
-          for f in $(git ls-files '*.sh'); do sh -n "$f" || exit 1; done
+          git ls-files '*.sh' | while IFS= read -r f; do sh -n "$f" || exit 1; done
       - name: shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck -S warning $(git ls-files '*.sh')
+        run: |
+          git ls-files '*.sh' | tr '\n' '\0' | xargs -0 shellcheck -S warning
       - name: tool versions
         run: |
           node --version
