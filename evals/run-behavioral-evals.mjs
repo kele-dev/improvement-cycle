@@ -135,6 +135,28 @@ test('node-installer-lifecycle', () => {
 		// Remove dry-run on absent target reports not installed (IC-205)
 		const rmd2 = runInst(['antigravity', '--project', tmp, '--remove', '--dry-run']);
 		assert(rmd2.status === 0 && rmd2.stdout.includes('not installed'), 'IC-205: absent target dry-run should report not installed');
+
+		// --update skips uninstalled harnesses and updates only installed ones (plus sibling cyclegoal)
+		const updTmp = path.join(tmp, 'upd');
+		fs.mkdirSync(updTmp, { recursive: true });
+		assert(runInst(['codex', '--project', updTmp, '--with-cyclegoal']).status === 0, 'setup for --update failed');
+		const upd = runInst(['all', '--project', updTmp, '--update']);
+		assert(upd.status === 0, `--update failed: ${upd.stderr}`);
+		assert(upd.stdout.includes('skipped (not installed):'), '--update did not report skipped harnesses');
+		assert(!fs.existsSync(path.join(updTmp, '.kiro', 'skills', 'improvement-cycle')), '--update installed into an uninstalled harness');
+		assert(fs.existsSync(path.join(updTmp, '.agents', 'skills', 'cyclegoal', 'SKILL.md')), '--update lost sibling cyclegoal');
+
+		// --link creates junction/symlink and --remove unlinks WITHOUT deleting repo source files
+		const lnkTmp = path.join(tmp, 'lnk');
+		fs.mkdirSync(lnkTmp, { recursive: true });
+		const lnk = runInst(['codex', '--project', lnkTmp, '--link', '--with-cyclegoal']);
+		assert(lnk.status === 0 && lnk.stdout.includes('linked '), `--link failed: ${lnk.stderr}`);
+		const stLnk = runInst(['codex', '--project', lnkTmp, '--status']);
+		assert(stLnk.status === 0 && stLnk.stdout.includes('linked (+cyclegoal)'), `unexpected link status: ${stLnk.stdout}`);
+		const rmLnk = runInst(['codex', '--project', lnkTmp, '--remove', '--with-cyclegoal']);
+		assert(rmLnk.status === 0, `--remove on link failed: ${rmLnk.stderr}`);
+		assert(!fs.existsSync(path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle')), 'link still exists after --remove');
+		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md')), 'CRITICAL: --remove deleted repo source SKILL.md through link!');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

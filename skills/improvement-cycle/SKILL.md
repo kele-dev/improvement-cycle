@@ -41,6 +41,10 @@ For read-only status requests ("show backlog", "backlog status", "tampilkan back
 
 When the user says "change goal", "ubah tujuan", or "ganti goal", follow `Goal edit flow` in `references/status-and-goals.md` (standalone: run no phase; inside a cycle: apply and continue). When `GOALS.md` is missing or its Status is empty, or on "set project goals", run the drafted-profile interview in `references/status-and-goals.md`. The `cyclegoal` skill is the explicit command for this section.
 
+## Skill sync across harnesses
+
+When the user asks to update or sync this skill across installed harnesses on this machine, run no audit phase: check detected harnesses with `node <repo>/scripts/install.mjs auto --user --status` (or `sh <repo>/install.sh auto --user --status`) and update them with `--update` (or `--link` when the user wants `git pull` to auto-sync). Never overwrite foreign skill folders.
+
 ## Phase 0 - Load state and baseline
 
 0. **Target and state location:** Use the path in the request, else cwd. Confirm target path if cwd lacks manifest/source files or is non-application code (skipped in `quick` mode when cwd has files). Look for existing state in target's `docs/improvement/`, then cwd's; if none exists and target is a non-git folder outside cwd, ask where state lives (otherwise use target's `docs/improvement/`). Record target and `- State location:` in the cycle report.
@@ -100,7 +104,7 @@ Feature ideas come only from code, README, TODO/FIXME, and gaps and must cite a 
 Cap at <cap> findings, highest impact first. Report dimensions with no findings explicitly.
 ```
 
-3. Collect results; drop findings missing evidence or required fields (re-query once if many are incomplete).
+3. Collect results; drop findings missing evidence or required fields (re-query once if many are incomplete). If an audit subagent fails, times out, or returns unusable output after one retry, do NOT treat its dimensions as zero findings or silently fall back to inline: mark its FOCUS dimensions `incomplete (<reason>)` in Findings summary, report the failure in chat, and ask the user whether to retry, audit inline, or continue with those dimensions incomplete.
 4. **Refute pass:** Send findings in batches of at most 15 to one read-only critic subagent (different model when available; inline if <= 5 findings or no subagent). Drop only when critic cites disproving `file:line` or command output; `downgrade` lowers Confidence by 1. Record dropped findings in `Refuted findings`. Brief:
 ```
 Read-only. Do NOT edit files. You are a critic: try to disprove each finding below.
@@ -110,7 +114,7 @@ Default to keep when you cannot disprove it.
 Also check each finding's standard and goal link. If the standard is not listed for its dimension, is marked verify before citing, or does not match the evidence, answer keep with corrected standard none: judgement (no Confidence change); answer downgrade only when the evidence itself is weak. If the goal link does not follow from the profile, give goal: none, but never replace baseline safety.
 ```
 
-EXIT: findings from all FOCUS dimensions collected (empty dimensions stated), each with required fields and refute verdict.
+EXIT: findings from all FOCUS dimensions collected (empty dimensions stated; failed groups marked `incomplete` with user decision), each with required fields and refute verdict.
 
 ## Phase 2 - Triage
 
@@ -142,8 +146,8 @@ EXIT: user explicitly chose items (or chose none / `audit-only`, then go to phas
 
 Follow `references/execution-and-verify.md` (`Phase 4 execution rules`):
 1. Create branch `improve/cycle-NNN` from HEAD (ask first if dirty beyond state files or non-git).
-2. Execute picked items one by one, highest priority first (first slice only for `proposal` rows with `record:`), using an orchestration/TDD/debugging skill if available or failing-check-first directly.
-3. Verify command must pass before commit. Commit only that item's files as `improve(<dimension>): <title>` and record commit hash + repeatable `Guard:` in the cycle report.
+2. Execute picked items one by one, highest priority first (first slice only for `proposal` rows with `record:`): declare the item's expected file scope (`Scope:`) before editing, then use an orchestration/TDD/debugging skill if available or failing-check-first directly.
+3. Verify command must pass before commit. Run `git diff --name-only` and `git status --short` (excluding `<state>`) against the declared scope—revert/unstage or get explicit user approval for any outside-scope file—then commit only that item's files as `improve(<dimension>): <title>` and record commit hash + repeatable `Guard:` in the cycle report.
 4. Never push, open a PR, merge, or deploy without explicit user approval.
 
 EXIT: each picked item committed with passing verify, or marked `blocked` with reason.
@@ -152,9 +156,9 @@ EXIT: each picked item committed with passing verify, or marked `blocked` with r
 
 Follow `references/execution-and-verify.md` (`Phase 5 verification and Guard allow-list`):
 1. Rerun all phase 0 baseline commands and compare numbers; in a trusted repo, rerun up to 20 newest `Guard:` commands from earlier `done` items that pass the strict allow-list (refusing `sh -c`, `node -e`, `--output`, and install/exec commands as `n/a: unsafe guard`).
-2. Fill "After metrics vs baseline". On regression, fix the responsible item once and rerun; if still regressed, `git revert` it and mark `blocked` with reason.
+2. Fill "After metrics vs baseline" and record `- Verification verdict:` (`pass` | `partial (<reason>)` | `fail (<reason>)`). On regression, fix the responsible item once and rerun; if still regressed, `git revert` it and mark `blocked` with reason. Never mark an item `done` or claim `"verified"` when its verify check failed, was skipped, or was syntax-only (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification).
 
-EXIT: no unexplained regression versus baseline; every revert recorded.
+EXIT: honest `- Verification verdict:` recorded; no unexplained regression versus baseline; every revert recorded.
 
 ## Phase 6 - Record
 
@@ -189,6 +193,8 @@ EXIT: `BACKLOG.md` and cycle report match reality; push/PR question asked (excep
 - Citing a standard not in `standards.md` or marked `verify before citing`.
 - Sending project names, code, or paths to web search/fetch.
 - Removing `<state>/.audit-active` yourself to bypass a guard block; ask the user instead.
+- Treating a failed or timed-out audit subagent as zero findings or silently falling back without asking the user.
+- Marking an item `done` or claiming `"verified"` when its verify check was skipped, syntax-only, or not run.
 
 ## Common mistakes
 
