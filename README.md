@@ -33,10 +33,10 @@ node scripts/install.mjs auto --user --update
 sh install.sh auto --user --update
 ```
 
-Or link directly to this repo once so every future `git pull` updates all detected harnesses automatically (uses NTFS directory junctions on Windows, no admin required):
+Or link directly to this repo once so every future `git pull` updates already-installed harnesses automatically (uses NTFS directory junctions on Windows, no admin required; drop `--update` to link all detected harnesses):
 
 ```bash
-node scripts/install.mjs auto --user --link --with-cyclegoal
+node scripts/install.mjs auto --user --update --link
 ```
 
 ## Other harnesses
@@ -164,7 +164,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
-- 2.9.1: added `auto` harness detection (scans config directories and PATH to find harnesses installed on the user's PC), `--update` (refreshes only already-installed skill folders and sibling `cyclegoal` without touching unused harnesses), and `--link` (symlinks on macOS/Linux and admin-free NTFS junctions on Windows so `git pull` updates all linked harnesses at once) to both `install.sh` and `scripts/install.mjs`, with automated checks in `evals/checks/installer.sh` and `evals/run-behavioral-evals.mjs`; limited CI `push` trigger to `main` so PRs run one 6-leg matrix instead of 12 duplicate jobs (IC-139)
+- 2.9.1: added `auto` harness detection (scans config directories and PATH to find harnesses installed on the user's PC), `--update` (refreshes only already-installed skill folders and sibling `cyclegoal` without touching unused harnesses), and `--link` (symlinks on macOS/Linux and admin-free NTFS junctions on Windows so `git pull` updates all linked harnesses at once) to both `install.sh` and `scripts/install.mjs`, with automated checks in `evals/checks/installer.sh` and `evals/run-behavioral-evals.mjs`; enforced incomplete audit reporting (no silent fallback on failed audit subagents), deterministic Phase 4 `git diff --name-only` scope checks before commit, and honest Phase 5 `pass`/`partial`/`fail` verification verdicts (forbidding `done` on unverified or syntax-only checks); limited CI `push` trigger to `main` so PRs run one 6-leg matrix instead of 12 duplicate jobs (IC-139)
 - 2.9.0: progressive-disclosure refactor of `SKILL.md` (moved status/goals and phases 4-6 details to `references/status-and-goals.md` and `references/execution-and-verify.md`, cutting base prompt size by ~43% and removing 900+ char lines) plus `quick` mode; Node 18+ audit guard engine (`hooks/audit-guard.mjs`) closing shell wrappers (IC-215), obfuscated inline interpreter evals via a narrow read-only allowlist (IC-216), and network exfil commands (IC-217), plus `evals/checks/guard-batch.mjs` running 230+ guard cases in under 1 second; DASHBOARD includes all 5 open statuses (IC-218), phase 0 checks 4-hour marker age before removal (IC-219), CI validates the plugin on ubuntu, macOS and Windows with `persist-credentials: false` (IC-220), phase 3 states precision-rule confidence cuts (IC-221), and `SKILL.md` description names `show IC-nnn` (IC-201); confirmed Antigravity capabilities in `harnesses.md`; added `--help`, `--status`, `--with-cyclegoal` and native `scripts/install.mjs`; added `get_item` and `dimension` filter to `scripts/backlog-mcp.mjs`; added automated `evals/run-behavioral-evals.mjs`
 - 2.8.8: the audit guard covers versioned and alternate interpreters (python3.12, nodejs, pypy3), blocks running files directly (./x, .\x.ps1, x.sh, . ./env.sh) and quoted command names ("rm", r''m), and runs a rule's grep only when its key word is present (faster tests); phase 3 caps ticked DASHBOARD picks and names dropped ones; a missing or empty GOALS.md runs the goal interview everywhere and goal writes are committed; the marker-age test is portable; README names the Antigravity user install folder
 - 2.8.7: the audit guard sees commands after {, then, do, else and !; blocks more git environment variables (exec path, ssh, askpass, editor, index file, pager other than cat/less/more) and indirect or PowerShell environment writes; the no-node fallback decodes JSON unicode escapes

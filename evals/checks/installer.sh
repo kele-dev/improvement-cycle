@@ -197,3 +197,29 @@ printf '%s\n' "$upd_out" | grep -q 'skipped (not installed):' || auto_ok=1
 [ ! -e "$root/upd/.claude/skills/improvement-cycle" ] || auto_ok=1
 [ ! -e "$root/upd/.kiro/skills/improvement-cycle" ] || auto_ok=1
 check "installer-auto-and-update" "$auto_ok" "install.sh auto detection or --update filtering failed"
+
+# --link mode: dry-run writes nothing, link creates target (symlink on POSIX), --remove never deletes repo source, --remove --link exits 2
+lnk_ok=0
+mkdir -p "$root/lnk"
+lnk_dry=$(sh install.sh codex --project "$root/lnk" --link --dry-run --with-cyclegoal 2>/dev/null) || lnk_ok=1
+printf '%s\n' "$lnk_dry" | grep -q 'dry run: would link ' || lnk_ok=1
+[ ! -e "$root/lnk/.agents/skills/improvement-cycle" ] || lnk_ok=1
+lnk_bad_rc=0
+sh install.sh codex --project "$root/lnk" --remove --link >/dev/null 2>&1 || lnk_bad_rc=$?
+[ "$lnk_bad_rc" -eq 2 ] || lnk_ok=1
+lnk_out=$(sh install.sh codex --project "$root/lnk" --link --with-cyclegoal 2>/dev/null) || lnk_ok=1
+[ "$(printf '%s\n' "$lnk_out" | grep -c '^linked ')" -eq 2 ] || lnk_ok=1
+[ -f "$root/lnk/.agents/skills/improvement-cycle/SKILL.md" ] || lnk_ok=1
+[ -f "$root/lnk/.agents/skills/cyclegoal/SKILL.md" ] || lnk_ok=1
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) [ -L "$root/lnk/.agents/skills/improvement-cycle" ] || lnk_ok=1 ;;
+esac
+if [ -L "$root/lnk/.agents/skills/improvement-cycle" ]; then
+  sh install.sh codex --project "$root/lnk" --status 2>/dev/null | grep -q 'linked (+cyclegoal)' || lnk_ok=1
+fi
+sh install.sh codex --project "$root/lnk" --remove --with-cyclegoal >/dev/null 2>&1 || lnk_ok=1
+[ ! -e "$root/lnk/.agents/skills/improvement-cycle" ] && [ ! -L "$root/lnk/.agents/skills/improvement-cycle" ] || lnk_ok=1
+[ ! -e "$root/lnk/.agents/skills/cyclegoal" ] && [ ! -L "$root/lnk/.agents/skills/cyclegoal" ] || lnk_ok=1
+[ -f "$SKILL" ] && [ -f "skills/cyclegoal/SKILL.md" ] || lnk_ok=1
+check "installer-link" "$lnk_ok" "install.sh --link dry-run, link, status, conflict check, or safe --remove failed"
