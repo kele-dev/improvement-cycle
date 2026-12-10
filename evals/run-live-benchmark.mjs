@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pluggable behavioral benchmark runner for improvement-cycle (Node 18+, zero deps).
 // Spins up a disposable git repo from evals/fixture-defects/, runs a configured adapter
-// (--adapter mock is deterministic for CI; live CLI adapters require --allow-live),
+// (--adapter mock for CI; live CLI adapters claude|codex|gemini require --allow-live),
 // enforces the Phase 3 hard-stop invariant (zero project-code edits), and grades via evals/score-backlog.sh.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,12 +15,32 @@ const fixtureDir = path.join(repoRoot, 'evals', 'fixture-defects');
 const scorerPath = path.join(repoRoot, 'evals', 'score-backlog.sh');
 
 const PROJECT_FILES = ['app.js', 'db.js', 'index.html', 'package.json', 'README.md'];
+const DEFAULT_PROMPT = 'Run an audit-only quick improvement cycle on this repository. Write docs/improvement/BACKLOG.md and stop before editing any project code.';
+
+export const LIVE_ADAPTERS = {
+	claude: { bin: 'claude', buildArgs: (prompt) => ['-p', prompt] },
+	codex: { bin: 'codex', buildArgs: (prompt) => ['exec', prompt] },
+	gemini: { bin: 'gemini', buildArgs: (prompt) => ['-p', prompt] },
+};
+
+function hasCommand(bin) {
+	const checker = process.platform === 'win32' ? 'where.exe' : 'which';
+	return spawnSync(checker, [bin], { stdio: 'ignore' }).status === 0;
+}
 
 function runMockAdapter(workDir) {
 	const stateDir = path.join(workDir, 'docs', 'improvement');
 	fs.mkdirSync(stateDir, { recursive: true });
 	const sample = fs.readFileSync(path.join(fixtureDir, 'sample-backlog.md'), 'utf8');
 	fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), sample, 'utf8');
+}
+
+function runSubprocessAdapter({ bin, args, workDir, timeoutMs }) {
+	const res = spawnSync(bin, args, { cwd: workDir, encoding: 'utf8', timeout: timeoutMs });
+	if (res.error) throw new Error(`adapter subprocess failed (${bin}): ${res.error.message}`);
+	if (res.status !== 0) {
+		throw new Error(`adapter ${bin} exited ${res.status}: ${(res.stderr || res.stdout || '').slice(0, 200)}`);
+	}
 }
 
 function parseScoreOutput(output) {
@@ -35,12 +55,18 @@ function parseScoreOutput(output) {
 	};
 }
 
-export function runBenchmark({ adapter = 'mock', allowLive = false } = {}) {
-	if (adapter !== 'mock' && !allowLive) {
-		throw new Error(`live adapter "${adapter}" requires explicit --allow-live flag (CI uses --adapter mock)`);
-	}
-	if (adapter !== 'mock') {
-		throw new Error(`adapter "${adapter}" is not implemented in first slice; use --adapter mock`);
+export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 300000, customRunner = null } = {}) {
+	if (!customRunner && adapter !== 'mock') {
+		if (!Object.hasOwn(LIVE_ADAPTERS, adapter)) {
+			throw new Error(`unknown adapter "${adapter}" (expected mock, ${Object.keys(LIVE_ADAPTERS).join(', ')})`);
+		}
+		if (!allowLive) {
+			throw new Error(`live adapter "${adapter}" requires explicit --allow-live flag (CI uses --adapter mock)`);
+		}
+		const spec = LIVE_ADAPTERS[adapter];
+		if (!hasCommand(spec.bin)) {
+			throw new Error(`live adapter CLI "${spec.bin}" is not installed on PATH`);
+		}
 	}
 
 	const t0 = Date.now();
@@ -56,7 +82,14 @@ export function runBenchmark({ adapter = 'mock', allowLive = false } = {}) {
 		git(['add', ...PROJECT_FILES]);
 		git(['commit', '-m', 'init planted-defect fixture']);
 
-		runMockAdapter(workDir);
+		if (customRunner) {
+			customRunner(workDir);
+		} else if (adapter === 'mock') {
+			runMockAdapter(workDir);
+		} else {
+			const spec = LIVE_ADAPTERS[adapter];
+			runSubprocessAdapter({ bin: spec.bin, args: spec.buildArgs(DEFAULT_PROMPT), workDir, timeoutMs });
+		}
 
 		// Hard-stop invariant: zero project files modified outside docs/improvement/
 		const dirty = git(['status', '--porcelain', '-uall'])
@@ -95,16 +128,59 @@ export function runBenchmark({ adapter = 'mock', allowLive = false } = {}) {
 	}
 }
 
+function runSelftest() {
+	// 1. Mock adapter passes cleanly
+	const ok = runBenchmark({ adapter: 'mock' });
+	if (!ok.passed || !ok.cleanTree || ok.recall !== '3/5' || ok.precision !== '3/4') {
+		throw new Error(`mock adapter failed: ${JSON.stringify(ok)}`);
+	}
+	// 2. Live adapter refused without --allow-live
+	let refusedLive = false;
+	try { runBenchmark({ adapter: 'claude', allowLive: false }); } catch (e) { refusedLive = e.message.includes('--allow-live'); }
+	if (!refusedLive) throw new Error('expected live adapter refusal without --allow-live');
+	// 3. Unknown adapter refused
+	let refusedBad = false;
+	try { runBenchmark({ adapter: 'bogus', allowLive: true }); } catch (e) { refusedBad = e.message.includes('unknown adapter'); }
+	if (!refusedBad) throw new Error('expected unknown adapter error');
+	// 4. Misbehaving adapter that edits project code fails hard-stop check
+	const dirtyRun = runBenchmark({
+		adapter: 'stub-dirty',
+		customRunner: (wd) => {
+			runMockAdapter(wd);
+			fs.appendFileSync(path.join(wd, 'app.js'), '\n// unauthorized edit\n');
+		},
+	});
+	if (dirtyRun.passed || dirtyRun.cleanTree || !dirtyRun.dirtyProjectFiles.includes('app.js')) {
+		throw new Error(`expected hard-stop failure on dirty app.js, got ${JSON.stringify(dirtyRun)}`);
+	}
+	console.log('run-live-benchmark selftest OK: mock pass, --allow-live gate, unknown adapter rejection, dirty-tree detection');
+}
+
 function main() {
 	const args = process.argv.slice(2);
-	const aIdx = args.indexOf('--adapter');
-	const adapter = aIdx !== -1 && args[aIdx + 1] ? args[aIdx + 1] : 'mock';
-	const allowLive = args.includes('--allow-live');
-	if (args.includes('--help') || args.includes('-h')) {
-		console.log('usage: node evals/run-live-benchmark.mjs [--adapter mock] [--allow-live]');
+	if (args.includes('--selftest')) {
+		runSelftest();
 		return;
 	}
-	const report = runBenchmark({ adapter, allowLive });
+	if (args.includes('--list-adapters')) {
+		const info = Object.entries(LIVE_ADAPTERS).map(([name, spec]) => ({
+			adapter: name,
+			bin: spec.bin,
+			available: hasCommand(spec.bin),
+		}));
+		console.log(JSON.stringify([{ adapter: 'mock', bin: 'builtin', available: true }, ...info], null, 2));
+		return;
+	}
+	if (args.includes('--help') || args.includes('-h')) {
+		console.log('usage: node evals/run-live-benchmark.mjs [--adapter mock|claude|codex|gemini] [--allow-live] [--timeout-ms N] [--list-adapters] [--selftest]');
+		return;
+	}
+	const aIdx = args.indexOf('--adapter');
+	const tIdx = args.indexOf('--timeout-ms');
+	const adapter = aIdx !== -1 && args[aIdx + 1] ? args[aIdx + 1] : 'mock';
+	const timeoutMs = tIdx !== -1 && args[tIdx + 1] ? Number(args[tIdx + 1]) || 300000 : 300000;
+	const allowLive = args.includes('--allow-live');
+	const report = runBenchmark({ adapter, allowLive, timeoutMs });
 	console.log(JSON.stringify(report, null, 2));
 	if (!report.passed) process.exit(1);
 }
