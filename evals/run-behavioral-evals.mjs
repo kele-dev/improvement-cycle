@@ -217,5 +217,29 @@ test('skill-smell-and-context-budget', () => {
 	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '3/5' && parsed.precision === '3/4', `unexpected mock benchmark: ${benchOut}`);
 });
 
+// 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)
+test('cross-harness-guard-installer', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-guard-inst-'));
+	try {
+		const inst = path.join(repoRoot, 'scripts', 'install.mjs');
+		// Pre-populate an existing user hook in .cursor/hooks.json to confirm non-destructive merge
+		fs.mkdirSync(path.join(tmp, '.cursor'), { recursive: true });
+		const cursorHooks = path.join(tmp, '.cursor', 'hooks.json');
+		fs.writeFileSync(cursorHooks, JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'echo user-hook' }] } }, null, 2));
+
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--with-guard'], { encoding: 'utf8' });
+		const merged = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+		assert(merged.hooks.beforeShellExecution.length === 2, 'expected user hook preserved alongside guard hook');
+		assert(fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not copied');
+
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--with-guard'], { encoding: 'utf8' });
+		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
+		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -12,17 +12,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const srcSkill = path.join(repoRoot, 'skills', 'improvement-cycle');
 const srcCyclegoal = path.join(repoRoot, 'skills', 'cyclegoal');
+const srcGuard = path.join(repoRoot, 'hooks', 'audit-guard.mjs');
 const ALL_HARNESSES = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'opencode', 'antigravity', 'kiro', 'cline', 'amp'];
+const GUARD_HARNESSES = new Set(['cursor', 'gemini', 'copilot', 'codex']);
 
 function usage(code = 2) {
 	const text = [
-		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--help]`,
+		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--with-guard] [--help]`,
 		'  auto              detect harnesses installed on this machine (checks config dirs and PATH)',
 		'  default scope: --project . (current directory)',
 		'  --update          update only already-installed skill folders (auto-includes cyclegoal if present)',
 		'  --link            symlink/junction skill folders directly to this repo (git pull updates all)',
 		'  --status          list harness folders and install/link status without writing',
 		'  --with-cyclegoal  also install/update/link/remove the cyclegoal helper skill',
+		'  --with-guard      also install/merge/remove cross-harness audit-guard.mjs hook (cursor, gemini, copilot, codex)',
 	].join('\n') + '\n';
 	(code === 0 ? process.stdout : process.stderr).write(text);
 	process.exit(code);
@@ -46,6 +49,7 @@ let status = false;
 let updateOnly = false;
 let linkMode = false;
 let withCg = false;
+let withGuard = false;
 let seenProject = false;
 let seenUser = false;
 
@@ -68,6 +72,7 @@ while (args.length > 0) {
 	else if (a === '--update') updateOnly = true;
 	else if (a === '--link') linkMode = true;
 	else if (a === '--with-cyclegoal') withCg = true;
+	else if (a === '--with-guard') withGuard = true;
 	else { process.stderr.write(`error: unknown option '${a}'\n`); usage(2); }
 }
 
@@ -220,6 +225,87 @@ function checkOwned(verb) {
 	}
 }
 
+function guardSpecFor(h) {
+	if (!GUARD_HARNESSES.has(h)) return null;
+	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
+	if (h === 'cursor') {
+		const dir = path.join(rootDir, '.cursor');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'beforeShellExecution', format: 'cursor' };
+	}
+	if (h === 'gemini') {
+		const dir = path.join(rootDir, '.gemini');
+		return { harness: h, configPath: path.join(dir, 'settings.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'BeforeTool', format: 'nested' };
+	}
+	if (h === 'codex') {
+		const dir = path.join(rootDir, '.codex');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'PreToolUse', format: 'nested' };
+	}
+	if (h === 'copilot') {
+		const dir = scope === 'user' ? path.join(rootDir, '.copilot', 'hooks') : path.join(rootDir, '.github', 'hooks');
+		return { harness: h, configPath: path.join(dir, 'improvement-cycle-guard.json'), scriptPath: path.join(dir, 'improvement-cycle-audit-guard.mjs'), eventKey: 'preToolUse', format: 'nested' };
+	}
+	return null;
+}
+
+const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
+
+function buildGuardEntry(spec) {
+	const cmd = `node "${spec.scriptPath}"`;
+	if (spec.format === 'cursor') return { command: cmd };
+	return { matcher: '.*', hooks: [{ type: 'command', command: cmd }] };
+}
+
+function isOurGuardEntry(entry) {
+	if (!entry || typeof entry !== 'object') return false;
+	if (typeof entry.command === 'string' && entry.command.includes(GUARD_TAG)) return true;
+	if (Array.isArray(entry.hooks) && entry.hooks.some((x) => typeof x?.command === 'string' && x.command.includes(GUARD_TAG))) return true;
+	return false;
+}
+
+function applyGuardConfig(spec, action) {
+	let data = {};
+	if (fs.existsSync(spec.configPath)) {
+		try {
+			data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+			if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('root must be object');
+		} catch (e) {
+			process.stderr.write(`error: cannot parse existing hook config ${spec.configPath} (${e.message}); refusing to overwrite\n`);
+			process.exit(1);
+		}
+	} else if (action === 'remove') {
+		if (existsPath(spec.scriptPath)) { removeEntry(spec.scriptPath); console.log(`removed guard ${spec.scriptPath}`); }
+		else console.log(`guard not installed: ${spec.configPath}`);
+		return;
+	}
+
+	if (!data.hooks || typeof data.hooks !== 'object') data.hooks = {};
+	const existing = Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
+	const filtered = existing.filter((e) => !isOurGuardEntry(e));
+
+	if (action === 'remove') {
+		data.hooks[spec.eventKey] = filtered;
+		if (filtered.length === 0) delete data.hooks[spec.eventKey];
+		fs.writeFileSync(spec.configPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+		if (existsPath(spec.scriptPath)) removeEntry(spec.scriptPath);
+		console.log(`removed guard (${spec.harness}) from ${spec.configPath}`);
+		return;
+	}
+
+	fs.mkdirSync(path.dirname(spec.scriptPath), { recursive: true });
+	if (existsPath(spec.scriptPath)) removeEntry(spec.scriptPath);
+	if (linkMode) fs.symlinkSync(srcGuard, spec.scriptPath, 'file');
+	else fs.copyFileSync(srcGuard, spec.scriptPath);
+
+	filtered.push(buildGuardEntry(spec));
+	data.hooks[spec.eventKey] = filtered;
+	if (spec.format === 'cursor' && data.version === undefined) data.version = 1;
+	fs.mkdirSync(path.dirname(spec.configPath), { recursive: true });
+	fs.writeFileSync(spec.configPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+	console.log(`${linkMode ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
+}
+
+const guardSpecs = withGuard ? names.map(guardSpecFor).filter(Boolean) : [];
+
 if (dry) {
 	checkOwned(remove ? 'remove' : 'replace');
 	for (const t of activeTargets) {
@@ -234,6 +320,9 @@ if (dry) {
 			console.log(`dry run: would ${verb} ${t}`);
 			if (shouldTouchCg(t)) console.log(`dry run: would ${verb} ${path.join(path.dirname(t), 'cyclegoal')}`);
 		}
+	}
+	for (const gs of guardSpecs) {
+		console.log(`dry run: would ${remove ? 'remove' : 'configure'} guard (${gs.harness}) at ${gs.configPath}`);
 	}
 	process.exit(0);
 }
@@ -255,6 +344,7 @@ if (remove) {
 			else console.log(`not installed: ${cgt}`);
 		}
 	}
+	for (const gs of guardSpecs) applyGuardConfig(gs, 'remove');
 	process.exit(0);
 }
 
@@ -305,6 +395,7 @@ for (const t of activeTargets) {
 		installOne(srcCyclegoal, path.join(path.dirname(t), 'cyclegoal'));
 	}
 }
+for (const gs of guardSpecs) applyGuardConfig(gs, 'install');
 
 if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 'claude')) {
 	const claudePlugins = path.join(getHome(), '.claude', 'plugins');
