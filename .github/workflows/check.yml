@@ -3,6 +3,7 @@ name: check
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -79,6 +80,12 @@ jobs:
           node --version
           sh --version 2>/dev/null | head -n 1 || true
       # On the strict leg (Linux, node 22) CHECK_STRICT=1 turns every skip (plugin-validate, node) into a failure.
+      - name: release tag matches plugin.json
+        if: github.ref_type == 'tag'
+        run: |
+          tag_ver="${GITHUB_REF_NAME#v}"
+          pkg_ver=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(".claude-plugin/plugin.json","utf8")).version)')
+          [ "$tag_ver" = "$pkg_ver" ] || { echo "FAIL: tag $GITHUB_REF_NAME does not match plugin.json version $pkg_ver" >&2; exit 1; }
       - name: check-skill
         env:
           CHECK_STRICT: ${{ matrix.strict }}
