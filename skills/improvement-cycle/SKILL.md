@@ -122,7 +122,7 @@ EXIT: findings from all FOCUS dimensions collected (empty dimensions stated; fai
 1. Dedupe with `dimension + location + normalized title` per `references/scoring.md`; merge duplicates and match against `BACKLOG.md` (including Archive).
 2. Re-validate carried-over `proposed`/`deferred`/`blocked` items within FOCUS (mark `stale` if evidence is gone; leave out-of-focus items untouched). Items deferred twice in earlier reports move to P3 per `references/scoring.md`.
 3. Score every finding (`Impact x Confidence / Effort`) applying goal anchoring, P0 overrides, dimension cap, feature cap, precision rule, `none: judgement` P0 cap, and hotspot factor (`references/scoring.md`).
-4. Write findings to `docs/improvement/BACKLOG.md` (`proposed`, Evidence as `<evidence>; std: <standard>; goal: <goal link>`, no `|` in cells, `none (no profile)` when profile is empty, sequential `IC-NNN` IDs). New items get the current cycle; carry-overs keep their original cycle.
+4. Write findings to `docs/improvement/BACKLOG.md` (`proposed`, Evidence as `<evidence>; std: <standard>; goal: <goal link>`, no `|` in cells, `none (no profile)` when profile is empty, sequential `IC-NNN` IDs). New items get the current cycle; carry-overs keep their original cycle. In `new-idea` mode, assign `IC-NNN` IDs here first, then write `## New ideas` and `## Sources` (`used for <IC-ID>`) in the cycle report.
 5. Fill "Findings summary" in the cycle report.
 
 EXIT: `BACKLOG.md` updated, every open item scored, no project code touched.
