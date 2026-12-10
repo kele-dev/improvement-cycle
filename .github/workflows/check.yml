@@ -61,10 +61,19 @@ jobs:
       - name: shell syntax
         run: |
           git ls-files '*.sh' | while IFS= read -r f; do sh -n "$f" || exit 1; done
-      - name: shellcheck
+      - name: shellcheck (pinned v0.10.0)
         if: runner.os == 'Linux'
+        env:
+          SHELLCHECK_VERSION: v0.10.0
+          SHELLCHECK_SHA256: 6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87
         run: |
-          git ls-files '*.sh' | tr '\n' '\0' | xargs -0 shellcheck -S warning
+          sc_tar="$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" -o "$sc_tar"
+          printf '%s  %s\n' "$SHELLCHECK_SHA256" "$sc_tar" | sha256sum -c -
+          tar -xJf "$sc_tar" -C "$RUNNER_TEMP"
+          sc_bin="$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+          "$sc_bin" --version
+          git ls-files '*.sh' | tr '\n' '\0' | xargs -0 "$sc_bin" -S warning
       - name: tool versions
         run: |
           node --version
