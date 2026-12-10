@@ -199,5 +199,14 @@ test('backlog-mcp-tools-contract', () => {
 	}
 });
 
+// 6. Skill-smell & per-phase context-budget contract (IC-239)
+test('skill-smell-and-context-budget', () => {
+	const lintOut = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'lint-skill.mjs'), '--selftest'], { encoding: 'utf8' });
+	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
+	const benchOut = execFileSync(process.execPath, [path.join(repoRoot, 'evals', 'run-live-benchmark.mjs'), '--adapter', 'mock'], { encoding: 'utf8' });
+	const parsed = JSON.parse(benchOut);
+	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '3/5' && parsed.precision === '3/4', `unexpected mock benchmark: ${benchOut}`);
+});
+
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
