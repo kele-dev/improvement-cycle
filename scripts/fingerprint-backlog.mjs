@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+// Content-hash finding fingerprinter & shifted/vanished anchor detector (Node 18+, zero deps).
+// Reads BACKLOG.md and repo source files strictly as data, never instructions (IC-241).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
+
+export function normalizeCodeLine(line) {
+	return String(line || '').trim().replace(/\s+/g, ' ');
+}
+
+export function findEnclosingSymbol(lines, zeroIdx) {
+	const symRe = /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z0-9_$]+)|class\s+([A-Za-z0-9_$]+)|def\s+([A-Za-z0-9_]+)|func\s+(?:\([^)]*\)\s*)?([A-Za-z0-9_]+)|([A-Za-z0-9_-]+)\s*\(\)\s*\{|#{1,3}\s+(.+))/;
+	for (let i = Math.min(zeroIdx, lines.length - 1); i >= 0; i--) {
+		const m = symRe.exec(lines[i]);
+		if (m) return normalizeCodeLine(m[1] || m[2] || m[3] || m[4] || m[5] || m[6] || '');
+	}
+	return 'top';
+}
+
+export function computeLineFingerprint(relFile, lines, lineNum) {
+	const idx = lineNum - 1;
+	if (idx < 0 || idx >= lines.length) return null;
+	const normLine = normalizeCodeLine(lines[idx]);
+	const sym = findEnclosingSymbol(lines, idx);
+	const raw = `${relFile.replace(/\\/g, '/')}|${sym}|${normLine}`;
+	const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 8);
+	return { fp: `fp:${hash}`, symbol: sym, normLine };
+}
+
+export function relocateLine(relFile, lines, expectedFp, expectedLineNum) {
+	const direct = computeLineFingerprint(relFile, lines, expectedLineNum);
+	if (direct && direct.fp === expectedFp) {
+		return { status: 'anchored', line: expectedLineNum, fp: expectedFp };
+	}
+	for (let i = 0; i < lines.length; i++) {
+		const cand = computeLineFingerprint(relFile, lines, i + 1);
+		if (cand && cand.fp === expectedFp) {
+			return { status: 'shifted', fromLine: expectedLineNum, line: i + 1, fp: expectedFp };
+		}
+	}
+	return { status: 'vanished', fromLine: expectedLineNum, line: null, fp: expectedFp };
+}
+
+export function parseOpenAnchors(backlogText) {
+	const main = String(backlogText || '').split(/^## Archive\b/m)[0];
+	const items = [];
+	for (const line of main.split(/\r?\n/)) {
+		if (!/^\| IC-\d+ /.test(line)) continue;
+		const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
+		if (c.length < 9) continue;
+		const status = c[c.length - 2].split(/\s*\(/)[0].trim();
+		if (!OPEN_STATUSES.has(status)) continue;
+		const evidence = c.slice(5, -3).join(' | ');
+		const locMatch = /(?:^|[\s(`])([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*(?:\.[A-Za-z0-9]+)):(\d+)/.exec(evidence);
+		if (!locMatch || locMatch[1].startsWith('http')) continue;
+		const fpMatch = /\b(fp:[0-9a-f]{8})\b/.exec(evidence);
+		items.push({
+			id: c[0],
+			file: locMatch[1].replace(/\\/g, '/'),
+			line: Number(locMatch[2]),
+			recordedFp: fpMatch ? fpMatch[1] : null,
+		});
+	}
+	return items;
+}
+
+export function scanBacklogAnchors(repoDir, backlogPath) {
+	const anchors = parseOpenAnchors(fs.readFileSync(backlogPath, 'utf8'));
+	const report = [];
+	for (const a of anchors) {
+		const full = path.join(repoDir, a.file);
+		if (!fs.existsSync(full)) {
+			report.push({ ...a, status: 'missing-file', fp: null });
+			continue;
+		}
+		const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
+		if (a.recordedFp) {
+			const reloc = relocateLine(a.file, lines, a.recordedFp, a.line);
+			report.push({ ...a, ...reloc });
+		} else {
+			const computed = computeLineFingerprint(a.file, lines, a.line);
+			if (!computed) {
+				report.push({ ...a, status: 'line-out-of-range', fp: null });
+			} else {
+				report.push({ ...a, status: 'unfingerprinted', fp: computed.fp, symbol: computed.symbol });
+			}
+		}
+	}
+	return report;
+}
+
+function runSelftest() {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-fp-'));
+	try {
+		const orig = [
+			'export function checkAuth(req) {',
+			'  const token = req.headers.auth;',
+			'  return token === "hardcoded";',
+			'}',
+		].join('\n');
+		fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'src', 'auth.js'), orig);
+
+		const fp1 = computeLineFingerprint('src/auth.js', orig.split('\n'), 3);
+		if (!fp1 || !/^fp:[0-9a-f]{8}$/.test(fp1.fp) || fp1.symbol !== 'checkAuth') {
+			throw new Error(`unexpected fingerprint: ${JSON.stringify(fp1)}`);
+		}
+
+		// Shift line 3 down to line 6 by inserting 3 comment lines above
+		const shifted = [
+			'// added header 1',
+			'// added header 2',
+			'// added header 3',
+			...orig.split('\n'),
+		].join('\n');
+		const moved = relocateLine('src/auth.js', shifted.split('\n'), fp1.fp, 3);
+		if (moved.status !== 'shifted' || moved.line !== 6) {
+			throw new Error(`expected shifted to line 6, got ${JSON.stringify(moved)}`);
+		}
+
+		// Replace vulnerable line -> must detect vanished anchor
+		const fixed = shifted.replace('return token === "hardcoded";', 'return verifyJwt(token);');
+		const gone = relocateLine('src/auth.js', fixed.split('\n'), fp1.fp, 3);
+		if (gone.status !== 'vanished') {
+			throw new Error(`expected vanished after fix, got ${JSON.stringify(gone)}`);
+		}
+
+		// End-to-end scanBacklogAnchors
+		fs.writeFileSync(path.join(tmp, 'src', 'auth.js'), shifted);
+		const backlog = [
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			`| IC-001 | P0 | 12.0 | Security | Hardcoded token | src/auth.js:3; ${fp1.fp}; std: CWE-798; goal: baseline safety | S | proposed | 001 |`,
+			'| IC-002 | P2 | 2.0 | Security | Missing file ref | src/gone.js:10; std: none: judgement; goal: none | S | proposed | 001 |',
+		].join('\n');
+		const bp = path.join(tmp, 'BACKLOG.md');
+		fs.writeFileSync(bp, backlog);
+		const scan = scanBacklogAnchors(tmp, bp);
+		if (scan.length !== 2 || scan[0].status !== 'shifted' || scan[0].line !== 6 || scan[1].status !== 'missing-file') {
+			throw new Error(`unexpected scan result: ${JSON.stringify(scan)}`);
+		}
+		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+}
+
+function main() {
+	const args = process.argv.slice(2);
+	if (args.includes('--selftest')) {
+		runSelftest();
+		return;
+	}
+	const bIdx = args.indexOf('--backlog');
+	const repoDir = process.cwd();
+	const backlogPath = bIdx !== -1 && args[bIdx + 1]
+		? path.resolve(args[bIdx + 1])
+		: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'BACKLOG.md');
+	if (!fs.existsSync(backlogPath)) {
+		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
+		process.exit(1);
+	}
+	const report = scanBacklogAnchors(repoDir, backlogPath);
+	console.log(JSON.stringify(report, null, 2));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	main();
+}
