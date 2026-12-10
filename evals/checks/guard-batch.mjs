@@ -284,6 +284,16 @@ try {
 		[2, { tool_name: 'Write', tool_input: { file_path: 'src\\a.js' } }],
 		[2, { tool_name: 'Write', tool_input: { file_path: 'docs\\improvement\\..\\src\\a.js' } }],
 		[2, { tool_name: 'Write', tool_input: { file_path: 'C:\\nowhere\\docs\\improvement\\BACKLOG.md' } }],
+		// IC-235: Cross-harness payloads (Copilot, Cursor, Gemini CLI, Codex)
+		[2, { toolName: 'shell', toolArgs: JSON.stringify({ command: 'rm -rf src' }) }],
+		[0, { toolName: 'shell', toolArgs: { command: 'git status' } }],
+		[2, { hook_event_name: 'beforeShellExecution', command: 'touch evil.txt' }],
+		[0, { hook_event_name: 'beforeShellExecution', command: 'git log -n 5' }],
+		[2, { tool_name: 'run_shell_command', tool_input: { command: 'npm install x' } }],
+		[0, { tool_name: 'run_shell_command', tool_input: { command: 'grep -rn foo src' } }],
+		[2, { tool_name: 'write_file', tool_input: { path: 'src/a.js' } }],
+		[0, { tool_name: 'write_file', tool_input: { path: 'docs/improvement/BACKLOG.md' } }],
+		[2, { tool_name: 'exec_command', tool_input: { cmd: 'rm -rf src' } }],
 	];
 	for (const [, obj] of fileCases) {
 		reqs.push({ payload: JSON.stringify(obj), projDir: proj });
@@ -364,6 +374,24 @@ try {
 		fails++;
 	}
 
+	// IC-235: Symlink inside docs/improvement/ pointing outside must be blocked (file-write-symlink)
+	const outsideDir = path.join(proj, 'src');
+	fs.mkdirSync(outsideDir, { recursive: true });
+	const escapeLink = path.join(stateDir, 'escape-link');
+	let symlinkChecked = 0;
+	try {
+		fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
+		const [symRes] = runBatch([{
+			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
+			projDir: proj,
+		}]);
+		if (symRes.code !== 2 || !symRes.stderr.includes('file-write-symlink')) {
+			console.error(`  guard-batch FAIL [IC-235 symlink]: expected (2, file-write-symlink) got (${symRes.code}, ${symRes.stderr})`);
+			fails++;
+		}
+		symlinkChecked = 1;
+	} catch {}
+
 	// Marker absent -> allow everything
 	fs.rmSync(marker, { force: true });
 	const [offRes] = runBatch([{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), projDir: proj }]);
@@ -373,7 +401,7 @@ try {
 	}
 
 	if (fails === 0) {
-		console.log(`guard-batch: ${reqs.length + 6} cases OK in ${dt}ms`);
+		console.log(`guard-batch: ${reqs.length + 6 + symlinkChecked} cases OK in ${dt}ms`);
 	}
 } finally {
 	cleanup();
