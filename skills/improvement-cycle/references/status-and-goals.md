@@ -17,6 +17,7 @@ Run no phase, write nothing, create no marker, and run no baseline. Find `<state
   - Show counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of open items highest priority first: ID, priority, dimension, title, effort, status, short evidence.
   - Short evidence format: the first `file:line` plus a phrase cut to about 80 characters, no `; std:` or `; goal:` tail; keep any `record: cycles/<file>#<IC-ID>` pointer visible.
   - Support optional filter words (priority like `P0`/`P1`, or dimension name) to narrow long backlogs; when unfiltered and over 30 open rows, show the top 30 and print `+N more (filter by priority or dimension)`.
+  - In a git repo, add one read-only line listing any local `improve/*` or `feature/*` branches (grouped into unmerged vs already merged into HEAD) so stale or stranded work is visible; never delete branches in a status view.
 - **Single item view** ("show IC-nnn", "tampilkan IC-nnn"):
   - Show that row in full (every column, evidence unabridged).
   - If its evidence contains a `record: cycles/<file>#<IC-ID>` pointer, also show that block from the cycle report.
