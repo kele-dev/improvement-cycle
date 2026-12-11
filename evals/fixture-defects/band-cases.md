@@ -12,3 +12,4 @@ Valid rows for `backlog-band-consistency` in check-skill.sh. Every row must matc
 | IC-106 | P2 | 5.0 | New features | Export to CSV (capped at P2) | evals/README.md:42 | M | proposed | 001 |
 | IC-107 | P0 | 2.0 | Observability & ops | Secret written to logs | app.js:20; override by nature, needs investigation | S | proposed | 001 |
 | IC-108 | P3 | 3.0 | Code quality & tests | Flaky test; deferred twice | tests/x.js:1; deferred twice | S | proposed | 001 |
+| IC-109 | P1 | 6.0 | Stability | Blocked open item checked for band consistency | app.js:30 | S | blocked | 001 |
