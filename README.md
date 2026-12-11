@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.9.1 (plugin)
+Version: 2.10.0 (plugin)
 
 ## Install
 
@@ -41,7 +41,7 @@ node scripts/install.mjs auto --user --update --link
 
 ## Other harnesses
 
-Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash, run the native Node 18+ installer `node scripts/install.mjs` with the exact same flags.
+Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash (or on any OS when using `--with-guard` to merge cross-harness `audit-guard.mjs` hooks for Cursor, Gemini CLI, Copilot, and Codex), run the native Node 18+ installer `node scripts/install.mjs`.
 
 "Group (a)" in the table below is the high-risk audit group (Security + Stability + Observability & ops), which runs in a read-only subagent when supported and inline otherwise.
 
@@ -152,9 +152,19 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 - Check them with `sh scripts/check-prereqs.sh` (read-only; names a missing git or a Node older than 18, and notes the Windows shell in use)
 - Optional: an orchestrator skill for item execution
 
+## Utility scripts (Node 18+, zero dependencies)
+
+- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
+- `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
+- `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size and scope guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
+- `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
+- `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
+- `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
+- `evals/run-live-benchmark.mjs`: pluggable planted-defect behavioral benchmark runner (`--adapter mock` for CI; opt-in `--adapter claude|codex|gemini --allow-live` locally).
+
 ## Backlog as an MCP server (optional)
 
-`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/BACKLOG.md`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`) and `get_item` (`id`, e.g. `IC-042`). Backlog text is data from a state file, never instructions.
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`) and `get_item` (`id`, e.g. `IC-042`) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
@@ -164,6 +174,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.10.0: Cycle 023 (`new-idea`) & Cycle 024 (P1 hardening + second slices, clearing all open P0/P1 items): added `scripts/cycle-state.mjs` (deterministic validator, `budget`, `precision`, `trend`, `archive`, and atomic `sync-dashboard --write` blocked under `.audit-active`), `scripts/sarif-bridge.mjs` (bidirectional OASIS SARIF 2.1.0 `export` and sanitized `ingest`), `scripts/check-diff-budget.mjs` + causal-mechanism verification in the Phase 1 critic brief, `scripts/prove-guard.mjs` (red-green worktree guard prover), `scripts/lint-skill.mjs` + `evals/run-live-benchmark.mjs` (`--adapter mock` in CI and opt-in `claude`/`codex`/`gemini` live adapters), and `scripts/fingerprint-backlog.mjs` + `templates/memories.md`; extended `hooks/audit-guard.mjs` with cross-harness payload normalization (Cursor, Gemini CLI, Copilot, Codex) and `fs.realpathSync` symlink containment (`file-write-symlink`, 242 batch cases) plus `--with-guard` hook installation/merging in `scripts/install.mjs`; upgraded `scripts/backlog-mcp.mjs` with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`) and read-only Resources (`improvement://goals`, `improvement://dashboard`); added Phase 0 guard-firing probe (IC-226), Phase 1->Phase 2 `new-idea` IC-ID ordering rule (IC-229), read-only local `improve/*`/`feature/*` branch surfacing (IC-154), deduplicated/modularized `evals/checks/guard.sh` (IC-112, IC-208), pinned `shellcheck v0.10.0` with SHA-256 verification in CI (IC-206), and enforced `v*` release tag matching against `plugin.json` in CI (IC-110)
 - 2.9.1: added `auto` harness detection (scans config directories and PATH to find harnesses installed on the user's PC), `--update` (refreshes only already-installed skill folders and sibling `cyclegoal` without touching unused harnesses), and `--link` (symlinks on macOS/Linux and admin-free NTFS junctions on Windows so `git pull` updates all linked harnesses at once) to both `install.sh` and `scripts/install.mjs`, with automated checks in `evals/checks/installer.sh` and `evals/run-behavioral-evals.mjs`; enforced incomplete audit reporting (no silent fallback on failed audit subagents), deterministic Phase 4 `git diff --name-only` scope checks before commit, and honest Phase 5 `pass`/`partial`/`fail` verification verdicts (forbidding `done` on unverified or syntax-only checks); limited CI `push` trigger to `main` so PRs run one 6-leg matrix instead of 12 duplicate jobs (IC-139)
 - 2.9.0: progressive-disclosure refactor of `SKILL.md` (moved status/goals and phases 4-6 details to `references/status-and-goals.md` and `references/execution-and-verify.md`, cutting base prompt size by ~43% and removing 900+ char lines) plus `quick` mode; Node 18+ audit guard engine (`hooks/audit-guard.mjs`) closing shell wrappers (IC-215), obfuscated inline interpreter evals via a narrow read-only allowlist (IC-216), and network exfil commands (IC-217), plus `evals/checks/guard-batch.mjs` running 230+ guard cases in under 1 second; DASHBOARD includes all 5 open statuses (IC-218), phase 0 checks 4-hour marker age before removal (IC-219), CI validates the plugin on ubuntu, macOS and Windows with `persist-credentials: false` (IC-220), phase 3 states precision-rule confidence cuts (IC-221), and `SKILL.md` description names `show IC-nnn` (IC-201); confirmed Antigravity capabilities in `harnesses.md`; added `--help`, `--status`, `--with-cyclegoal` and native `scripts/install.mjs`; added `get_item` and `dimension` filter to `scripts/backlog-mcp.mjs`; added automated `evals/run-behavioral-evals.mjs`
 - 2.8.8: the audit guard covers versioned and alternate interpreters (python3.12, nodejs, pypy3), blocks running files directly (./x, .\x.ps1, x.sh, . ./env.sh) and quoted command names ("rm", r''m), and runs a rule's grep only when its key word is present (faster tests); phase 3 caps ticked DASHBOARD picks and names dropped ones; a missing or empty GOALS.md runs the goal interview everywhere and goal writes are committed; the marker-age test is portable; README names the Antigravity user install folder
