@@ -1,0 +1,528 @@
+#!/usr/bin/env node
+// Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
+// Reads docs/improvement/ state files strictly as data, never instructions.
+// Supports: validate, budget, precision, trend, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const VALID_PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
+const VALID_EFFORTS = new Set(['S', 'M', 'L']);
+const VALID_STATUSES = new Set(['proposed', 'picked', 'in-progress', 'done', 'blocked', 'deferred', 'stale', 'rejected']);
+const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
+const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
+const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+export function resolveStateDir(args) {
+	const idx = args.indexOf('--state');
+	if (idx !== -1 && args[idx + 1]) return path.resolve(args[idx + 1]);
+	if (process.env.IC_STATE_DIR) return path.resolve(process.env.IC_STATE_DIR);
+	return path.resolve(process.cwd(), 'docs', 'improvement');
+}
+
+export function countBacklogRows(text) {
+	return String(text || '').split(/\r?\n/).filter((l) => /^\| IC-\d+ /.test(l)).length;
+}
+
+export function atomicWriteStateFile(stateDir, filename, newContent, { checkRowCount = false } = {}) {
+	if (fs.existsSync(path.join(stateDir, '.audit-active'))) {
+		throw new Error('refusing write while .audit-active marker exists');
+	}
+	const target = path.join(stateDir, filename);
+	const prevPath = path.join(stateDir, `.${filename}.prev`);
+	const tmpPath = path.join(stateDir, `${filename}.tmp.${process.pid}`);
+
+	if (fs.existsSync(target)) {
+		const curText = fs.readFileSync(target, 'utf8');
+		const curRows = checkRowCount ? countBacklogRows(curText) : 0;
+		const newRows = checkRowCount ? countBacklogRows(newContent) : 0;
+		if (checkRowCount && newRows < curRows) {
+			throw new Error(`refusing write: row count dropped from ${curRows} to ${newRows}`);
+		}
+		let keepExistingPrev = false;
+		if (checkRowCount && fs.existsSync(prevPath)) {
+			const prevRows = countBacklogRows(fs.readFileSync(prevPath, 'utf8'));
+			if (prevRows > curRows) keepExistingPrev = true;
+		}
+		if (!keepExistingPrev) {
+			fs.writeFileSync(prevPath, curText, 'utf8');
+		}
+	}
+
+	fs.writeFileSync(tmpPath, newContent, 'utf8');
+	try {
+		fs.renameSync(tmpPath, target);
+	} finally {
+		if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+	}
+}
+
+export function parseBacklogFull(text) {
+	const parts = String(text || '').split(/^## Archive\b/m);
+	const sections = [
+		{ name: 'main', body: parts[0] || '' },
+		{ name: 'archive', body: parts[1] || '' },
+	];
+	const rows = [];
+	const errors = [];
+	const warnings = [];
+	const seen = new Set();
+
+	for (const sec of sections) {
+		const lines = sec.body.split(/\r?\n/);
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i];
+			if (!/^\| IC-\d+ /.test(line)) continue;
+			const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
+			if (cells.length < 9) {
+				errors.push(`${sec.name}: malformed row ${cells[0] || '?'} (${cells.length} cells, need at least 9)`);
+				continue;
+			}
+			if (cells.length > 9) {
+				warnings.push(`${sec.name}: row ${cells[0]} has unescaped pipe in Evidence (${cells.length} cells)`);
+			}
+			const id = cells[0];
+			const priority = cells[1];
+			const scoreStr = cells[2];
+			const dimension = cells[3];
+			const title = cells[4];
+			const evidence = cells.slice(5, -3).join(' | ');
+			const effort = cells[cells.length - 3];
+			const status = cells[cells.length - 2];
+			const cycle = cells[cells.length - 1];
+			if (seen.has(id)) errors.push(`${sec.name}: duplicate ID ${id}`);
+			seen.add(id);
+			if (!VALID_PRIORITIES.has(priority)) errors.push(`${id}: invalid priority "${priority}"`);
+			const score = Number(scoreStr);
+			if (!Number.isFinite(score)) errors.push(`${id}: non-numeric score "${scoreStr}"`);
+			if (!VALID_EFFORTS.has(effort)) errors.push(`${id}: invalid effort "${effort}"`);
+			const baseStatus = status.split(/\s*\(/)[0].trim();
+			if (!VALID_STATUSES.has(baseStatus)) errors.push(`${id}: invalid status "${status}"`);
+			if (!/^\d{3}$/.test(cycle)) errors.push(`${id}: invalid cycle "${cycle}"`);
+			rows.push({
+				section: sec.name,
+				id,
+				priority,
+				score,
+				scoreStr,
+				dimension,
+				title,
+				evidence,
+				effort,
+				status: baseStatus,
+				rawStatus: status,
+				cycle,
+				rawLine: line,
+			});
+		}
+	}
+	return { rows, errors, warnings };
+}
+
+export function listCycleReports(stateDir) {
+	const cyclesDir = path.join(stateDir, 'cycles');
+	if (!fs.existsSync(cyclesDir)) return [];
+	return fs.readdirSync(cyclesDir)
+		.filter((f) => /^\d{3}-\d{4}-\d{2}-\d{2}\.md$/.test(f))
+		.sort()
+		.map((name) => ({ name, fullPath: path.join(cyclesDir, name), cycleNum: name.slice(0, 3) }));
+}
+
+export function findLatestCycleReport(stateDir) {
+	const list = listCycleReports(stateDir);
+	return list.length ? list[list.length - 1] : null;
+}
+
+export function countRevertsInReport(reportText) {
+	const resultsSec = String(reportText || '').split(/^## Results per item\b/m)[1] || '';
+	const body = resultsSec.split(/^## /m)[0] || '';
+	let reverts = 0;
+	for (const line of body.split(/\r?\n/)) {
+		if (/^- Status:\s*blocked\b/i.test(line.trim()) && /\brevert/i.test(line)) reverts++;
+	}
+	return reverts;
+}
+
+export function computeBudget(rows, lastReportText) {
+	const open = rows.filter((r) => r.section === 'main' && OPEN_STATUSES.has(r.status));
+	const byPri = { P0: 0, P1: 0, P2: 0, P3: 0 };
+	const byStatus = {};
+	for (const r of rows) {
+		byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+	}
+	for (const r of open) {
+		if (Object.hasOwn(byPri, r.priority)) byPri[r.priority]++;
+	}
+	const reverts = countRevertsInReport(lastReportText || '');
+	return {
+		openTotal: open.length,
+		byPri,
+		byStatus,
+		revertsLastCycle: reverts,
+		spent: byPri.P0 > 0 || reverts > 0,
+		line: `open P0 ${byPri.P0}, open P1 ${byPri.P1}, reverts last cycle ${reverts}`,
+	};
+}
+
+export function parseDashboardMarks(text) {
+	const marks = new Map();
+	for (const line of String(text || '').split(/\r?\n/)) {
+		const m = /^- \[([ x-])\] (IC-\d+)\b/.exec(line.trim());
+		if (m && (m[1] === 'x' || m[1] === '-')) marks.set(m[2], m[1]);
+	}
+	return marks;
+}
+
+export function renderDashboard(rows, prevDashboardText, dateLabel, cycleLabel) {
+	const marks = parseDashboardMarks(prevDashboardText);
+	const open = rows
+		.filter((r) => r.section === 'main' && OPEN_STATUSES.has(r.status))
+		.sort((a, b) =>
+			(PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)
+			|| (b.score - a.score)
+			|| Number(a.id.slice(3)) - Number(b.id.slice(3))
+		);
+	const header = [
+		'# Improvement Dashboard',
+		'',
+		`Date: ${dateLabel} (cycle ${cycleLabel})`,
+		'',
+		'Tick `[x]` to pre-select an item for the next cycle\'s phase 3. Ticks are suggestions; the skill still asks you.',
+		'Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.',
+		'',
+	];
+	const items = open.map((r) => {
+		const mark = marks.get(r.id) || ' ';
+		return `- [${mark}] ${r.id} ${r.priority} ${r.dimension}: ${r.title}`;
+	});
+	return header.concat(items).join('\n') + '\n';
+}
+
+export function archiveBacklogText(backlogText, currentCycleNum) {
+	const archIdx = backlogText.search(/^## Archive\b/m);
+	if (archIdx === -1) return { text: backlogText, moved: 0 };
+	const mainPart = backlogText.slice(0, archIdx);
+	const restPart = backlogText.slice(archIdx);
+	const legendIdx = restPart.search(/^## Status legend\b/m);
+	const archPart = legendIdx === -1 ? restPart : restPart.slice(0, legendIdx);
+	const tailPart = legendIdx === -1 ? '' : restPart.slice(legendIdx);
+
+	const mainRows = mainPart.split(/\r?\n/).filter((l) => /^\| IC-\d+ /.test(l));
+	if (mainRows.length <= 40) return { text: backlogText, moved: 0 };
+
+	const cutoff = Number(currentCycleNum) - 2;
+	const movedLines = [];
+	const keptMainLines = [];
+	for (const line of mainPart.split(/\r?\n/)) {
+		if (/^\| IC-\d+ /.test(line)) {
+			const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
+			const st = c.length >= 9 ? c[c.length - 2].split(/\s*\(/)[0].trim() : '';
+			const cyc = c.length >= 9 ? Number(c[c.length - 1]) : 9999;
+			if (ARCHIVABLE_STATUSES.has(st) && cyc <= cutoff) {
+				movedLines.push(line);
+				continue;
+			}
+		}
+		keptMainLines.push(line);
+	}
+	if (movedLines.length === 0) return { text: backlogText, moved: 0 };
+
+	const archHeader = [];
+	const archRowLines = [];
+	for (const line of archPart.split(/\r?\n/)) {
+		if (/^\| IC-\d+ /.test(line)) archRowLines.push(line);
+		else archHeader.push(line);
+	}
+	while (archHeader.length && archHeader[archHeader.length - 1] === '') archHeader.pop();
+
+	const idNum = (l) => Number((/^\| IC-(\d+)/.exec(l) || [])[1] || 0);
+	const mergedArch = archRowLines.concat(movedLines).sort((a, b) => idNum(a) - idNum(b));
+
+	const rebuilt = [
+		keptMainLines.join('\n').replace(/\n*$/, '\n\n'),
+		archHeader.join('\n') + '\n',
+		mergedArch.join('\n') + '\n',
+		tailPart ? '\n' + tailPart.replace(/^\n+/, '') : '',
+	].join('');
+	return { text: rebuilt, moved: movedLines.length };
+}
+
+export function computePrecision(stateDir) {
+	const reports = listCycleReports(stateDir);
+	const latest = reports.length ? reports[reports.length - 1] : null;
+	if (!latest) return { cycleCount: 0, dimensions: {}, tightened: [] };
+	const text = fs.readFileSync(latest.fullPath, 'utf8');
+	const sec = (text.split(/^## Precision\b/m)[1] || '').split(/^## /m)[0] || '';
+	const dimensions = {};
+	const tightened = [];
+	for (const line of sec.split(/\r?\n/)) {
+		if (!line.startsWith('|')) continue;
+		const c = line.split('|').slice(1, -1).map((s) => s.trim());
+		if (c.length < 6 || c[0] === 'Dimension' || /^-+$/.test(c[0])) continue;
+		const dim = c[0];
+		const shownAll = Number(c[3]);
+		const actedAll = Number(c[4]);
+		if (!Number.isFinite(shownAll) || !Number.isFinite(actedAll)) continue;
+		const rate = shownAll > 0 ? Math.round((actedAll / shownAll) * 100) : null;
+		dimensions[dim] = { shownAll, actedAll, ratePct: rate };
+		if (dim !== 'Total' && reports.length >= 3 && shownAll >= 10 && rate !== null && rate < 30) {
+			tightened.push({ dimension: dim, shownAll, actedAll, ratePct: rate });
+		}
+	}
+	return { cycleCount: reports.length, latestCycle: latest.cycleNum, dimensions, tightened };
+}
+
+function extractReportMetrics(reportText, cycleNum) {
+	const budgetMatch = /^- Budget:\s*open P0 (\d+),\s*open P1 (\d+)/m.exec(reportText);
+	const testsMatch = /\|\s*Tests[^|]*\|[^|]*?(\d+)\s+PASS/i.exec(reportText);
+	const sizeMatch = /\|\s*Bundle \/ artifact size[^|]*\|\s*(\d+)\s+lines/i.exec(reportText);
+	return {
+		cycle: cycleNum,
+		tests: testsMatch ? Number(testsMatch[1]) : null,
+		openP0: budgetMatch ? Number(budgetMatch[1]) : null,
+		openP1: budgetMatch ? Number(budgetMatch[2]) : null,
+		lines: sizeMatch ? Number(sizeMatch[1]) : null,
+	};
+}
+
+function trendArrow(prev, curr, higherIsBetter = true) {
+	if (prev === null || curr === null) return 'n/a';
+	if (curr === prev) return '→ unchanged';
+	const better = higherIsBetter ? curr > prev : curr < prev;
+	return better ? '↑ better' : '↓ worse';
+}
+
+export function computeTrend(stateDir) {
+	const reports = listCycleReports(stateDir).slice(-3);
+	const pts = reports.map((r) => extractReportMetrics(fs.readFileSync(r.fullPath, 'utf8'), r.cycleNum));
+	const fmt = (v) => (v === null ? 'n/a' : String(v));
+	const last = pts[pts.length - 1] || null;
+	const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
+	const rows = [
+		{ metric: 'Tests passing', vals: pts.map((p) => fmt(p.tests)), trend: trendArrow(prev?.tests ?? null, last?.tests ?? null, true) },
+		{ metric: 'Open P0', vals: pts.map((p) => fmt(p.openP0)), trend: trendArrow(prev?.openP0 ?? null, last?.openP0 ?? null, false) },
+		{ metric: 'Open P1', vals: pts.map((p) => fmt(p.openP1)), trend: trendArrow(prev?.openP1 ?? null, last?.openP1 ?? null, false) },
+		{ metric: 'Artifact size (lines)', vals: pts.map((p) => fmt(p.lines)), trend: trendArrow(prev?.lines ?? null, last?.lines ?? null, false) },
+	];
+	return { cycles: pts.map((p) => p.cycle), rows };
+}
+
+export function validateState(stateDir) {
+	const backlogPath = path.join(stateDir, 'BACKLOG.md');
+	if (!fs.existsSync(backlogPath)) {
+		return { ok: false, errors: ['BACKLOG.md not found in state directory'], warnings: [], rows: [], budget: null };
+	}
+	const { rows, errors, warnings } = parseBacklogFull(fs.readFileSync(backlogPath, 'utf8'));
+	const latest = findLatestCycleReport(stateDir);
+	const reportText = latest ? fs.readFileSync(latest.fullPath, 'utf8') : '';
+	const budget = computeBudget(rows, reportText);
+	return { ok: errors.length === 0, errors, warnings, rows, budget, latest };
+}
+
+function runSelftest() {
+	const sampleBacklog = [
+		'# Improvement Backlog',
+		'',
+		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+		'| IC-010 | P1 | 6.0 | Security | Fix check | a.js:1 \\| b.js:2; std: none: judgement; goal: baseline safety | S | proposed | 002 |',
+		'| IC-011 | P0 | 9.0 | Stability | Crash fix | b.js:4; std: none: judgement; goal: baseline safety | S | picked | 002 |',
+		'| IC-012 | P2 | 3.0 | Performance | Slow loop | c.js:9; std: none: judgement; goal: none | M | deferred | 002 |',
+		'| IC-013 | P2 | 2.0 | Security | Rejected item | d.js:1; std: none: judgement; goal: none | S | rejected | 002 |',
+		'| IC-014 | P1 | 4.0 | Stability | Blocked item | e.js:2; std: none: judgement; goal: baseline safety | S | blocked | 002 |',
+		'',
+		'## Archive',
+		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+		'| IC-001 | P1 | 6.0 | Stability | Old done | x.js:1 | S | done | 001 |',
+	].join('\n');
+
+	const sampleReport = [
+		'# Improvement Cycle 003',
+		'- Budget: open P0 1, open P1 2, reverts last cycle 1',
+		'## Baseline metrics',
+		'| Tests (pass/fail/skip) | CHECK: PASS, 50 PASS | sh test.sh |',
+		'| Bundle / artifact size | 1200 lines | wc -l |',
+		'## Results per item',
+		'### IC-014 Blocked item',
+		'- Status: blocked (reverted commit abc1234 due to regression)',
+		'## Precision',
+		'| Dimension | Shown (this cycle) | Acted (this cycle) | Shown (all) | Acted (all) | Action rate (all) |',
+		'|---|---|---|---|---|---|',
+		'| Performance | 4 | 0 | 12 | 2 | 17% |',
+		'| Total | 4 | 0 | 12 | 2 | 17% |',
+	].join('\n');
+
+	const prevDash = [
+		'# Improvement Dashboard',
+		'- [x] IC-010 P1 Security: Fix check',
+		'- [-] IC-012 P2 Performance: Slow loop',
+		'- [x] IC-013 P2 Security: Rejected item',
+	].join('\n');
+
+	const parsed = parseBacklogFull(sampleBacklog);
+	if (parsed.errors.length !== 0 || parsed.rows.length !== 6) throw new Error('clean parse failed');
+	const budget = computeBudget(parsed.rows, sampleReport);
+	if (budget.openTotal !== 4 || budget.byPri.P0 !== 1 || budget.byPri.P1 !== 2 || budget.revertsLastCycle !== 1 || !budget.spent) {
+		throw new Error(`unexpected budget: ${JSON.stringify(budget)}`);
+	}
+
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-state-'));
+	try {
+		fs.mkdirSync(path.join(tmp, 'cycles'), { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'BACKLOG.md'), sampleBacklog);
+		fs.writeFileSync(path.join(tmp, 'DASHBOARD.md'), prevDash);
+		fs.writeFileSync(path.join(tmp, 'cycles', '001-2026-12-01.md'), sampleReport);
+		fs.writeFileSync(path.join(tmp, 'cycles', '002-2026-12-05.md'), sampleReport);
+		fs.writeFileSync(path.join(tmp, 'cycles', '003-2026-12-10.md'), sampleReport);
+
+		// Atomic write refused when .audit-active exists
+		fs.writeFileSync(path.join(tmp, '.audit-active'), '');
+		let blocked = false;
+		try { atomicWriteStateFile(tmp, 'DASHBOARD.md', 'x'); } catch { blocked = true; }
+		if (!blocked) throw new Error('expected atomicWriteStateFile to refuse write under .audit-active');
+		fs.rmSync(path.join(tmp, '.audit-active'));
+
+		// Atomic write succeeds, creates .prev, and refuses row-count drop
+		const dash = renderDashboard(parsed.rows, prevDash, '2026-12-10', '003');
+		atomicWriteStateFile(tmp, 'DASHBOARD.md', dash);
+		if (!fs.existsSync(path.join(tmp, '.DASHBOARD.md.prev')) || !fs.readFileSync(path.join(tmp, 'DASHBOARD.md'), 'utf8').includes('- [x] IC-010')) {
+			throw new Error('atomic dashboard write failed');
+		}
+		let rowDropBlocked = false;
+		try { atomicWriteStateFile(tmp, 'BACKLOG.md', '| IC-010 | P1 | 6.0 | Security | Only one | a:1 | S | proposed | 002 |\n', { checkRowCount: true }); } catch { rowDropBlocked = true; }
+		if (!rowDropBlocked) throw new Error('expected row count drop protection');
+
+		// Archive test (>40 rows moves done <= cycle-2 preserving total count)
+		const bigMain = ['# Improvement Backlog', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|'];
+		for (let i = 10; i <= 52; i++) {
+			const st = i === 12 ? 'done' : 'proposed';
+			const cyc = i === 12 ? '001' : '003';
+			bigMain.push(`| IC-${String(i).padStart(3, '0')} | P2 | 2.0 | Security | Item ${i} | a.js:${i} | S | ${st} | ${cyc} |`);
+		}
+		bigMain.push('', '## Archive', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|', '| IC-001 | P1 | 6.0 | Security | Old | a.js:1 | S | done | 001 |');
+		const bigText = bigMain.join('\n') + '\n';
+		const arch = archiveBacklogText(bigText, 3);
+		if (arch.moved !== 1 || countBacklogRows(arch.text) !== countBacklogRows(bigText)) {
+			throw new Error(`archive invariant failed: moved=${arch.moved}`);
+		}
+
+		// Precision tightening & trend checks
+		const prec = computePrecision(tmp);
+		if (prec.tightened.length !== 1 || prec.tightened[0].dimension !== 'Performance') {
+			throw new Error(`expected Performance tightening in precision: ${JSON.stringify(prec)}`);
+		}
+		const tr = computeTrend(tmp);
+		if (tr.cycles.length !== 3 || tr.rows[0].vals[2] !== '50') {
+			throw new Error(`unexpected trend: ${JSON.stringify(tr)}`);
+		}
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend');
+}
+
+function main() {
+	const args = process.argv.slice(2);
+	if (args.includes('--selftest')) {
+		runSelftest();
+		return;
+	}
+	const cmd = args.find((a) => !a.startsWith('-')) || 'validate';
+	const stateDir = resolveStateDir(args);
+	const writeMode = args.includes('--write');
+
+	if (cmd === 'validate') {
+		const res = validateState(stateDir);
+		for (const w of res.warnings) process.stderr.write(`WARN: ${w}\n`);
+		if (!res.ok) {
+			for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`);
+			process.exit(1);
+		}
+		console.log(`OK: ${res.rows.length} rows (${res.budget.openTotal} open; ${res.budget.line}; ${res.warnings.length} warnings)`);
+		return;
+	}
+
+	if (cmd === 'budget') {
+		const res = validateState(stateDir);
+		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
+		console.log(JSON.stringify({
+			budget: res.budget.line,
+			spent: res.budget.spent,
+			openTotal: res.budget.openTotal,
+			byPriority: res.budget.byPri,
+			byStatus: res.budget.byStatus,
+			latestCycle: res.latest ? res.latest.cycleNum : null,
+		}, null, 2));
+		return;
+	}
+
+	if (cmd === 'precision') {
+		console.log(JSON.stringify(computePrecision(stateDir), null, 2));
+		return;
+	}
+
+	if (cmd === 'trend') {
+		const tr = computeTrend(stateDir);
+		if (args.includes('--json')) {
+			console.log(JSON.stringify(tr, null, 2));
+			return;
+		}
+		const cols = tr.cycles.map((c) => `Cycle ${c}`);
+		console.log(`| Metric | ${cols.join(' | ')} | Trend |`);
+		console.log(`|--------|${cols.map(() => '---').join('|')}|-------|`);
+		for (const r of tr.rows) {
+			console.log(`| ${r.metric} | ${r.vals.join(' | ')} | ${r.trend} |`);
+		}
+		return;
+	}
+
+	if (cmd === 'sync-dashboard') {
+		if (!writeMode && !args.includes('--dry-run')) {
+			process.stderr.write('error: pass --dry-run or --write\n');
+			process.exit(2);
+		}
+		const res = validateState(stateDir);
+		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
+		const dashPath = path.join(stateDir, 'DASHBOARD.md');
+		const prev = fs.existsSync(dashPath) ? fs.readFileSync(dashPath, 'utf8') : '';
+		const today = new Date().toISOString().slice(0, 10);
+		const cycle = res.latest ? res.latest.cycleNum : '001';
+		const rendered = renderDashboard(res.rows, prev, today, cycle);
+		if (writeMode) {
+			atomicWriteStateFile(stateDir, 'DASHBOARD.md', rendered);
+			console.log(`wrote DASHBOARD.md (${res.budget.openTotal} open items)`);
+		} else {
+			process.stdout.write(rendered);
+		}
+		return;
+	}
+
+	if (cmd === 'archive') {
+		if (!writeMode && !args.includes('--dry-run')) {
+			process.stderr.write('error: pass --dry-run or --write\n');
+			process.exit(2);
+		}
+		const backlogPath = path.join(stateDir, 'BACKLOG.md');
+		const text = fs.readFileSync(backlogPath, 'utf8');
+		const latest = findLatestCycleReport(stateDir);
+		const cycIdx = args.indexOf('--cycle');
+		const cycleNum = cycIdx !== -1 && args[cycIdx + 1] ? Number(args[cycIdx + 1]) : Number(latest ? latest.cycleNum : 1);
+		const res = archiveBacklogText(text, cycleNum);
+		if (writeMode && res.moved > 0) {
+			atomicWriteStateFile(stateDir, 'BACKLOG.md', res.text, { checkRowCount: true });
+			console.log(`archived ${res.moved} rows (cycle <= ${cycleNum - 2})`);
+		} else {
+			console.log(`${writeMode ? 'no rows archived' : 'dry-run'}: ${res.moved} archivable rows (cycle <= ${cycleNum - 2})`);
+		}
+		return;
+	}
+
+	process.stderr.write('usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>]\n');
+	process.exit(2);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	main();
+}

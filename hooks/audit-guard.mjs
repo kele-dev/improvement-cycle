@@ -29,6 +29,66 @@ function makeNotice(msg) {
 	return JSON.stringify({ systemMessage: clean });
 }
 
+const SHELL_TOOLS = new Set([
+	'bash', 'shell', 'run_shell_command', 'exec_command', 'terminal', 'run_command', 'beforeshellexecution',
+]);
+
+function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {
+	const t = String(rawTool || '').replace(/\n/g, ' ').trim();
+	const low = t.toLowerCase();
+	if (low === 'powershell' || low === 'pwsh') return 'PowerShell';
+	if (SHELL_TOOLS.has(low)) return 'Bash';
+	if (!t && (String(hookEvent || '').toLowerCase() === 'beforeshellexecution' || (hasCmd && !hasFile))) return 'Bash';
+	return t;
+}
+
+function isInsideRealStateDir(baseDir, rel) {
+	const stateDir = path.resolve(baseDir, 'docs', 'improvement');
+	if (!fs.existsSync(stateDir)) return true;
+	let realState;
+	try { realState = normPath(fs.realpathSync(stateDir)).replace(/\/$/, ''); } catch { return true; }
+	const fullTarget = path.resolve(baseDir, rel);
+	// Walk up to nearest existing path to resolve symlinks on existing files or parent dirs.
+	let probe = fullTarget;
+	const tail = [];
+	while (!fs.existsSync(probe)) {
+		const parent = path.dirname(probe);
+		if (parent === probe) break;
+		tail.unshift(path.basename(probe));
+		probe = parent;
+	}
+	if (!fs.existsSync(probe)) return true;
+	let realProbe;
+	try { realProbe = fs.realpathSync(probe); } catch { return false; }
+	const resolved = normPath(tail.length ? path.join(realProbe, ...tail) : realProbe);
+	return resolved === realState || resolved.startsWith(`${realState}/`);
+}
+
+function extractPayload(j) {
+	let ti = {};
+	if (j.tool_input && typeof j.tool_input === 'object') ti = j.tool_input;
+	else if (typeof j.toolArgs === 'string') {
+		try { const p = JSON.parse(j.toolArgs); if (p && typeof p === 'object') ti = p; } catch {}
+	} else if (j.toolArgs && typeof j.toolArgs === 'object') ti = j.toolArgs;
+	else if (j.arguments && typeof j.arguments === 'object') ti = j.arguments;
+
+	const firstStr = (...vals) => {
+		for (const v of vals) if (typeof v === 'string' && v.length > 0) return v;
+		return '';
+	};
+	const fp = firstStr(
+		ti.file_path, ti.notebook_path, ti.filePath, ti.path, ti.target_file, ti.TargetFile,
+		j.file_path, j.notebook_path, j.filePath, j.path,
+	);
+	const rawCmd = firstStr(ti.command, ti.cmd, j.command, j.cmd);
+	const rawTool = firstStr(j.tool_name, j.toolName);
+	const hookEvent = firstStr(j.hook_event_name, j.hookEventName);
+	return {
+		tool: normalizeTool(rawTool, hookEvent, Boolean(rawCmd), Boolean(fp)),
+		filePath: fp.replace(/\n/g, ' '),
+		cmd: rawCmd.replace(/\n/g, ';'),
+	};
+}
 function normPath(p) {
 	let n = String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/');
 	const m = /^([A-Za-z]):\/(.*)$/.exec(n);
@@ -397,20 +457,19 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 		const j = JSON.parse(input);
 		if (j && typeof j === 'object') {
 			parsed = true;
-			const ti = j.tool_input && typeof j.tool_input === 'object' ? j.tool_input : {};
-			tool = typeof j.tool_name === 'string' ? j.tool_name.replace(/\n/g, ' ') : '';
-			const fp = typeof ti.file_path === 'string' ? ti.file_path : (typeof ti.notebook_path === 'string' ? ti.notebook_path : '');
-			filePath = fp.replace(/\n/g, ' ');
-			cmd = typeof ti.command === 'string' ? ti.command.replace(/\n/g, ';') : '';
+			const ex = extractPayload(j);
+			tool = ex.tool;
+			filePath = ex.filePath;
+			cmd = ex.cmd;
 		}
 	} catch {}
 
 	// IC-192: detect file-tool payload BEFORE logging open-unparsed
-	const looksLikeFileTool = !tool && /"(file_path|notebook_path)"\s*:/.test(input);
+	const looksLikeFileTool = !tool && /"(file_path|notebook_path|filePath|target_file)"\s*:/.test(input);
 	if (looksLikeFileTool) {
 		tool = 'file-tool';
 		if (!filePath) {
-			const m = /"(?:file_path|notebook_path)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(input.replace(/\n/g, ' '));
+			const m = /"(?:file_path|notebook_path|filePath|target_file)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(input.replace(/\n/g, ' '));
 			if (m) filePath = m[1];
 		}
 	}
@@ -431,7 +490,15 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
 		if (`/${rel}/`.includes('/../')) rel = '';
 		if (/^docs\/improvement\/.+/.test(rel)) {
-			return { code: 0, stdout, stderr: '' };
+			if (isInsideRealStateDir(baseDir, rel)) {
+				return { code: 0, stdout, stderr: '' };
+			}
+			guardLog(markerDir, tool, 'file-write-symlink');
+			return {
+				code: 2,
+				stdout,
+				stderr: `Blocked (rule: file-write-symlink): symlink under docs/improvement/ resolves outside the state directory. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '${marker}' (in PowerShell: Remove-Item -Force '${marker}'; the user can also delete that file in a file manager)\n`,
+			};
 		}
 		guardLog(markerDir, tool, 'file-write');
 		return {

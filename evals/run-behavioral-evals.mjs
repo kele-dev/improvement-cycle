@@ -175,11 +175,15 @@ test('backlog-mcp-tools-contract', () => {
 			'| IC-012 | P1 | 6.0 | Security | Already fixed | app.js:99 | S | done | 001 |',
 		].join('\n');
 		fs.writeFileSync(path.join(tmp, 'BACKLOG.md'), backlog);
+		fs.writeFileSync(path.join(tmp, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
+		fs.writeFileSync(path.join(tmp, 'DASHBOARD.md'), '# Improvement Dashboard\n- [ ] IC-010 P1 Security: Fix injection\n');
 
 		const feed = [
 			JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_open_items', arguments: { dimension: 'Security' } } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_item', arguments: { id: 'IC-011' } } }),
+			JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/list' }),
+			JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'improvement://dashboard' } }),
 		].join('\n') + '\n';
 
 		const out = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'backlog-mcp.mjs')], {
@@ -188,12 +192,50 @@ test('backlog-mcp-tools-contract', () => {
 			encoding: 'utf8',
 		}).trim().split('\n').map((l) => JSON.parse(l));
 
-		assert(out.length === 3, `expected 3 RPC responses, got ${out.length}`);
+		assert(out.length === 5, `expected 5 RPC responses, got ${out.length}`);
 		assert(out[0].result.serverInfo.version !== '0.1.0', 'IC-183: serverInfo version should come from plugin.json');
+		assert(Boolean(out[0].result.capabilities?.resources), 'IC-240: initialize should advertise resources capability');
 		const secItems = JSON.parse(out[1].result.content[0].text);
 		assert(secItems.length === 1 && secItems[0].id === 'IC-010', 'dimension filter failed');
+		assert(out[1].result.structuredContent?.untrustedData === true && out[1].result.structuredContent.items.length === 1, 'IC-240: list_open_items structuredContent missing');
 		const item11 = JSON.parse(out[2].result.content[0].text);
 		assert(item11.id === 'IC-011' && item11.status === 'picked' && item11.evidence.includes('db.js:44'), 'IC-213 get_item failed');
+		assert(out[2].result.structuredContent?.untrustedData === true && out[2].result.structuredContent.item.id === 'IC-011', 'IC-240: get_item structuredContent missing');
+		assert(out[3].result.resources.length === 2, 'IC-240: expected 2 read-only MCP resources');
+		assert(out[4].result.contents[0].text.includes('IC-010'), 'IC-240: resources/read dashboard failed');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+// 6. Skill-smell & per-phase context-budget contract (IC-239)
+test('skill-smell-and-context-budget', () => {
+	const lintOut = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'lint-skill.mjs'), '--selftest'], { encoding: 'utf8' });
+	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
+	const benchOut = execFileSync(process.execPath, [path.join(repoRoot, 'evals', 'run-live-benchmark.mjs'), '--adapter', 'mock'], { encoding: 'utf8' });
+	const parsed = JSON.parse(benchOut);
+	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '3/5' && parsed.precision === '3/4', `unexpected mock benchmark: ${benchOut}`);
+});
+
+// 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)
+test('cross-harness-guard-installer', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-guard-inst-'));
+	try {
+		const inst = path.join(repoRoot, 'scripts', 'install.mjs');
+		// Pre-populate an existing user hook in .cursor/hooks.json to confirm non-destructive merge
+		fs.mkdirSync(path.join(tmp, '.cursor'), { recursive: true });
+		const cursorHooks = path.join(tmp, '.cursor', 'hooks.json');
+		fs.writeFileSync(cursorHooks, JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'echo user-hook' }] } }, null, 2));
+
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--with-guard'], { encoding: 'utf8' });
+		const merged = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+		assert(merged.hooks.beforeShellExecution.length === 2, 'expected user hook preserved alongside guard hook');
+		assert(fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not copied');
+
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--with-guard'], { encoding: 'utf8' });
+		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
+		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

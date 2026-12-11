@@ -45,6 +45,7 @@ Impact = user value (5 = changes the main flow for all users, 1 = nice-to-have).
 
 ## Output
 
+- ID ordering: Phase 1 keeps temporary IDs (`N1`, `N2`, ...) through Step 4 and the refute pass. In Phase 2 step 4, assign sequential `IC-NNN` IDs when writing `BACKLOG.md` first, then write the matching `## New ideas` blocks and `## Sources` (`used for <IC-ID>`) lines in the cycle report using those assigned IDs.
 - BACKLOG.md: one `proposal` row per idea (Evidence = code anchor + first source URL; code anchor only for `no web research` ideas). Append `record: cycles/<report file>#<IC-ID>` to Evidence so the full record can be found after later cycles.
-- Cycle report: `## New ideas` (one block per IC-ID with every record field; each block starts with a heading line `### <IC-ID> <title>`) and `## Sources` (the questions and every URL with title and date).
+- Cycle report: `## New ideas` (one block per assigned IC-ID with every record field; each block starts with a heading line `### <IC-ID> <title>`) and `## Sources` (the questions written in Step 2, followed by every URL with title, date, and `used for <IC-ID>`).
 - Phase 3 shows the top 10 as usual. A picked idea is executed only through its first slice, one commit per idea.
