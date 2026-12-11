@@ -41,8 +41,8 @@ sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
 check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
 
 # Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
-# band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale/blocked
-# or Evidence "deferred twice" are skipped. Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
+# band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale
+# or Evidence "deferred twice" are skipped (blocked is an open status per references/scoring.md, so it is checked; IC-212). Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
 band_bad() {
 	awk -F'|' '
 		function trim(s) { gsub(/^ +| +$/, "", s); return s }
@@ -50,7 +50,7 @@ band_bad() {
 			id = trim($2); pri = trim($3); score = trim($4); dim = trim($5)
 			ev = ""; for (i = 7; i <= NF - 4; i++) ev = ev "|" $i
 			effort = trim($(NF - 3)); status = tolower(trim($(NF - 2))); lev = tolower(ev)
-			if (status ~ /^(done|rejected|stale|blocked)/ || lev ~ /deferred twice/) next
+			if (status ~ /^(done|rejected|stale)/ || lev ~ /deferred twice/) next
 			if (score !~ /^[0-9]+(\.[0-9]+)?$/) { print id " score is not numeric"; next }
 			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
 			s = score + 0
@@ -71,6 +71,8 @@ bc_dir="$root/bc"
 mkdir -p "$bc_dir"
 sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
 band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
+printf '%s\n' '| IC-109 | P2 | 9.0 | Security | Blocked wrong band | app.js:1 | S | blocked | 001 |' > "$bc_dir/blocked-wrong.md"
+band_bad "$bc_dir/blocked-wrong.md" | grep -q '^IC-109 ' || bc_ok=1
 rm -rf "$bc_dir"
 check "backlog-band-consistency" "$bc_ok" "band-cases.md has a row off its band, or a wrong Pri was not reported"
 # Real backlog: WARN lines only, never a failure

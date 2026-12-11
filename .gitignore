@@ -8,5 +8,6 @@ node_modules/
 tmp/
 .guard.log
 .guard.stale
+docs/improvement/.audit-active
 docs/improvement/.*.prev
 docs/improvement/*.tmp
