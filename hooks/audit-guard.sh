@@ -1,7 +1,25 @@
 #!/bin/sh
 # Blocks mutating shell commands while the audit marker exists (phases 0-3).
 # Guards against accidents and naive injected commands. Not a security boundary.
-marker="${CLAUDE_PROJECT_DIR:-$PWD}/docs/improvement/.audit-active"
+# Resolve project root: CLAUDE_PROJECT_DIR if set, else walk up from PWD to find docs/improvement/.audit-active (IC-210).
+proj_dir="${CLAUDE_PROJECT_DIR:-}"
+if [ -z "$proj_dir" ]; then
+	d="$PWD"
+	i=0
+	while [ "$i" -lt 20 ]; do
+		if [ -e "$d/docs/improvement/.audit-active" ]; then
+			proj_dir="$d"
+			break
+		fi
+		parent="${d%/*}"
+		[ -z "$parent" ] && parent="/"
+		[ "$parent" = "$d" ] && break
+		d="$parent"
+		i=$((i + 1))
+	done
+	proj_dir="${proj_dir:-$PWD}"
+fi
+marker="$proj_dir/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
 # Fast Node engine (Node 18+, zero deps): handles JSON, policy, logging and stale check in one process.
 if command -v node >/dev/null 2>&1; then
@@ -11,7 +29,7 @@ if command -v node >/dev/null 2>&1; then
 		if command -v cygpath >/dev/null 2>&1; then
 			fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
 		fi
-		GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
+		GUARD_PROJ_DIR="$proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
 	fi
 fi
 input=$(cat)
@@ -85,7 +103,7 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 		[ -n "$d" ] && n="/$d/${n#?:/}"
 		printf '%s\n' "$n"
 	}
-	base=$(norm "${CLAUDE_PROJECT_DIR:-$PWD}")
+	base=$(norm "$proj_dir")
 	path=$(norm "$path")
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac

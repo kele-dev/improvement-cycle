@@ -1,16 +1,10 @@
 # Improvement Dashboard
 
-Date: 2026-12-10 (cycle 024)
+Date: 2026-12-11 (cycle 025)
 
 Tick `[x]` to pre-select an item for the next cycle's phase 3. Ticks are suggestions; the skill still asks you.
 Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.
 
-- [ ] IC-116 P2 UX & accessibility: Goal edit flow puts None only in the second field question, so fields in question 1 plus None in question 2 is undefined
-- [ ] IC-134 P2 Code quality & tests: check area files depend on undeclared globals and on each other's load order
-- [ ] IC-152 P2 DX/CI-CD/dependencies: CI workflow is never parsed or linted; check-skill only greps its text
-- [ ] IC-153 P2 UX & accessibility: README install section has no failure step for the private-repo access requirement (hotspot x1.5)
-- [ ] IC-210 P2 Stability: Audit guard fails open without a notice when CLAUDE_PROJECT_DIR is unset and the hook cwd is not the project root
-- [ ] IC-211 P2 UX & accessibility: Guard block message names a rule token (git-config-exec, redirect-in-substitution) that no document explains
 - [ ] IC-228 P2 UX & accessibility: cyclegoal says it writes only GOALS.md, but SKILL.md asks for a .GOALS.md.prev backup before any GOALS.md rewrite
 - [ ] IC-119 P2 Performance: Audit guard starts node on every hooked call while the marker exists, only to parse the JSON payload
 - [ ] IC-120 P2 Performance: score-backlog.sh forks printf and grep for every key and row pair

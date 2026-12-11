@@ -48,3 +48,31 @@ SKILL.md and the references use capability words (for example "ask the user" or 
 - (f) Without the plugin system, the agents fall back to `Plan` or `Explore` as above.
 - (g) Audit guard: the plugin ships a PreToolUse hook (`hooks/hooks.json`, `hooks/audit-guard.sh`, backed by the fast Node 18+ engine `hooks/audit-guard.mjs` with a POSIX shell fallback) that blocks mutating Bash commands and the file tools (Write, Edit, MultiEdit, NotebookEdit) while `docs/improvement/.audit-active` exists under the project dir (`CLAUDE_PROJECT_DIR`). The hook command is `sh <plugin>/hooks/audit-guard.sh`: if `sh` is not on the harness PATH the hook does not run and the guard is off. While the marker exists, only paths under `docs/improvement/` are allowed for file tools. It only sees the default state location, under `CLAUDE_PROJECT_DIR` (or the working directory when unset); for a state directory elsewhere the guard is silently off, so tell the user as SKILL.md phase 0 step 5 says. The marker is created at the end of phase 0 step 5, after the baseline commands, because the guard blocks commands such as `npm test` and `sh <file>` while it exists. Remove the marker with a plain `rm -f <path>` command. A marker untouched for 4 hours (no hooked call) is treated as a leftover of an interrupted cycle and ignored (the guard shows the user a notice as a JSON systemMessage when it does so). It is not a security boundary. A block message names the rule class that matched, for example "Blocked (rule: redirect)"; the command text is never logged. Inline interpreter evals (`node -e`, `python -c`, `perl -e`) are denied by default unless they match the narrow read-only JSON/YAML/print/read-open allowlist, and network exfil commands (`nc`, `ncat`, `socat`, `dig`, `nslookup`, and non-header or dynamic `curl`) are denied (`network-exfil`). Still bypassable: obfuscation such as variables, `base64`, aliases, symlinks under `docs/improvement/` that point outside, or scripts written before the audit. It may block some harmless commands: arbitrary inline eval (`node -e`), running interpreter script files (`node x.js`, `python3 x.py`; `node --check` is allowed), running a file directly (`./gradlew tasks`, `tools/x.sh`, `. ./env.sh`), `awk` with `print >`, `sed` with `w`, `sort -o`, `tar -x`, unquoted keyword greps such as `grep -rn rm src`, `curl` without `-I`/`--head`, `GIT_PAGER` set to anything but `cat`, `less` or `more`, `./docs/improvement/...` paths, shell wrappers and other runtimes (cmd, powershell, pwsh, lua, Rscript, java, osascript, wscript, cscript, go and cargo run, test, build, generate or bench, dotnet run, also java -version), and subagent writes to scratch folders. It guards against accidents and naive injected commands only. Hooks also fire for subagent Bash calls, so audit agents are guarded too. Other harnesses: no guard, prose rules only.
 - (h) Slash command: `/cyclegoal` (`/improvement-cycle:cyclegoal`) exists only in Claude Code with the plugin. Elsewhere say "change goal" or "set project goals" to the main skill.
+
+## Guard rule tokens
+
+When the audit guard (`hooks/audit-guard.mjs` / `hooks/audit-guard.sh`) blocks a call during phases 0–3, it prints `Blocked (rule: <token>)`. Every token and what triggered it:
+
+| Rule token | Meaning |
+|---|---|
+| `file-write` | File edit/write tool targeted a path outside `docs/improvement/` |
+| `file-write-symlink` | File edit/write path under `docs/improvement/` resolved through a symlink outside the state directory |
+| `write-command` | Shell command mutates files or permissions (`rm`, `mv`, `cp`, `touch`, `mkdir`, `sed -i`, `chmod`, `tee`, `patch`, `rsync`, archives, etc.) |
+| `redirect` | Shell output redirection (`>`, `>>`, `>|`) outside safe `/dev/null` or `2>&1` forms |
+| `redirect-in-substitution` | Output redirection inside a command substitution (`$(...)` or backticks), including inside double quotes |
+| `package-or-build` | Package manager or build command that installs or executes project code (`npm install/run/test/exec`, `npx`, `yarn`, `pnpm`, `pip install`, `make`, `docker`, `kubectl`) |
+| `git-write` | Mutating `git` subcommand (`commit`, `push`, `add`, `reset`, `checkout`, `merge`, `rebase`, `clean`, `tag`, `stash`, etc.) or `--output` flag |
+| `git-branch-create` | `git branch <name>` creating a new branch |
+| `git-format-patch` | `git format-patch` without `--stdout` (writes patch files) |
+| `git-config-write` | `git config` without a read-only flag (`--get`, `--get-all`, `--list`, `-l`) |
+| `git-config-exec` | `git -c` / `--config-env` setting an execution key (alias, pager, hooksPath, fsmonitor, sshCommand, etc.) |
+| `git-config-env` | `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_ASKPASS`, `GIT_INDEX_FILE`, or unsafe `GIT_PAGER` environment override |
+| `gh-api-write` | `gh api` with a write method (`-X POST/PUT/PATCH/DELETE`) or payload flags (`-f`, `-F`, `--input`) |
+| `network-exfil` | Network exfiltration or non-HEAD transfer (`nc`, `ncat`, `socat`, `dig`, `nslookup`, `wget`, or `curl` without `-I`/`--head`) |
+| `interpreter-write` | Inline interpreter eval (`node -e`, `python -c`, `perl -e`, etc.) outside the narrow read-only allowlist |
+| `interpreter-run` | Running a module, stdin heredoc, or file via an interpreter without syntax-only flags (`--check`, `py_compile`) |
+| `script-run` | Executing a script file via an interpreter (`node x.js`, `python3 x.py`, etc.) |
+| `shell-script` | Executing a shell script via `sh`, `bash`, `zsh`, `dash`, `ksh`, or piping into a shell |
+| `shell-wrapper` | Shell wrappers and code-executing runtimes (`cmd`, `powershell`, `pwsh`, `lua`, `Rscript`, `java`, `osascript`, `go run/test`, `cargo run/build`, `dotnet run`) |
+| `direct-run` | Direct execution of a local script/binary (`./x`, `../x`, `.\\x.ps1`, `. ./env.sh`, `source`) |
+| `powershell-write` | PowerShell mutating cmdlet or .NET file/environment writer (`Set-Content`, `Out-File`, `Remove-Item`, `[IO.File]::Write*`, etc.) |

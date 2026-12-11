@@ -33,7 +33,7 @@ Every goal question uses ask the user with options; never ask the user to type `
 1. Show the profile from `GOALS.md` as data. Ask which fields change (multi-select; max 4 options per question, split across two questions):
    - Question 1: Purpose, Users, Risk tier, Must not fail.
    - Question 2: Success measure, Out of scope, Constraints, None.
-   - Show each option's current value or `unset`. If the user selects only None (and nothing in question 1), stop and write nothing.
+   - Show each option's current value or `unset`. If the user selects fields in question 1 and `None` in question 2, ignore `None` (meaning no extra fields from question 2) and proceed with the question 1 selections. If nothing is selected in question 1 and only `None` in question 2, stop and write nothing.
 2. For each picked field ask one question (max 4 per round):
    - `Risk tier` offers: `prototype`, `internal`, `public production`.
    - Every other field offers 2-3 candidates drafted from README, manifests and docs (naming each source) plus `Keep current`.

@@ -7,9 +7,7 @@ check "frontmatter-open" "$([ "$first" = "---" ]; echo $?)" "SKILL.md does not s
 
 closed=$(awk 'NR==1{next} $0=="---"{print "yes"; exit}' "$SKILL")
 check "frontmatter-close" "$([ "$closed" = "yes" ]; echo $?)" "frontmatter has no closing ---"
-fm=$(awk 'NR==1{next} $0=="---"{exit} {print}' "$SKILL")
 
-name_line=$(printf '%s\n' "$fm" | grep -E '^name: ' | head -n 1)
 check "frontmatter-name" "$([ "$name_line" = "name: improvement-cycle" ]; echo $?)" "name: improvement-cycle missing"
 
 desc=$(printf '%s\n' "$fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
@@ -111,3 +109,11 @@ check "phase5-honest-verdict" "$(doc_has '- Verification verdict:' && doc_has 's
 check "guard-probe-after-marker" "$(doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; echo $?)" "phase 0 step 5 must probe that the guard hook actually fires after marker creation (IC-226)"
 check "ci-shellcheck-pinned" "$(grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; echo $?)" "check.yml must pin shellcheck version and verify its SHA-256 checksum (IC-206)"
 check "ci-release-tag-match" "$(grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; echo $?)" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
+if command -v node >/dev/null 2>&1; then
+	wf_out=$(node scripts/lint-workflow.mjs --selftest 2>&1)
+	wf_rc=$?
+	[ "$wf_rc" -eq 0 ] || printf '%s\n' "$wf_out" >&2
+	check "ci-workflow-lint" "$wf_rc" "scripts/lint-workflow.mjs failed on .github/workflows/check.yml (IC-152)"
+else
+	skip ci-workflow-lint "node not found"
+fi
