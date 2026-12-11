@@ -1,26 +1,20 @@
 # Improvement Dashboard
 
-Date: 2026-12-11 (cycle 025)
+Date: 2026-12-11 (cycle 026)
 
 Tick `[x]` to pre-select an item for the next cycle's phase 3. Ticks are suggestions; the skill still asks you.
 Mark `- [-]` to suggest rejecting an item permanently; the skill asks you to confirm before it marks anything `rejected`.
 
-- [ ] IC-228 P2 UX & accessibility: cyclegoal says it writes only GOALS.md, but SKILL.md asks for a .GOALS.md.prev backup before any GOALS.md rewrite
 - [ ] IC-119 P2 Performance: Audit guard starts node on every hooked call while the marker exists, only to parse the JSON payload
 - [ ] IC-120 P2 Performance: score-backlog.sh forks printf and grep for every key and row pair
-- [ ] IC-136 P2 Security: backlog-mcp result returns title and evidence as raw text with no in-band data marker
 - [ ] IC-137 P2 Security: CI installs the claude CLI from npm with lifecycle scripts and no integrity check
-- [ ] IC-138 P2 Performance: manifest.sh starts node three times to read plugin.json
 - [ ] IC-139 P2 DX/CI-CD/dependencies: CI runs on every push including state-only commits, and the Linux job reinstalls the claude CLI with no cache
 - [ ] IC-140 P2 DX/CI-CD/dependencies: The pinned claude CLI version is not tracked by dependabot and can go stale
 - [ ] IC-141 P2 UX & accessibility: install.sh --remove deletes without a confirmation step (guarded by the name check and --dry-run)
 - [ ] IC-156 P2 DX/CI-CD/dependencies: Public repo has no SECURITY.md, CONTRIBUTING.md or CODEOWNERS
 - [ ] IC-157 P2 UX & accessibility: cyclegoal and improvement-cycle skill descriptions claim the same goal trigger phrases, so both match with the plugin (overlap partly deliberate for non-plugin installs; downgraded by critic)
 - [ ] IC-172 P2 Stability: backlog-mcp buffers a whole input line before the 1 MB MAX_LINE check
-- [ ] IC-173 P2 DX/CI-CD/dependencies: Plugin repo .gitignore does not ignore docs/improvement/.audit-active, though README says it is never committed
 - [ ] IC-174 P2 Code quality & tests: backlog-mcp turns a non-integer limit into the default 20 while the schema says integer and a bad priority is rejected
-- [ ] IC-183 P2 Observability & ops: The guard hook entry has no timeout and the MCP server reports a hardcoded version 0.1.0
-- [ ] IC-212 P2 Code quality & tests: Real-backlog band check skips blocked rows although scoring.md counts blocked as open
 - [ ] IC-230 P2 Security: Guard hook matcher lists only Bash, PowerShell and the file tools, so another write-capable tool is never checked
 - [ ] IC-231 P2 Stability: install.sh with several targets stops at the first failed move with no summary of which harnesses were installed
 - [ ] IC-232 P2 Code quality & tests: manifest.sh harness-table check matches harness ids as substrings of the first cell
