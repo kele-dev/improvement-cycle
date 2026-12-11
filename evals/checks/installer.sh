@@ -1,10 +1,7 @@
 # shellcheck shell=sh disable=SC2154
 # Checks for install.sh: dry-run, copies, user install, failure rollback and remove.
 
-# Installer checks (all temp dirs live under one root)
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
-
+# Installer checks (all temp dirs live under shared $root from check-skill.sh)
 mkdir -p "$root/dry"
 dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
 expected_lines=$harness_count

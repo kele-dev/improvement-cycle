@@ -60,10 +60,8 @@ done
 neutral=$(grep -rn -E 'AskUserQuestion|TodoWrite|ToolSearch|WebSearch|WebFetch|`Explore`|`Plan`|general-purpose|subagent_type|orchestrator:|superpowers:|anthropic-skills:|improvement-cycle:[a-z]|haiku|sonnet|Bash tool' --include='*.md' skills | grep -v '^skills/improvement-cycle/references/harnesses.md:' | head -n 5)
 check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found: $(printf '%s' "$neutral" | tr '\n' ' ')"
 
-# Harness table: install.sh (all_harnesses=) is the single list; harnesses.md needs one row per id
-# (first cell, lowercased without spaces, contains the id) and README.md needs an install row per id.
-harness_ids=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh)
-harness_count=$(printf '%s\n' $harness_ids | wc -l | tr -d ' ')
+# Harness table: install.sh (all_harnesses=) is the single list (harness_ids/harness_count from check-skill.sh);
+# harnesses.md needs one row per id and README.md needs an install row per id.
 table_ok=0
 [ "$harness_count" -gt 0 ] || table_ok=1
 for h in $harness_ids; do
@@ -81,5 +79,4 @@ check "name-format" "$(printf '%s' "$name_val" | grep -qE '^[a-z0-9]+(-[a-z0-9]+
 check "skill-md-lines" "$([ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; echo $?)" "SKILL.md is more than 500 lines"
 check "license-field" "$(printf '%s\n' "$fm" | grep -qE '^license: .+'; echo $?)" "frontmatter has no license value"
 check "license-file" "$([ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; echo $?)" "LICENSE missing or first line is not 'MIT License'"
-phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
 check "dashboard-documented" "$(phase_text 0 | grep -q 'DASHBOARD.md' && phase_text 6 | grep -q 'DASHBOARD.md'; echo $?)" "the Phase 0 and Phase 6 sections of SKILL.md must both mention DASHBOARD.md"

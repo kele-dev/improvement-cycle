@@ -15,11 +15,27 @@ check() { # check <name> <condition-exit-status> <reason>
 	if [ "$2" -eq 0 ]; then pass "$1"; else fail "$1" "$3"; fi
 }
 
+# Shared contract exported to all sourced evals/checks/*.sh area files (IC-134):
+# - Paths: SKILLDIR, SKILL, PLUGIN, README
+# - Parsed metadata: fm, name_line, harness_ids, harness_count
+# - Temp root (cleaned on EXIT): root
+# - Helpers: pass, fail, skip, check, phase_text
+# shellcheck disable=SC2034
 SKILLDIR=skills/improvement-cycle
 SKILL=$SKILLDIR/SKILL.md
-# shellcheck disable=SC2034 # used by the sourced area files
+# shellcheck disable=SC2034
 PLUGIN=.claude-plugin/plugin.json
+# shellcheck disable=SC2034
 README=README.md
+fm=$(awk 'NR==1{next} $0=="---"{exit} {print}' "$SKILL")
+# shellcheck disable=SC2034
+name_line=$(printf '%s\n' "$fm" | grep -E '^name: ' | head -n 1)
+harness_ids=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh)
+# shellcheck disable=SC2034,SC2086
+harness_count=$(printf '%s\n' $harness_ids | wc -l | tr -d ' ')
+phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
 
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=checks/skill.sh

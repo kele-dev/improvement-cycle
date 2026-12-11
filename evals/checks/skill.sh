@@ -7,9 +7,7 @@ check "frontmatter-open" "$([ "$first" = "---" ]; echo $?)" "SKILL.md does not s
 
 closed=$(awk 'NR==1{next} $0=="---"{print "yes"; exit}' "$SKILL")
 check "frontmatter-close" "$([ "$closed" = "yes" ]; echo $?)" "frontmatter has no closing ---"
-fm=$(awk 'NR==1{next} $0=="---"{exit} {print}' "$SKILL")
 
-name_line=$(printf '%s\n' "$fm" | grep -E '^name: ' | head -n 1)
 check "frontmatter-name" "$([ "$name_line" = "name: improvement-cycle" ]; echo $?)" "name: improvement-cycle missing"
 
 desc=$(printf '%s\n' "$fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
