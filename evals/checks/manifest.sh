@@ -16,12 +16,21 @@ cl_first=$(printf '%s\n' "$cl_versions" | head -n 1)
 cl_sorted=$(printf '%s\n' "$cl_versions" | sort -t. -k1,1nr -k2,2nr -k3,3nr)
 check "changelog-order" "$([ -n "$cl_versions" ] && [ "$cl_first" = "$version" ] && [ "$cl_versions" = "$cl_sorted" ]; echo $?)" "README changelog must start with the README version ($version, found '$cl_first') and list versions newest first"
 
-# Plugin manifest
+# Plugin manifest (single node invocation to validate JSON and extract name + version; IC-138)
 if command -v node >/dev/null 2>&1; then
-	node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$PLUGIN" 2>/dev/null
-	check "plugin-json-parses" "$?" "$PLUGIN is not valid JSON"
-	pname=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).name||"")' "$PLUGIN" 2>/dev/null)
-	pver=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version||"")' "$PLUGIN" 2>/dev/null)
+	pmeta=$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=v=>String(v||"").replace(/[\r\n]/g," ");process.stdout.write(c(j.name)+"\n"+c(j.version)+"\n")' "$PLUGIN" 2>/dev/null)
+	pmeta_rc=$?
+	check "plugin-json-parses" "$pmeta_rc" "$PLUGIN is not valid JSON"
+	pname=""
+	pver=""
+	if [ "$pmeta_rc" -eq 0 ]; then
+		{
+			IFS= read -r pname
+			IFS= read -r pver
+		} <<EOF
+$pmeta
+EOF
+	fi
 else
 	[ -f "$PLUGIN" ] && grep -q '"name"' "$PLUGIN"
 	check "plugin-json-parses" "$?" "$PLUGIN missing or has no name"
