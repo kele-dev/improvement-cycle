@@ -392,6 +392,18 @@ try {
 		symlinkChecked = 1;
 	} catch {}
 
+	// IC-210: Running from a nested subdirectory with CLAUDE_PROJECT_DIR unset walks up and finds the marker
+	const nestedDir = path.join(proj, 'src', 'nested');
+	fs.mkdirSync(nestedDir, { recursive: true });
+	const [nestBlock, nestAllow] = runBatch([
+		{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), cwd: nestedDir },
+		{ payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(proj, 'docs', 'improvement', 'BACKLOG.md') } }), cwd: nestedDir },
+	]);
+	if (nestBlock.code !== 2 || nestAllow.code !== 0) {
+		console.error(`  guard-batch FAIL [IC-210 nested-cwd]: expected (2, 0) got (${nestBlock.code}, ${nestAllow.code})`);
+		fails++;
+	}
+
 	// Marker absent -> allow everything
 	fs.rmSync(marker, { force: true });
 	const [offRes] = runBatch([{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), projDir: proj }]);
@@ -401,7 +413,7 @@ try {
 	}
 
 	if (fails === 0) {
-		console.log(`guard-batch: ${reqs.length + 6 + symlinkChecked} cases OK in ${dt}ms`);
+		console.log(`guard-batch: ${reqs.length + 8 + symlinkChecked} cases OK in ${dt}ms`);
 	}
 } finally {
 	cleanup();

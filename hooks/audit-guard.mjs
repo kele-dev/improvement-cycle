@@ -409,6 +409,17 @@ function checkCommand(tool, cmd, marker) {
 	return null;
 }
 
+function findProjectDirWithMarker(startDir) {
+	let cur = path.resolve(startDir || process.cwd());
+	for (let i = 0; i < 20; i++) {
+		if (fs.existsSync(path.join(cur, 'docs', 'improvement', '.audit-active'))) return cur;
+		const parent = path.dirname(cur);
+		if (parent === cur) break;
+		cur = parent;
+	}
+	return null;
+}
+
 function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 	const baseDir = projDir || process.cwd();
 	const cleanBase = baseDir.replace(/\/+$/, '');
@@ -546,9 +557,13 @@ function main() {
 		const out = [];
 		for (const line of lines) {
 			const req = JSON.parse(line);
+			const effectiveProj = req.projDir
+				|| (req.cwd ? (findProjectDirWithMarker(req.cwd) || req.cwd) : null)
+				|| process.env.CLAUDE_PROJECT_DIR
+				|| process.cwd();
 			out.push(JSON.stringify(evaluate(
 				req.payload,
-				req.projDir || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+				effectiveProj,
 				req.marker || undefined,
 				req.fsMarker || undefined,
 			)));
@@ -560,9 +575,13 @@ function main() {
 	const input = fs.readFileSync(0, 'utf8');
 	const rawMarkerEnv = process.env.GUARD_MARKER || '';
 	const markerEnv = rawMarkerEnv.startsWith('M:') ? rawMarkerEnv.slice(2) : (rawMarkerEnv || undefined);
+	const resolvedProj = process.env.CLAUDE_PROJECT_DIR
+		|| process.env.GUARD_PROJ_DIR
+		|| findProjectDirWithMarker(process.cwd())
+		|| process.cwd();
 	const res = evaluate(
 		input,
-		process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+		resolvedProj,
 		markerEnv,
 		process.env.GUARD_FS_MARKER || undefined,
 	);
