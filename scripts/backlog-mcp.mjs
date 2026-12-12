@@ -244,8 +244,8 @@ export function handle(msg, rows = loadRows, readDoc = loadStateFile) {
       }
       if (a.priority !== undefined && !(typeof a.priority === "string" && Object.hasOwn(PRI, a.priority))) return err(-32602, "invalid priority: use P0, P1, P2 or P3");
       if (a.dimension !== undefined && typeof a.dimension !== "string") return err(-32602, "invalid dimension: expected a string");
-      const limit = Number.isInteger(a.limit) ? a.limit : 20;
-      if (limit < 1 || limit > 50) return err(-32602, "invalid limit: use an integer from 1 to 50");
+      const limit = a.limit === undefined ? 20 : a.limit;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) return err(-32602, "invalid limit: use an integer from 1 to 50");
       const items = openItems(rows(), a.priority, a.dimension).slice(0, limit);
       return ok({
         content: [
@@ -344,8 +344,8 @@ if (process.argv.includes("--selftest")) {
     && seenLines.length === 1 && seenLines[0] === "{}";
   const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined && streamCapOk;
   const lim = (v) => handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_open_items", arguments: { limit: v } } }, () => all);
-  const limOk = [0, -5, 51].every((v) => lim(v).error?.code === -32602)
-    && lim("x").result?.isError !== true && JSON.parse(lim("x").result.content[0].text).length === 2
+  const limOk = [0, -5, 51, "x", 1.5, null].every((v) => lim(v).error?.code === -32602)
+    && JSON.parse(lim(undefined).result.content[0].text).length === 2
     && JSON.parse(lim(1).result.content[0].text).length === 1 && JSON.parse(lim(10).result.content[0].text).length === 2;
   // Real read path: temp state dir, IC_STATE_DIR, 2 MB cap, ENOENT.
   const tmp = mkdtempSync(join(tmpdir(), "bmcp-"));
