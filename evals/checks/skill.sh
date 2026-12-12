@@ -109,6 +109,7 @@ check "phase5-honest-verdict" "$(doc_has '- Verification verdict:' && doc_has 's
 check "guard-probe-after-marker" "$(doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; echo $?)" "phase 0 step 5 must probe that the guard hook actually fires after marker creation (IC-226)"
 check "ci-shellcheck-pinned" "$(grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; echo $?)" "check.yml must pin shellcheck version and verify its SHA-256 checksum (IC-206)"
 check "ci-release-tag-match" "$(grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; echo $?)" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
+check "ci-cache-and-paths-ignore" "$(grep -qF 'paths-ignore:' "$ci_wf" && grep -qF 'actions/cache@' "$ci_wf"; echo $?)" "check.yml must skip state-only pushes with paths-ignore and cache the claude CLI install (IC-139)"
 if command -v node >/dev/null 2>&1; then
 	wf_out=$(node scripts/lint-workflow.mjs --selftest 2>&1)
 	wf_rc=$?
