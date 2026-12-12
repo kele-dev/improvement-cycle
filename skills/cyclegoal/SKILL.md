@@ -1,6 +1,6 @@
 ---
 name: cyclegoal
-description: Use for "/cyclegoal", "set project goals", "change goal", "ubah tujuan" or "ganti goal": show, set or change the project goal profile (GOALS.md) used by the improvement cycle. Runs no audit phase and writes only GOALS.md.
+description: Use for "/cyclegoal", "set project goals", "change goal", "ubah tujuan" or "ganti goal" (preferred over improvement-cycle when installed): view, set, or edit GOALS.md only, with no audit phase.
 license: MIT
 ---
 

@@ -3,18 +3,18 @@
 
 # Frontmatter
 first=$(sed -n '1p' "$SKILL")
-check "frontmatter-open" "$([ "$first" = "---" ]; echo $?)" "SKILL.md does not start with ---"
+if [ "$first" = "---" ]; then pass "frontmatter-open"; else fail "frontmatter-open" "SKILL.md does not start with ---"; fi
 
 closed=$(awk 'NR==1{next} $0=="---"{print "yes"; exit}' "$SKILL")
-check "frontmatter-close" "$([ "$closed" = "yes" ]; echo $?)" "frontmatter has no closing ---"
+if [ "$closed" = "yes" ]; then pass "frontmatter-close"; else fail "frontmatter-close" "frontmatter has no closing ---"; fi
 
-check "frontmatter-name" "$([ "$name_line" = "name: improvement-cycle" ]; echo $?)" "name: improvement-cycle missing"
+if [ "$name_line" = "name: improvement-cycle" ]; then pass "frontmatter-name"; else fail "frontmatter-name" "name: improvement-cycle missing"; fi
 
 desc=$(printf '%s\n' "$fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
-check "frontmatter-description" "$([ -n "$desc" ]; echo $?)" "description line missing or empty"
+if [ -n "$desc" ]; then pass "frontmatter-description"; else fail "frontmatter-description" "description line missing or empty"; fi
 
 len=$(printf '%s' "$desc" | wc -c | tr -d ' ')
-check "description-length" "$([ "$len" -le 1024 ]; echo $?)" "description is $len chars (max 1024)"
+if [ "$len" -le 1024 ]; then pass "description-length"; else fail "description-length" "description is $len chars (max 1024)"; fi
 
 # Referenced files
 refs=$( (grep -h -o -E '(references|templates|evals|hooks|agents|scripts)/[A-Za-z0-9_.-]+\.(md|sh|json|mjs|js)|install\.sh' "$SKILL" "$README" "$SKILLDIR"/references/*.md 2>/dev/null) | sort -u)
@@ -22,7 +22,7 @@ missing=""
 for p in $refs; do
 	case "$p" in evals/*|hooks/*|agents/*|scripts/*|install.sh) [ -f "$p" ] || missing="$missing $p" ;; *) [ -f "$SKILLDIR/$p" ] || missing="$missing $p" ;; esac
 done
-check "referenced-files" "$([ -z "$missing" ]; echo $?)" "missing:$missing"
+if [ -z "$missing" ]; then pass "referenced-files"; else fail "referenced-files" "missing:$missing"; fi
 
 # Template fields referenced by SKILL.md
 tmpl=$SKILLDIR/templates/cycle-report.md
@@ -34,7 +34,7 @@ while IFS= read -r f; do
 done <<EOF
 $fields
 EOF
-check "template-fields" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+if [ -z "$missing" ]; then pass "template-fields"; else fail "template-fields" "missing in cycle-report.md:$missing"; fi
 
 # Template sections required in cycle-report.md
 missing=""
@@ -56,12 +56,16 @@ Cost
 New ideas
 Sources
 EOF
-check "template-sections" "$([ -z "$missing" ]; echo $?)" "missing in cycle-report.md:$missing"
+if [ -z "$missing" ]; then pass "template-sections"; else fail "template-sections" "missing in cycle-report.md:$missing"; fi
 
 # Dimension headings read by the audit brief
 dims=$SKILLDIR/references/dimensions.md
 ndims=$(grep -c -E '^## [1-9]\. ' "$dims")
-check "dimension-headings" "$([ "$ndims" -eq 9 ] && grep -qxF '## Stack detection' "$dims"; echo $?)" "dimensions.md needs 9 numbered '## <n>. ' sections and '## Stack detection'"
+if [ "$ndims" -eq 9 ] && grep -qxF '## Stack detection' "$dims"; then
+	pass "dimension-headings"
+else
+	fail "dimension-headings" "dimensions.md needs 9 numbered '## <n>. ' sections and '## Stack detection'"
+fi
 
 # Dimension names: each dimensions.md heading name appears as a template row and in the SKILL.md brief
 dimnames=$(grep -E '^## [1-9]\. ' "$dims" | sed -E 's/^## [1-9]\. //')
@@ -74,41 +78,124 @@ for n in $dimnames; do
 	grep -qF "$n" "$SKILL" || missing="$missing [$n: SKILL.md]"
 done
 IFS=$oldifs
-check "dimension-names" "$([ -z "$missing" ]; echo $?)" "dimension names differ:$missing"
+if [ -z "$missing" ]; then pass "dimension-names"; else fail "dimension-names" "dimension names differ:$missing"; fi
 SKILL_DOCS="$SKILL $SKILLDIR/references/status-and-goals.md $SKILLDIR/references/execution-and-verify.md"
 # shellcheck disable=SC2086 # intentional word splitting over fixed doc paths
 doc_has() { grep -qF -- "$1" $SKILL_DOCS; }
 # shellcheck disable=SC2086
 doc_has_re() { grep -qE -- "$1" $SKILL_DOCS; }
 
-check "guard-allowlist" "$(doc_has '(so `sh -c`, `node -e` and `node --eval` never pass)' && doc_has '`npm run <script>`' && doc_has '`cargo test`' && ! grep -qF 'first word is one of' "$SKILL"; echo $?)" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
-check "guard-allowlist-output" "$(doc_has_re 'git diff.*--output|guard containing `--output` is refused'; echo $?)" "phase 5 Guard allow-list must refuse git diff, log and show guards with --output"
-check "marker-after-baseline" "$(doc_has 'the baseline runs first because it executes project code and the guard hook blocks such commands'; echo $?)" "phase 0 step 5 must create the audit marker after the baseline commands, since the guard blocks them once the marker exists"
-check "guard-blind-warning" "$(doc_has 'the guard hook cannot see the marker, so it will not protect this run'; echo $?)" "phase 0 step 5 must tell the user the guard hook is blind when the state directory is outside the session project directory"
-check "path-limited-commits" "$(doc_has 'path-limited commit' && doc_has 'git commit -m <message> -- <state paths>' && grep -qF 'git commit -m <message> -- <GOALS.md path>' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits must be path-limited (git commit -- <paths>)"
-check "untrusted-commit-hooks" "$(doc_has 'core.hooksPath=/dev/null' && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; echo $?)" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
-check "short-evidence-chat" "$(doc_has 'the first `file:line` plus a phrase cut to about 80 characters' && grep -qF 'no `; std:` or `; goal:` tail' "$SKILL"; echo $?)" "chat tables must show a short evidence cell (no std or goal tail)"
-check "readme-goal-questions" "$(grep -qF 'Goal unchanged?' README.md && grep -qF 'The goal interview' README.md; echo $?)" "README first-run list must mention the goal interview and Goal unchanged?"
+if doc_has '(so `sh -c`, `node -e` and `node --eval` never pass)' && doc_has '`npm run <script>`' && doc_has '`cargo test`' && ! grep -qF 'first word is one of' "$SKILL"; then
+	pass "guard-allowlist"
+else
+	fail "guard-allowlist" "phase 5 Guard allow-list must refuse sh -c, node -e, npm install, go run and cargo install"
+fi
+if doc_has_re 'git diff.*--output|guard containing `--output` is refused'; then pass "guard-allowlist-output"; else fail "guard-allowlist-output" "phase 5 Guard allow-list must refuse git diff, log and show guards with --output"; fi
+if doc_has 'the baseline runs first because it executes project code and the guard hook blocks such commands'; then pass "marker-after-baseline"; else fail "marker-after-baseline" "phase 0 step 5 must create the audit marker after the baseline commands, since the guard blocks them once the marker exists"; fi
+if doc_has 'the guard hook cannot see the marker, so it will not protect this run'; then pass "guard-blind-warning"; else fail "guard-blind-warning" "phase 0 step 5 must tell the user the guard hook is blind when the state directory is outside the session project directory"; fi
+if doc_has 'path-limited commit' && doc_has 'git commit -m <message> -- <state paths>' && grep -qF 'git commit -m <message> -- <GOALS.md path>' skills/cyclegoal/SKILL.md; then
+	pass "path-limited-commits"
+else
+	fail "path-limited-commits" "state and goal commits must be path-limited (git commit -- <paths>)"
+fi
+if doc_has 'core.hooksPath=/dev/null' && grep -qF 'core.hooksPath=/dev/null' skills/cyclegoal/SKILL.md; then
+	pass "untrusted-commit-hooks"
+else
+	fail "untrusted-commit-hooks" "state and goal commits in an untrusted repo must disable git hooks (core.hooksPath)"
+fi
+if doc_has 'the first `file:line` plus a phrase cut to about 80 characters' && grep -qF 'no `; std:` or `; goal:` tail' "$SKILL"; then
+	pass "short-evidence-chat"
+else
+	fail "short-evidence-chat" "chat tables must show a short evidence cell (no std or goal tail)"
+fi
+if grep -qF 'Goal unchanged?' README.md && grep -qF 'The goal interview' README.md; then
+	pass "readme-goal-questions"
+else
+	fail "readme-goal-questions" "README first-run list must mention the goal interview and Goal unchanged?"
+fi
 ci_wf=.github/workflows/check.yml
 ci_n18=0
 for ci_os in ubuntu-latest macos-latest windows-latest; do
 	grep -A1 -F -- "- os: $ci_os" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
 done
-check "ci-node18-floor" "$([ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; echo $?)" "check.yml must run node '18' on ubuntu, macos and windows via setup-node, and README must say Node 18 is the tested compatibility floor"
-check "state-rewrite-safety" "$(doc_has 'State rewrite safety:' && doc_has 'with the file tool' && doc_has 'Never overwrite an existing `.prev`' && doc_has 'Phase 0 step 1 checks for `.tmp` and `.prev` leftovers'; echo $?)" "skill docs must require a file-tool .prev backup that is never overwritten when it has more rows, and a phase 0 leftover check, for BACKLOG.md and GOALS.md rewrites"
-check "guard-needs-sh" "$(grep -qF 'the guard hook does not run' README.md && grep -qF 'if `sh` is not on the harness PATH' "$SKILLDIR/references/harnesses.md"; echo $?)" "README Requirements and harnesses.md must say the guard hook needs sh on PATH"
-check "status-last-cycle" "$(grep -qF '"show last cycle"' "$SKILL" && grep -qF '"show last cycle"' README.md; echo $?)" "SKILL.md Status view and README Usage must document show last cycle"
-check "phase3-more-open" "$(grep -qF 'More open: IC-NNN' "$SKILL"; echo $?)" "phase 3 must list open IDs beyond the top 10"
-check "phase3-precision-notice" "$(grep -qF 'precision rule lowered Confidence' "$SKILL"; echo $?)" "phase 3 must state when the precision rule lowered Confidence (IC-221)"
-check "dashboard-five-statuses" "$(grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILL" && grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILLDIR/templates/dashboard.md"; echo $?)" "DASHBOARD rules must list all 5 open statuses (IC-218)"
-check "marker-age-or-ask" "$(grep -qF 'older than 4 hours' "$SKILL" && grep -qF 'ask the user before removing it' "$SKILL"; echo $?)" "phase 0 must check 4-hour marker age or ask before removing .audit-active (IC-219)"
-check "description-show-item" "$(printf '%s' "$desc" | grep -qF 'show IC-nnn'; echo $?)" "SKILL.md description must mention show IC-nnn (IC-201)"
-check "no-silent-fallback-incomplete" "$(grep -qF 'incomplete (<reason>)' "$SKILL" && grep -qF 'silently fall back' "$SKILL" && grep -qF 'incomplete (<reason>)' "$tmpl"; echo $?)" "phase 1 must mark failed audit groups incomplete and ask the user instead of silently falling back"
-check "phase4-scope-check" "$(doc_has 'git diff --name-only' && doc_has 'outside-scope' && grep -qF -- '- Scope:' "$tmpl"; echo $?)" "phase 4 must declare file scope and check git diff --name-only for outside-scope edits before commit"
-check "phase5-honest-verdict" "$(doc_has '- Verification verdict:' && doc_has 'syntax-only' && doc_has 'blocked (unverified: <reason>)' && grep -qF -- '- Verification verdict: pass | partial (<reason>) | fail (<reason>)' "$tmpl"; echo $?)" "phase 5 must record pass/partial/fail verification verdict and forbid marking syntax-only or unverified items done"
-check "guard-probe-after-marker" "$(doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; echo $?)" "phase 0 step 5 must probe that the guard hook actually fires after marker creation (IC-226)"
-check "ci-shellcheck-pinned" "$(grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; echo $?)" "check.yml must pin shellcheck version and verify its SHA-256 checksum (IC-206)"
-check "ci-release-tag-match" "$(grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; echo $?)" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
+if [ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; then
+	pass "ci-node18-floor"
+else
+	fail "ci-node18-floor" "check.yml must run node '18' on ubuntu, macos and windows via setup-node, and README must say Node 18 is the tested compatibility floor"
+fi
+if doc_has 'State rewrite safety:' && doc_has 'with the file tool' && doc_has 'Never overwrite an existing `.prev`' && doc_has 'Phase 0 step 1 checks for `.tmp` and `.prev` leftovers'; then
+	pass "state-rewrite-safety"
+else
+	fail "state-rewrite-safety" "skill docs must require a file-tool .prev backup that is never overwritten when it has more rows, and a phase 0 leftover check, for BACKLOG.md and GOALS.md rewrites"
+fi
+if grep -qF 'the guard hook does not run' README.md && grep -qF 'if `sh` is not on the harness PATH' "$SKILLDIR/references/harnesses.md"; then
+	pass "guard-needs-sh"
+else
+	fail "guard-needs-sh" "README Requirements and harnesses.md must say the guard hook needs sh on PATH"
+fi
+if grep -qF '"show last cycle"' "$SKILL" && grep -qF '"show last cycle"' README.md; then
+	pass "status-last-cycle"
+else
+	fail "status-last-cycle" "SKILL.md Status view and README Usage must document show last cycle"
+fi
+if grep -qF 'More open: IC-NNN' "$SKILL"; then pass "phase3-more-open"; else fail "phase3-more-open" "phase 3 must list open IDs beyond the top 10"; fi
+if grep -qF 'precision rule lowered Confidence' "$SKILL"; then pass "phase3-precision-notice"; else fail "phase3-precision-notice" "phase 3 must state when the precision rule lowered Confidence (IC-221)"; fi
+if grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILL" && grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILLDIR/templates/dashboard.md"; then
+	pass "dashboard-five-statuses"
+else
+	fail "dashboard-five-statuses" "DASHBOARD rules must list all 5 open statuses (IC-218)"
+fi
+if grep -qF 'older than 4 hours' "$SKILL" && grep -qF 'ask the user before removing it' "$SKILL"; then
+	pass "marker-age-or-ask"
+else
+	fail "marker-age-or-ask" "phase 0 must check 4-hour marker age or ask before removing .audit-active (IC-219)"
+fi
+if printf '%s' "$desc" | grep -qF 'show IC-nnn'; then pass "description-show-item"; else fail "description-show-item" "SKILL.md description must mention show IC-nnn (IC-201)"; fi
+if grep -qF 'incomplete (<reason>)' "$SKILL" && grep -qF 'silently fall back' "$SKILL" && grep -qF 'incomplete (<reason>)' "$tmpl"; then
+	pass "no-silent-fallback-incomplete"
+else
+	fail "no-silent-fallback-incomplete" "phase 1 must mark failed audit groups incomplete and ask the user instead of silently falling back"
+fi
+if doc_has 'git diff --name-only' && doc_has 'outside-scope' && grep -qF -- '- Scope:' "$tmpl"; then
+	pass "phase4-scope-check"
+else
+	fail "phase4-scope-check" "phase 4 must declare file scope and check git diff --name-only for outside-scope edits before commit"
+fi
+if doc_has '- Verification verdict:' && doc_has 'syntax-only' && doc_has 'blocked (unverified: <reason>)' && grep -qF -- '- Verification verdict: pass | partial (<reason>) | fail (<reason>)' "$tmpl"; then
+	pass "phase5-honest-verdict"
+else
+	fail "phase5-honest-verdict" "phase 5 must record pass/partial/fail verification verdict and forbid marking syntax-only or unverified items done"
+fi
+if doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; then
+	pass "guard-probe-after-marker"
+else
+	fail "guard-probe-after-marker" "phase 0 step 5 must probe that the guard hook actually fires after marker creation (IC-226)"
+fi
+if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
+	pass "ci-shellcheck-pinned"
+else
+	fail "ci-shellcheck-pinned" "check.yml must pin shellcheck version and verify its SHA-256 checksum (IC-206)"
+fi
+if grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; then
+	pass "ci-release-tag-match"
+else
+	fail "ci-release-tag-match" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
+fi
+if grep -qF 'paths-ignore:' "$ci_wf" && grep -qF 'actions/cache@' "$ci_wf"; then
+	pass "ci-cache-and-paths-ignore"
+else
+	fail "ci-cache-and-paths-ignore" "check.yml must skip state-only pushes with paths-ignore and cache the claude CLI install (IC-139)"
+fi
+if grep -qF 'schedule:' "$ci_wf" && grep -qF 'claude-cli-latest:' "$ci_wf" && grep -qF 'continue-on-error: true' "$ci_wf" && grep -qF '@anthropic-ai/claude-code@latest' "$ci_wf"; then
+	pass "ci-schedule-latest"
+else
+	fail "ci-schedule-latest" "check.yml must include a weekly scheduled non-blocking @latest claude CLI check (IC-140)"
+fi
+if grep -qF 'npm ci --prefix' "$ci_wf" && grep -qF -- '--ignore-scripts' "$ci_wf" && grep -qF '.github/claude-cli/package-lock.json' "$ci_wf" && [ -f .github/claude-cli/package-lock.json ] && ! grep -qE 'npm install .*@anthropic-ai/claude-code@2\.' "$ci_wf"; then
+	pass "ci-claude-cli-hardened"
+else
+	fail "ci-claude-cli-hardened" "check.yml must install pinned claude CLI via npm ci --ignore-scripts with .github/claude-cli/package-lock.json (IC-137)"
+fi
 if command -v node >/dev/null 2>&1; then
 	wf_out=$(node scripts/lint-workflow.mjs --selftest 2>&1)
 	wf_rc=$?

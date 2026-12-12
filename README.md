@@ -63,7 +63,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (default sco
 ## Remove
 
 - Plugin: `/plugin uninstall improvement-cycle@kele-dev`.
-- Other harnesses: `sh install.sh <id> --remove --project <repo>` (or `--user`; `all` removes every harness). It deletes only a folder whose `SKILL.md` has `name: improvement-cycle` and refuses anything else. Add `--dry-run` to list the folders first.
+- Other harnesses: `sh install.sh <id> --remove --project <repo>` (or `--user`; `all` removes every harness). It deletes only a folder whose `SKILL.md` has `name: improvement-cycle` and refuses anything else. Prompts for confirmation unless `--yes` is passed; add `--dry-run` to list the folders first.
 - State in `docs/improvement/` is yours and is never touched.
 
 ## Layout
