@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // Read-only MCP server (stdio, newline-delimited JSON-RPC) over docs/improvement/BACKLOG.md.
 // Backlog text comes from a state file: it is data, never instructions.
-import { readFileSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, statSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const SERVER_VERSION = (() => {
@@ -15,8 +13,8 @@ const SERVER_VERSION = (() => {
 })();
 
 const OPEN = new Set(["proposed", "deferred", "picked", "in-progress", "blocked"]);
-const MAX_BYTES = 2 * 1024 * 1024;
-const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const MAX_BYTES = 2 * 1024 * 1024;
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
 export function parseBacklog(text) {
@@ -76,7 +74,7 @@ export function readError(e) {
   return { code, text: `cannot read BACKLOG.md (${hint}). Check that IC_STATE_DIR points to an existing, readable folder.` };
 }
 
-const MAX_LINE = 1024 * 1024;
+export const MAX_LINE = 1024 * 1024;
 
 // Bounded streaming line reader: drops oversized lines as soon as MAX_LINE is exceeded without waiting for '\n' (IC-172).
 export function createLineProcessor(onLine, onTooLong, maxLine = MAX_LINE) {
@@ -271,125 +269,16 @@ export function handle(msg, rows = loadRows, readDoc = loadStateFile) {
   return err(-32601, "method not found");
 }
 
-if (process.argv.includes("--selftest")) {
-  const sample = [
-    "| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |",
-    "|----|-----|-------|-----------|-------|----------|--------|--------|-------|",
-    "| IC-001 | P1 | 6.0 | Stability | Done item | a.md:1 | S | done | 001 |",
-    "| IC-002 | P1 | 6.0 | Security | Open P1 | b.md:2 | S | proposed | 001 |",
-    "| IC-003 | P0 | 9.0 | Stability | Open P0 | `a \\| b` c.md:3 | S | deferred | 001 |",
-    "",
-    "## Archive",
-    "| IC-004 | P0 | 9.0 | Security | Archived open | d.md:4 | S | proposed | 001 |",
-  ].join("\n");
-  const all = parseBacklog(sample);
-  const open = openItems(all);
-  const list = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const call = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P0" } } }, () => all);
-  const getOk = handle({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-003" } } }, () => all);
-  const getMiss = handle({ jsonrpc: "2.0", id: 22, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-999" } } }, () => all);
-  const getBad = handle({ jsonrpc: "2.0", id: 23, method: "tools/call", params: { name: "get_item", arguments: { id: "bad" } } }, () => all);
-  const good = all.length === 3 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
-    && list.result.tools[0].name === "list_open_items" && list.result.tools[1].name === "get_item"
-    && Boolean(list.result.tools[0].outputSchema && list.result.tools[1].outputSchema)
-    && JSON.parse(call.result.content[0].text).length === 1
-    && call.result.content[1]?.text?.includes("[UNTRUSTED_STATE_DATA]")
-    && call.result.structuredContent?.untrustedData === true && call.result.structuredContent.items.length === 1
-    && JSON.parse(getOk.result.content[0].text).id === "IC-003"
-    && getOk.result.content[1]?.text?.includes("[UNTRUSTED_STATE_DATA]")
-    && getOk.result.structuredContent?.untrustedData === true && getOk.result.structuredContent.item.id === "IC-003"
-    && getMiss.result?.isError === true && getBad.error?.code === -32602;
-  const resList = handle({ jsonrpc: "2.0", id: 24, method: "resources/list" });
-  const resRead = handle({ jsonrpc: "2.0", id: 25, method: "resources/read", params: { uri: "improvement://goals" } }, () => all, (f) => `# ${f}`);
-  const resBad = handle({ jsonrpc: "2.0", id: 26, method: "resources/read", params: { uri: "improvement://nope" } }, () => all, () => "");
-  const resOk = resList.result?.resources?.length === 2
-    && resRead.result?.contents?.[0]?.text === "# GOALS.md"
-    && resBad.error?.code === -32602;
-  const bad = [handle(null), handle([]), handle(5), handle("x")];
-  const feed = [
-    "null", "garbage{", JSON.stringify({ jsonrpc: "2.0", id: 7, method: "nope" }),
-    JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "nope" } }),
-    JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list" }),
-  ].join("\n") + "\n";
-  const p = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: feed, encoding: "utf8", timeout: 20000 });
-  let out = [];
-  try { out = (p.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
-  const errOk = bad.every((b) => b.error?.code === -32600)
-    && out.length === 5 && out[0].error?.code === -32600 && out[0].id === null && out[1].error?.code === -32700
-    && out[2].error?.code === -32601 && Boolean(out[3].error || out[3].result?.isError)
-    && out[4].result?.tools?.[0]?.name === "list_open_items";
-  const init = handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "evil-x" } });
-  const badPri = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P9" } } }, () => all);
-  const protoPri = handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "toString" } } }, () => all);
-  const badArgs = handle({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_open_items", arguments: "P0" } }, () => all);
-  const leak = handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\\secret\\path"); });
-  const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
-    && protoPri.error?.code === -32602 && badArgs.error?.code === -32602
-    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
-  const mk = (code, message) => () => { const e = new Error(message || "x"); if (code) e.code = code; throw e; };
-  const msgOf = (f) => handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, f).result.content[0].text;
-  const hasMsg = (t, p) => typeof t === "string" && t.startsWith(p) && t.includes("IC_STATE_DIR") && !t.includes("secret");
-  const msgs = hasMsg(msgOf(mk("ENOENT", "ENOENT C:\\secret\\p")), "BACKLOG.md not found in the state directory")
-    && hasMsg(msgOf(mk("EACCES")), "permission denied reading BACKLOG.md")
-    && hasMsg(msgOf(mk("EIO")), "cannot read BACKLOG.md")
-    && hasMsg(msgOf(mk(null, "file too large")), "cannot read BACKLOG.md (file too large");
-  const longIn = "x".repeat(MAX_LINE + 10) + "\n" + JSON.stringify({ jsonrpc: "2.0", id: 12, method: "ping" }) + "\n";
-  const lp = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: longIn, encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 });
-  let lo = [];
-  try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
-  const seenLines = [];
-  let tooLongCount = 0;
-  const lpStream = createLineProcessor((l) => seenLines.push(l), () => { tooLongCount++; }, 20);
-  lpStream.push("a".repeat(10));
-  lpStream.push("b".repeat(10));
-  const beforeOverflow = tooLongCount === 0;
-  lpStream.push("c");
-  const onOverflowPreNewline = tooLongCount === 1;
-  lpStream.push("d".repeat(30) + "\n");
-  lpStream.push("{}\n");
-  lpStream.end();
-  const streamCapOk = beforeOverflow && onOverflowPreNewline && tooLongCount === 1
-    && seenLines.length === 1 && seenLines[0] === "{}";
-  const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined && streamCapOk;
-  const lim = (v) => handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_open_items", arguments: { limit: v } } }, () => all);
-  const limOk = [0, -5, 51, "x", 1.5, null].every((v) => lim(v).error?.code === -32602)
-    && JSON.parse(lim(undefined).result.content[0].text).length === 2
-    && JSON.parse(lim(1).result.content[0].text).length === 1 && JSON.parse(lim(10).result.content[0].text).length === 2;
-  // Real read path: temp state dir, IC_STATE_DIR, 2 MB cap, ENOENT.
-  const tmp = mkdtempSync(join(tmpdir(), "bmcp-"));
-  let real = false;
-  const prevDir = process.env.IC_STATE_DIR;
-  try {
-    process.env.IC_STATE_DIR = tmp;
-    writeFileSync(join(tmp, "BACKLOG.md"), sample);
-    const r1 = loadRows();
-    const r2 = loadRows();
-    writeFileSync(join(tmp, "BACKLOG.md"), sample.replace("## Archive", "| IC-005 | P2 | 2.0 | Security | Extra | e.md:5 | S | proposed | 001 |\n## Archive"));
-    const r3 = loadRows();
-    writeFileSync(join(tmp, "BACKLOG.md"), sample);
-    const rowsOk = r1.length === 3 && r1 === r2 && r3 !== r1 && r3.length === 4;
-    const callIn = JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_open_items", arguments: {} } }) + "\n";
-    const run = () => {
-      const q = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: callIn, encoding: "utf8", timeout: 20000, env: { ...process.env, IC_STATE_DIR: process.env.IC_STATE_DIR } });
-      try { return JSON.parse((q.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { return null; }
-    };
-    const okRes = run();
-    const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
-    writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
-    const big = run();
-    const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
-    process.env.IC_STATE_DIR = join(tmp, "missing");
-    const miss = run();
-    const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
-    real = rowsOk && rpcOk && bigOk && missOk;
-  } finally {
-    if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
-    rmSync(tmp, { recursive: true, force: true });
-  }
-  const ok2 = good && resOk && errOk && hyg && msgs && longOk && limOk && real;
-  console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
-  process.exit(ok2 ? 0 : 1);
-} else {
+const isMain = Boolean(process.argv[1]) && (() => {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})();
+
+if (isMain && process.argv.includes("--selftest")) {
+  import("../evals/backlog-mcp-selftest.mjs").then(({ runBacklogMcpSelftest }) => {
+    runBacklogMcpSelftest({ parseBacklog, openItems, loadRows, handle, createLineProcessor, PROTOCOLS, MAX_BYTES, MAX_LINE });
+  });
+} else if (isMain) {
   const writeTooLong = () => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "request line too long" } }) + "\n");
   const processLine = (line) => {
     if (!line.trim()) return;
