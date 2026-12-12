@@ -71,13 +71,28 @@ check "harness-neutral" "$([ -z "$neutral" ]; echo $?)" "Claude-only names found
 
 # Harness table: install.sh (all_harnesses=) is the single list (harness_ids/harness_count from check-skill.sh);
 # harnesses.md needs one row per id and README.md needs an install row per id.
+# Match each harness id as a whole lowercase word in the first table cell (avoid substring false positives; IC-232).
+harnesses_md_has_id() {
+	awk -F'|' -v id="$2" '
+		/^\| / {
+			n = split(tolower($2), words, /[ \t]+/)
+			for (i = 1; i <= n; i++) if (words[i] == id) found = 1
+		}
+		END { exit !found }
+	' "$1"
+}
 table_ok=0
 [ "$harness_count" -gt 0 ] || table_ok=1
 for h in $harness_ids; do
-	sed -n 's/^| \([^|]*\) |.*/\1/p' "$SKILLDIR/references/harnesses.md" | tr 'A-Z' 'a-z' | tr -d ' ' | grep -q -F "$h" || { table_ok=1; table_why="$table_why harnesses.md:$h"; }
+	harnesses_md_has_id "$SKILLDIR/references/harnesses.md" "$h" || { table_ok=1; table_why="$table_why harnesses.md:$h"; }
 	grep -q -F "sh install.sh $h --project" "$README" || { table_ok=1; table_why="$table_why README.md:$h"; }
 done
-check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables:${table_why:-}"
+printf '| Sample |\n| GitHub Copilot |\n' > "$root/harnesses-decoy.md"
+if harnesses_md_has_id "$root/harnesses-decoy.md" amp || ! harnesses_md_has_id "$root/harnesses-decoy.md" copilot; then
+	table_ok=1
+	table_why="$table_why substring-decoy"
+fi
+check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables or substring match leaked:${table_why:-}"
 
 # Frontmatter name equals skill folder name
 check "name-matches-folder" "$([ "$name_line" = "name: $(basename "$SKILLDIR")" ]; echo $?)" "frontmatter name is '$name_line'"
