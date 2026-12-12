@@ -1,4 +1,4 @@
-# shellcheck shell=sh disable=SC2154
+# shellcheck shell=sh disable=SC2154,SC2319
 # Checks for the scenario fixtures, benchmark scorer and backlog band consistency.
 
 # Scenario fixture generator runs in a fresh dir and exits 0

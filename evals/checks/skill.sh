@@ -1,4 +1,4 @@
-# shellcheck shell=sh disable=SC2154
+# shellcheck shell=sh disable=SC2154,SC2319
 # Checks for the SKILL.md frontmatter, referenced files, cycle-report template and dimension names.
 
 # Frontmatter

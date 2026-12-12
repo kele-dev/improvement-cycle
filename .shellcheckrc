@@ -1,2 +1,1 @@
-# The checks use "$([ cond ]; echo $?)" on purpose: $? is read right after the test.
-disable=SC2319
+# Repo-wide ShellCheck configuration; rule disables are scoped per file (IC-144).

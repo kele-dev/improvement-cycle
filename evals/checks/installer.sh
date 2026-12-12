@@ -1,4 +1,4 @@
-# shellcheck shell=sh disable=SC2154
+# shellcheck shell=sh disable=SC2154,SC2319
 # Checks for install.sh: dry-run, copies, user install, failure rollback and remove.
 
 # Installer checks (all temp dirs live under shared $root from check-skill.sh)
