@@ -4,7 +4,6 @@
 import { readFileSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -70,6 +69,54 @@ export function readError(e) {
 }
 
 const MAX_LINE = 1024 * 1024;
+
+// Bounded streaming line reader: drops oversized lines as soon as MAX_LINE is exceeded without waiting for '\n' (IC-172).
+export function createLineProcessor(onLine, onTooLong, maxLine = MAX_LINE) {
+  let buf = "";
+  let skipping = false;
+  const push = (chunk) => {
+    let start = 0;
+    while (start < chunk.length) {
+      const nl = chunk.indexOf("\n", start);
+      if (nl === -1) {
+        const tail = chunk.slice(start);
+        if (!skipping) {
+          if (buf.length + tail.length > maxLine) {
+            buf = "";
+            skipping = true;
+            onTooLong();
+          } else {
+            buf += tail;
+          }
+        }
+        return;
+      }
+      const seg = chunk.slice(start, nl);
+      if (skipping) {
+        skipping = false;
+        buf = "";
+      } else if (buf.length + seg.length > maxLine) {
+        buf = "";
+        onTooLong();
+      } else {
+        const line = (buf + seg).replace(/\r$/, "");
+        buf = "";
+        onLine(line);
+      }
+      start = nl + 1;
+    }
+  };
+  const end = () => {
+    if (!skipping && buf) {
+      const line = buf.replace(/\r$/, "");
+      buf = "";
+      onLine(line);
+    }
+    buf = "";
+    skipping = false;
+  };
+  return { push, end };
+}
 
 const ITEM_SCHEMA = {
   type: "object",
@@ -282,7 +329,20 @@ if (process.argv.includes("--selftest")) {
   const lp = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: longIn, encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 });
   let lo = [];
   try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
-  const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined;
+  const seenLines = [];
+  let tooLongCount = 0;
+  const lpStream = createLineProcessor((l) => seenLines.push(l), () => { tooLongCount++; }, 20);
+  lpStream.push("a".repeat(10));
+  lpStream.push("b".repeat(10));
+  const beforeOverflow = tooLongCount === 0;
+  lpStream.push("c");
+  const onOverflowPreNewline = tooLongCount === 1;
+  lpStream.push("d".repeat(30) + "\n");
+  lpStream.push("{}\n");
+  lpStream.end();
+  const streamCapOk = beforeOverflow && onOverflowPreNewline && tooLongCount === 1
+    && seenLines.length === 1 && seenLines[0] === "{}";
+  const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined && streamCapOk;
   const lim = (v) => handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_open_items", arguments: { limit: v } } }, () => all);
   const limOk = [0, -5, 51].every((v) => lim(v).error?.code === -32602)
     && lim("x").result?.isError !== true && JSON.parse(lim("x").result.content[0].text).length === 2
@@ -317,13 +377,9 @@ if (process.argv.includes("--selftest")) {
   console.log(ok2 ? `selftest OK: ${open.length} open of ${all.length} rows, error paths handled` : "selftest FAILED");
   process.exit(ok2 ? 0 : 1);
 } else {
-  process.stdout.on("error", () => process.exit(0));
-  process.stdin.on("error", () => { process.stderr.write("backlog-mcp: stdin error\n"); process.exit(1); });
-  const rl = createInterface({ input: process.stdin });
-  rl.on("error", () => { process.stderr.write("backlog-mcp: input error\n"); process.exit(1); });
-  rl.on("line", (line) => {
+  const writeTooLong = () => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "request line too long" } }) + "\n");
+  const processLine = (line) => {
     if (!line.trim()) return;
-    if (line.length > MAX_LINE) { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "request line too long" } }) + "\n"); return; }
     let m;
     try { m = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n"); return; }
     let r;
@@ -333,5 +389,11 @@ if (process.argv.includes("--selftest")) {
         : { jsonrpc: "2.0", id: obj ? m.id : null, error: { code: -32603, message: "internal error" } };
     }
     if (r) process.stdout.write(JSON.stringify(r) + "\n");
-  });
+  };
+  process.stdout.on("error", () => process.exit(0));
+  process.stdin.on("error", () => { process.stderr.write("backlog-mcp: stdin error\n"); process.exit(1); });
+  process.stdin.setEncoding("utf8");
+  const reader = createLineProcessor(processLine, writeTooLong);
+  process.stdin.on("data", (chunk) => reader.push(chunk));
+  process.stdin.on("end", () => reader.end());
 }
