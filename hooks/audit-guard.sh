@@ -21,14 +21,22 @@ if [ -z "$proj_dir" ]; then
 fi
 marker="$proj_dir/docs/improvement/.audit-active"
 [ -e "$marker" ] || exit 0
-# Fast Node engine (Node 18+, zero deps): handles JSON, policy, logging and stale check in one process.
+# Fast Node engine (Node 18+, zero deps): exec replaces sh in 1 process (faster than multi-fork sh fallback; IC-119).
 if command -v node >/dev/null 2>&1; then
-	here=$(cd "$(dirname "$0")" && pwd)
+	case $0 in
+		*/*) here=${0%/*}; [ -n "$here" ] || here=/ ;;
+		*) here=. ;;
+	esac
 	if [ -f "$here/audit-guard.mjs" ]; then
 		fs_marker=$marker
-		if command -v cygpath >/dev/null 2>&1; then
-			fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
-		fi
+		case $marker in
+			[A-Za-z]:/*) ;;
+			*)
+				if command -v cygpath >/dev/null 2>&1; then
+					fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
+				fi
+				;;
+		esac
 		GUARD_PROJ_DIR="$proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
 	fi
 fi
