@@ -67,14 +67,19 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ${{ runner.temp }}/claude-cli
-          key: ${{ runner.os }}-node${{ matrix.node }}-claude-2.1.325
+          key: ${{ runner.os }}-node${{ matrix.node }}-claude-2.1.325-${{ hashFiles('.github/claude-cli/package-lock.json') }}
       - name: claude CLI (pinned, for plugin validate)
         if: matrix.strict == '1'
         run: |
           if [ "${{ steps.cache-claude.outputs.cache-hit }}" != 'true' ]; then
-            npm install --prefix "${{ runner.temp }}/claude-cli" @anthropic-ai/claude-code@2.1.325
+            mkdir -p "${{ runner.temp }}/claude-cli/bin"
+            cp .github/claude-cli/package.json .github/claude-cli/package-lock.json "${{ runner.temp }}/claude-cli/"
+            npm ci --prefix "${{ runner.temp }}/claude-cli" --ignore-scripts --no-audit --no-fund
+            printf '%s\n' '#!/bin/sh' 'here=$(cd "$(dirname "$0")" && pwd)' 'exec node "$here/../node_modules/@anthropic-ai/claude-code/cli-wrapper.cjs" "$@"' > "${{ runner.temp }}/claude-cli/bin/claude"
+            printf '%s\r\n' '@node "%~dp0..\node_modules\@anthropic-ai\claude-code\cli-wrapper.cjs" %*' > "${{ runner.temp }}/claude-cli/bin/claude.cmd"
+            chmod +x "${{ runner.temp }}/claude-cli/bin/claude"
           fi
-          echo "${{ runner.temp }}/claude-cli/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "${{ runner.temp }}/claude-cli/bin" >> "$GITHUB_PATH"
       - name: shell syntax
         run: |
           git ls-files '*.sh' | while IFS= read -r f; do sh -n "$f" || exit 1; done
@@ -126,5 +131,5 @@ jobs:
         run: |
           latest=$(npm view @anthropic-ai/claude-code version)
           echo "pinned=2.1.325 latest=$latest"
-          npm install --prefix "$RUNNER_TEMP/claude-latest" @anthropic-ai/claude-code@latest
-          "$RUNNER_TEMP/claude-latest/node_modules/.bin/claude" plugin validate .
+          npm install --prefix "$RUNNER_TEMP/claude-latest" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@latest
+          node "$RUNNER_TEMP/claude-latest/node_modules/@anthropic-ai/claude-code/cli-wrapper.cjs" plugin validate .

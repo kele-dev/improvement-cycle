@@ -111,6 +111,11 @@ check "ci-shellcheck-pinned" "$(grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep 
 check "ci-release-tag-match" "$(grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; echo $?)" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
 check "ci-cache-and-paths-ignore" "$(grep -qF 'paths-ignore:' "$ci_wf" && grep -qF 'actions/cache@' "$ci_wf"; echo $?)" "check.yml must skip state-only pushes with paths-ignore and cache the claude CLI install (IC-139)"
 check "ci-schedule-latest" "$(grep -qF 'schedule:' "$ci_wf" && grep -qF 'claude-cli-latest:' "$ci_wf" && grep -qF 'continue-on-error: true' "$ci_wf" && grep -qF '@anthropic-ai/claude-code@latest' "$ci_wf"; echo $?)" "check.yml must include a weekly scheduled non-blocking @latest claude CLI check (IC-140)"
+if grep -qF 'npm ci --prefix' "$ci_wf" && grep -qF -- '--ignore-scripts' "$ci_wf" && grep -qF '.github/claude-cli/package-lock.json' "$ci_wf" && [ -f .github/claude-cli/package-lock.json ] && ! grep -qE 'npm install .*@anthropic-ai/claude-code@2\.' "$ci_wf"; then
+	pass "ci-claude-cli-hardened"
+else
+	fail "ci-claude-cli-hardened" "check.yml must install pinned claude CLI via npm ci --ignore-scripts with .github/claude-cli/package-lock.json (IC-137)"
+fi
 if command -v node >/dev/null 2>&1; then
 	wf_out=$(node scripts/lint-workflow.mjs --selftest 2>&1)
 	wf_rc=$?
