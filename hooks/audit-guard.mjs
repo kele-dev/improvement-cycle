@@ -32,6 +32,11 @@ function makeNotice(msg) {
 const SHELL_TOOLS = new Set([
 	'bash', 'shell', 'run_shell_command', 'exec_command', 'terminal', 'run_command', 'beforeshellexecution',
 ]);
+const READ_ONLY_TOOLS = new Set([
+	'read', 'grep', 'glob', 'ls', 'view', 'webfetch', 'websearch', 'toolsearch',
+	'taskoutput', 'todoread', 'listmcpresourcestool', 'readmcpresourcetool', 'askuserquestion',
+	'read_file', 'search_web',
+]);
 
 function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {
 	const t = String(rawTool || '').replace(/\n/g, ' ').trim();
@@ -492,6 +497,9 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 		loggedOpen = true;
 	}
 
+	if (tool && READ_ONLY_TOOLS.has(tool.toLowerCase())) {
+		return { code: 0, stdout, stderr: '' };
+	}
 	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
 		const normBase = normPath(baseDir).replace(/\/$/, '');
 		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');

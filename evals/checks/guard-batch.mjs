@@ -294,6 +294,12 @@ try {
 		[2, { tool_name: 'write_file', tool_input: { path: 'src/a.js' } }],
 		[0, { tool_name: 'write_file', tool_input: { path: 'docs/improvement/BACKLOG.md' } }],
 		[2, { tool_name: 'exec_command', tool_input: { cmd: 'rm -rf src' } }],
+		// IC-230: Additional write-capable tools and read-only allowlist
+		[2, { tool_name: 'Patch', tool_input: { file_path: 'src/a.js' } }],
+		[0, { tool_name: 'Patch', tool_input: { file_path: 'docs/improvement/BACKLOG.md' } }],
+		[2, { tool_name: 'ApplyPatch', tool_input: { patch: '*** Update File: src/a.js' } }],
+		[2, { tool_name: 'DeleteFile', tool_input: { file_path: 'src/a.js' } }],
+		[0, { tool_name: 'Read', tool_input: { file_path: 'src/a.js' } }],
 	];
 	for (const [, obj] of fileCases) {
 		reqs.push({ payload: JSON.stringify(obj), projDir: proj });
