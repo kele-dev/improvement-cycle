@@ -28,15 +28,23 @@ std_age_days() { # std_age_days <YYYY-MM-DD> <YYYY-MM-DD>: whole days from the f
 		}
 		BEGIN { print dn(b) - dn(a) }'
 }
-std_stale_warn() { # std_stale_warn <date> <today>: prints the WARN when older than 180 days
-	if printf '%s\n' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && [ "$(std_age_days "$1" "$2")" -gt 180 ]; then
+std_extract_date() { # std_extract_date <file>: find 'Data verified <token>' on any line (not fixed line 3; IC-233)
+	sed -n 's/.*Data verified \([^ .]*\).*/\1/p' "$1" 2>/dev/null | head -n 1
+}
+std_stale_warn() { # std_stale_warn <date> <today>: prints WARN when missing/unparseable or older than 180 days
+	if ! printf '%s\n' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+		echo "WARN: standards.md Data verified date missing or unparseable: ${1:-empty}"
+		return 0
+	fi
+	if [ "$(std_age_days "$1" "$2")" -gt 180 ]; then
 		echo "WARN: standards.md Data verified date is older than 180 days"
 	fi
 }
-std_date=$(sed -n '3s/.*Data verified \([0-9-]*\).*/\1/p' "$STD" 2>/dev/null)
+std_date=$(std_extract_date "$STD")
 std_today=$(date +%Y-%m-%d)
 std_stale_warn "$std_date" "$std_today"
-check "standards-stale-warn" "$([ "$(std_age_days 2024-02-28 2024-03-01)" = 2 ] && [ -n "$(std_stale_warn 2020-01-01 "$std_today")" ] && [ -z "$(std_stale_warn "$std_today" "$std_today")" ]; echo $?)" "std_stale_warn must warn for a clearly stale fixture date (2020-01-01), stay silent for today and count days across a leap day"
+printf '# Standards\n\n\n\nData verified 2020-01-01.\n' > "$root/std-moved.md"
+check "standards-stale-warn" "$([ "$(std_age_days 2024-02-28 2024-03-01)" = 2 ] && [ "$(std_extract_date "$root/std-moved.md")" = "2020-01-01" ] && printf '%s\n' "$std_date" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && [ -n "$(std_stale_warn "" "$std_today")" ] && [ -n "$(std_stale_warn "bad-date" "$std_today")" ] && [ -n "$(std_stale_warn 2020-01-01 "$std_today")" ] && [ -z "$(std_stale_warn "$std_today" "$std_today")" ]; echo $?)" "std_stale_warn must extract Data verified from any line, warn on missing/unparseable or stale dates, stay silent for today and count days across a leap day"
 goals_ok=0
 for f in "- Purpose:" "- Users:" "- Risk tier:" "- Must not fail:" "- Success measure:" "- Out of scope:" "- Constraints:" "## History"; do
 	grep -qF -- "$f" "$SKILLDIR/templates/goals.md" 2>/dev/null || { goals_ok=1; goals_why="$goals_why $f"; }
