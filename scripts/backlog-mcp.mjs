@@ -47,10 +47,18 @@ export function openItems(rows, priority, dimension) {
 
 const stateDir = () => process.env.IC_STATE_DIR || join(process.cwd(), "docs", "improvement");
 
+let rowsCache = null;
+
 export const loadRows = () => {
   const file = join(stateDir(), "BACKLOG.md");
-  if (statSync(file).size > MAX_BYTES) throw new Error("file too large");
-  return parseBacklog(readFileSync(file, "utf8"));
+  const st = statSync(file);
+  if (st.size > MAX_BYTES) { rowsCache = null; throw new Error("file too large"); }
+  if (rowsCache && rowsCache.file === file && rowsCache.mtimeMs === st.mtimeMs && rowsCache.size === st.size) {
+    return rowsCache.rows;
+  }
+  const rows = parseBacklog(readFileSync(file, "utf8"));
+  rowsCache = { file, mtimeMs: st.mtimeMs, size: st.size, rows };
+  return rows;
 };
 
 export const loadStateFile = (filename) => {
@@ -354,7 +362,12 @@ if (process.argv.includes("--selftest")) {
   try {
     process.env.IC_STATE_DIR = tmp;
     writeFileSync(join(tmp, "BACKLOG.md"), sample);
-    const rowsOk = loadRows().length === 3;
+    const r1 = loadRows();
+    const r2 = loadRows();
+    writeFileSync(join(tmp, "BACKLOG.md"), sample.replace("## Archive", "| IC-005 | P2 | 2.0 | Security | Extra | e.md:5 | S | proposed | 001 |\n## Archive"));
+    const r3 = loadRows();
+    writeFileSync(join(tmp, "BACKLOG.md"), sample);
+    const rowsOk = r1.length === 3 && r1 === r2 && r3 !== r1 && r3.length === 4;
     const callIn = JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_open_items", arguments: {} } }) + "\n";
     const run = () => {
       const q = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { input: callIn, encoding: "utf8", timeout: 20000, env: { ...process.env, IC_STATE_DIR: process.env.IC_STATE_DIR } });
