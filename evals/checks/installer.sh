@@ -1,16 +1,24 @@
-# shellcheck shell=sh disable=SC2154,SC2319
+# shellcheck shell=sh disable=SC2154
 # Checks for install.sh: dry-run, copies, user install, failure rollback and remove.
 
 # Installer checks (all temp dirs live under shared $root from check-skill.sh)
 mkdir -p "$root/dry"
 dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
 expected_lines=$harness_count
-check "installer-dry-run" "$([ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; echo $?)" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
+if [ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; then
+	pass "installer-dry-run"
+else
+	fail "installer-dry-run" "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)"
+fi
 
 # A normal install prints one 'installed ' line per target (codex = one target)
 mkdir -p "$root/inst"
 inst_lines=$(sh install.sh codex --project "$root/inst" 2>/dev/null | grep -c '^installed ')
-check "installer-prints-installed" "$([ "$inst_lines" -eq 1 ]; echo $?)" "normal install printed $inst_lines 'installed ' lines (expected 1)"
+if [ "$inst_lines" -eq 1 ]; then
+	pass "installer-prints-installed"
+else
+	fail "installer-prints-installed" "normal install printed $inst_lines 'installed ' lines (expected 1)"
+fi
 
 # --dry-run reports the would-be install, exits 0 and creates nothing
 mkdir -p "$root/dryrun"
@@ -68,7 +76,11 @@ check "installer-user" "$user_ok" "install --user did not create \$HOME/.claude/
 # An unknown harness is a usage error (exit 2) and writes nothing
 bad_rc=0
 sh install.sh nosuchharness --project "$root/bad" >/dev/null 2>&1 || bad_rc=$?
-check "installer-unknown-harness" "$([ "$bad_rc" -eq 2 ] && [ ! -e "$root/bad" ]; echo $?)" "unknown harness exited $bad_rc or created files (expected exit 2, nothing written)"
+if [ "$bad_rc" -eq 2 ] && [ ! -e "$root/bad" ]; then
+	pass "installer-unknown-harness"
+else
+	fail "installer-unknown-harness" "unknown harness exited $bad_rc or created files (expected exit 2, nothing written)"
+fi
 
 # A failed replace restores the old install and leaves no .new/.old debris
 fail_ok=0

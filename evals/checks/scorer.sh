@@ -1,4 +1,4 @@
-# shellcheck shell=sh disable=SC2154,SC2319
+# shellcheck shell=sh disable=SC2154
 # Checks for the scenario fixtures, benchmark scorer and backlog band consistency.
 
 # Scenario fixture generator runs in a fresh dir and exits 0
@@ -15,30 +15,49 @@ printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
 check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
 
 # Scorer exits 1 when the answer key is missing
-sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1
-check "scorer-missing-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for a missing answer key"
+sc_rc=0
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/missing.tsv" >/dev/null 2>&1 || sc_rc=$?
+if [ "$sc_rc" -eq 1 ]; then
+	pass "scorer-missing-key"
+else
+	fail "scorer-missing-key" "score-backlog.sh did not exit 1 for a missing answer key"
+fi
 
 # One backlog row satisfies only one expected row
 printf '%s\n' '| IC-001 | P1 | 4.0 | Stability | readFileSync and JSON.parse in handler | app.js:9 | S | proposed | 001 |' > "$root/one.md"
-sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/5$'
-check "scorer-one-to-one" "$?" "score-backlog.sh let one row satisfy two expected rows"
+if sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/5$'; then
+	pass "scorer-one-to-one"
+else
+	fail "scorer-one-to-one" "score-backlog.sh let one row satisfy two expected rows"
+fi
 
 # An invalid answer key row makes the scorer exit 1
 printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\tdb.js\tsql\nD1\tSecurity\tdb.js\t\n' > "$root/badkey.tsv"
-sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1
-check "scorer-invalid-key" "$([ "$?" -eq 1 ]; echo $?)" "score-backlog.sh did not exit 1 for an invalid answer key row"
+sc_rc=0
+sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1 || sc_rc=$?
+if [ "$sc_rc" -eq 1 ]; then
+	pass "scorer-invalid-key"
+else
+	fail "scorer-invalid-key" "score-backlog.sh did not exit 1 for an invalid answer key row"
+fi
 
 # A known-true extra defect counts for precision, not for recall
 cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
 printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
-sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'
-check "scorer-extras" "$?" "score-backlog.sh did not count a known-true extra row as relevant"
+if sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'; then
+	pass "scorer-extras"
+else
+	fail "scorer-extras" "score-backlog.sh did not count a known-true extra row as relevant"
+fi
 
 # A keyword that appears only in the "; std:" tail of a row is not a hit
 printf '%s
 ' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
-sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'
-check "scorer-std-tail" "$?" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
+if sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'; then
+	pass "scorer-std-tail"
+else
+	fail "scorer-std-tail" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
+fi
 
 # Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
 # band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale
