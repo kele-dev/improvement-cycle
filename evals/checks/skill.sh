@@ -110,6 +110,7 @@ check "guard-probe-after-marker" "$(doc_has 'Guard probe:' && doc_has 'updates `
 check "ci-shellcheck-pinned" "$(grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; echo $?)" "check.yml must pin shellcheck version and verify its SHA-256 checksum (IC-206)"
 check "ci-release-tag-match" "$(grep -qF "tags: ['v*']" "$ci_wf" && grep -qF 'release tag matches plugin.json' "$ci_wf"; echo $?)" "check.yml must verify pushed v* release tags match plugin.json version (IC-110)"
 check "ci-cache-and-paths-ignore" "$(grep -qF 'paths-ignore:' "$ci_wf" && grep -qF 'actions/cache@' "$ci_wf"; echo $?)" "check.yml must skip state-only pushes with paths-ignore and cache the claude CLI install (IC-139)"
+check "ci-schedule-latest" "$(grep -qF 'schedule:' "$ci_wf" && grep -qF 'claude-cli-latest:' "$ci_wf" && grep -qF 'continue-on-error: true' "$ci_wf" && grep -qF '@anthropic-ai/claude-code@latest' "$ci_wf"; echo $?)" "check.yml must include a weekly scheduled non-blocking @latest claude CLI check (IC-140)"
 if command -v node >/dev/null 2>&1; then
 	wf_out=$(node scripts/lint-workflow.mjs --selftest 2>&1)
 	wf_rc=$?

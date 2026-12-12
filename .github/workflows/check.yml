@@ -8,6 +8,8 @@ on:
       - 'docs/improvement/**'
       - 'docs/prd/**'
   pull_request:
+  schedule:
+    - cron: '0 6 * * 1'
 
 permissions:
   contents: read
@@ -104,3 +106,25 @@ jobs:
         env:
           CHECK_STRICT: ${{ matrix.strict }}
         run: sh evals/check-skill.sh
+
+  claude-cli-latest:
+    if: github.event_name == 'schedule'
+    continue-on-error: true
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: check claude CLI latest vs pinned 2.1.325
+        run: |
+          latest=$(npm view @anthropic-ai/claude-code version)
+          echo "pinned=2.1.325 latest=$latest"
+          npm install --prefix "$RUNNER_TEMP/claude-latest" @anthropic-ai/claude-code@latest
+          "$RUNNER_TEMP/claude-latest/node_modules/.bin/claude" plugin validate .
