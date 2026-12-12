@@ -46,41 +46,68 @@ validate "$EXPECTED" "$tmp/key" || exit 1
 if [ -n "$EXTRAS" ]; then
 	validate "$EXTRAS" "$tmp/extras" || exit 1
 fi
-cat "$tmp/key" "$tmp/extras" > "$tmp/relevant"
-# Drop the "; std: ...; goal: ..." tail of the Evidence cell so standard and goal words cannot match keywords.
-grep '^| IC-' "$BACKLOG" | sed 's/; std:[^|]*//' > "$tmp/rows"
 
-# Recall is one-to-one: an expected row takes the first untaken row that names its file and matches its keyword.
-hits=0
-n=0
-taken=" "
-while IFS='	' read -r _ _ file kw; do
-	n=$((n + 1))
-	esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
-	i=0
-	while IFS= read -r row; do
-		i=$((i + 1))
-		case "$taken" in *" $i "*) continue ;; esac
-		printf '%s\n' "$row" | grep -qE "(^|[^A-Za-z0-9_.-])${esc}([^A-Za-z0-9_-]|\$)" || continue
-		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then
-			taken="$taken$i "
-			hits=$((hits + 1))
-			break
-		fi
-	done < "$tmp/rows"
-done < "$tmp/key"
-
-# A table row is relevant when it matches any expected or extras row (file + keyword).
-rows=$(wc -l < "$tmp/rows" | tr -d ' ')
-relevant=0
-while IFS= read -r row; do
-	while IFS='	' read -r _ _ file kw; do
-		esc=$(printf '%s' "$file" | sed 's/[][\/.*^$+?(){}|]/\\&/g')
-		printf '%s\n' "$row" | grep -qE "(^|[^A-Za-z0-9_.-])${esc}([^A-Za-z0-9_-]|\$)" || continue
-		if printf '%s\n' "$row" | grep -qiE -- "$kw"; then relevant=$((relevant + 1)); break; fi
-	done < "$tmp/relevant"
-done < "$tmp/rows"
-
-echo "RECALL $hits/$n"
-echo "PRECISION $relevant/$rows"
+# Single-pass awk matcher (replaces per-pair printf/sed/grep forks; IC-120).
+# Recall is one-to-one: an expected row takes the first untaken row matching file + keyword.
+# Precision counts each backlog row matching any expected or extras row.
+awk -F'\t' -v key_file="$tmp/key" -v extras_file="$tmp/extras" '
+	function esc_re(s,  out, i, c) {
+		out = ""
+		for (i = 1; i <= length(s); i++) {
+			c = substr(s, i, 1)
+			if (index("[\\/.*^$+?(){}|]", c) > 0 || c == "]") out = out "\\" c
+			else out = out c
+		}
+		return out
+	}
+	function row_matches(row, lrow, file_re, lkw) {
+		return (row ~ file_re) && (lrow ~ lkw)
+	}
+	FILENAME == key_file {
+		n_key++
+		k_fre[n_key] = "(^|[^A-Za-z0-9_.-])" esc_re($3) "([^A-Za-z0-9_-]|$)"
+		k_lkw[n_key] = tolower($4)
+		n_rel++
+		r_fre[n_rel] = k_fre[n_key]
+		r_lkw[n_rel] = k_lkw[n_key]
+		next
+	}
+	FILENAME == extras_file {
+		n_rel++
+		r_fre[n_rel] = "(^|[^A-Za-z0-9_.-])" esc_re($3) "([^A-Za-z0-9_-]|$)"
+		r_lkw[n_rel] = tolower($4)
+		next
+	}
+	/^\| IC-/ {
+		row = $0
+		# Drop the "; std: ...; goal: ..." tail of the Evidence cell so standard and goal words cannot match keywords.
+		sub(/; std:[^|]*/, "", row)
+		n_rows++
+		rows[n_rows] = row
+		lrows[n_rows] = tolower(row)
+	}
+	END {
+		hits = 0
+		for (k = 1; k <= n_key; k++) {
+			for (i = 1; i <= n_rows; i++) {
+				if (taken[i]) continue
+				if (row_matches(rows[i], lrows[i], k_fre[k], k_lkw[k])) {
+					taken[i] = 1
+					hits++
+					break
+				}
+			}
+		}
+		relevant = 0
+		for (i = 1; i <= n_rows; i++) {
+			for (r = 1; r <= n_rel; r++) {
+				if (row_matches(rows[i], lrows[i], r_fre[r], r_lkw[r])) {
+					relevant++
+					break
+				}
+			}
+		}
+		printf "RECALL %d/%d\nPRECISION %d/%d\n", hits, n_key, relevant, n_rows
+	}
+' "$tmp/key" "$tmp/extras" "$BACKLOG"
 exit 0
