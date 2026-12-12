@@ -117,6 +117,24 @@ case $fr_err in *"moving the previous install back failed"*"previous install res
 if find "$root/failrb/proj/.agents/skills" -mindepth 1 -maxdepth 1 \( -name '*.new.*' -o -name '*.old.*' \) 2>/dev/null | grep -q .; then fr_ok=1; fi
 check "installer-restore-on-exit" "$fr_ok" "old install was stranded when both the replace and the in-place rollback failed"
 
+# Multi-target failure reports which targets succeeded, which failed, and which remain (IC-231)
+mf_ok=0
+mkdir -p "$root/multifail/bin" "$root/multifail/proj"
+cat > "$root/multifail/bin/mv" <<EOF
+#!/bin/sh
+case "\$2" in
+  */.agents/skills/improvement-cycle) exit 1 ;;
+esac
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$root/multifail/bin/mv"
+mf_rc=0
+mf_err=$(PATH="$root/multifail/bin:$PATH" sh install.sh all --project "$root/multifail/proj" 2>&1 >/dev/null) || mf_rc=$?
+[ "$mf_rc" -ne 0 ] || mf_ok=1
+[ -f "$root/multifail/proj/.claude/skills/improvement-cycle/SKILL.md" ] || mf_ok=1
+case $mf_err in *"summary: installed: "*"/.claude/skills/improvement-cycle; failed: "*"/.agents/skills/improvement-cycle; remaining: "*"/.kiro/skills/improvement-cycle"*) ;; *) mf_ok=1 ;; esac
+check "installer-multi-target-summary" "$mf_ok" "multi-target failure did not summarize installed, failed, and remaining targets"
+
 # --remove deletes only our install, honours --dry-run, and refuses a foreign folder
 rm_ok=0
 mkdir -p "$root/rm"

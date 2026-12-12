@@ -266,6 +266,8 @@ check_owned replace
 
 # Pass 2: replace each distinct target once. The trap removes temp debris on any exit.
 cur=""
+failed_target=""
+installed_list=""
 cleanup() {
   [ -n "$cur" ] || return 0
   remove_entry "$cur.new.$$"
@@ -276,6 +278,20 @@ cleanup() {
   fi
   # keep the old install if the new one is missing (rollback failed)
   if exists_entry "$cur"; then remove_entry "$cur.old.$$"; fi
+  if [ -n "$failed_target" ]; then
+    rem=""
+    after=0
+    IFS=$nl
+    for rt in $active_targets; do
+      if [ "$after" -eq 1 ]; then
+        rem="${rem:+$rem, }$rt"
+      elif [ "$rt" = "$failed_target" ] || [ "$(dirname "$rt")/cyclegoal" = "$failed_target" ]; then
+        after=1
+      fi
+    done
+    unset IFS
+    echo "summary: installed: ${installed_list:-none}; failed: $failed_target; remaining: ${rem:-none}" >&2
+  fi
   return 0
 }
 trap cleanup EXIT
@@ -285,6 +301,7 @@ install_one() {
   from=$1
   dest=$2
   cur=$dest
+  failed_target=$dest
   mkdir -p "$(dirname "$dest")"
   if [ "$link_mode" -eq 1 ]; then
     ln -s "$from" "$dest.new.$$"
@@ -306,6 +323,8 @@ install_one() {
     mv "$dest.new.$$" "$dest"
   fi
   cur=""
+  failed_target=""
+  installed_list="${installed_list:+$installed_list, }$dest"
   if [ "$link_mode" -eq 1 ]; then echo "linked $dest -> $from"; else echo "installed $dest"; fi
 }
 
