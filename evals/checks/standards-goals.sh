@@ -80,6 +80,8 @@ cg_keys=$(printf '%s
 ' "$cg_fm" | grep -E '^[A-Za-z][A-Za-z0-9_-]*:' | sed 's/:.*//' | grep -vxE 'name|description|license|compatibility|metadata|allowed-tools')
 check "cyclegoal-skill" "$([ -f "$CG" ] && [ "$cg_name" = "name: cyclegoal" ] && [ -n "$cg_desc" ] && [ "${#cg_desc}" -le 400 ] && [ -z "$cg_keys" ] && printf '%s
 ' "$cg_fm" | grep -qE '^license: .+' && grep -q 'GOALS.md' "$CG" && grep -q 'goals update' "$CG" && [ "$(wc -l < "$CG" | tr -d ' ')" -le 60 ]; echo $?)" "skills/cyclegoal/SKILL.md missing, name not cyclegoal, description empty or over 400 chars, bad frontmatter keys, no license, no GOALS.md or 'goals update', or over 60 lines"
+main_desc=$(printf '%s\n' "$fm" | grep -E '^description: ' | head -n 1 | sed 's/^description: //')
+check "cyclegoal-desc-separation" "$(printf '%s' "$main_desc" | grep -qF '/cyclegoal' && ! printf '%s' "$main_desc" | grep -qE '"ubah tujuan"|"ganti goal"'; echo $?)" "improvement-cycle description must yield to /cyclegoal and avoid duplicating cyclegoal-only triggers (IC-157)"
 
 check "goal-cards" "$(grep -q 'Goal edit flow' "$SKILL" && grep -q 'Goal edit flow' "$SKILLDIR/references/status-and-goals.md" && grep -q 'Goal edit flow' "$CG" && ! grep -qF 'Ask for changes as' "$SKILL" && ! grep -qF 'types `field: value`' "$SKILL"; echo $?)" "goal questions must use the Goal edit flow (option questions), never typed field: value"
 
