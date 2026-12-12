@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the improvement-cycle skill into agent harness skill folders.
-# Usage: sh install.sh <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--help]
+# Usage: sh install.sh <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--help]
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,11 +10,12 @@ all_harnesses="claude codex gemini cursor copilot opencode antigravity kiro clin
 
 usage() {
   code=${1:-2}
-  msg="usage: sh install.sh <$(printf '%s' "$all_harnesses" | tr ' ' '|')|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--help]
+  msg="usage: sh install.sh <$(printf '%s' "$all_harnesses" | tr ' ' '|')|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--help]
   auto              detect harnesses installed on this machine (checks config dirs and PATH)
   default scope: --project . (current directory)
   --update          update only already-installed skill folders (auto-includes cyclegoal if present)
   --link            symlink skill folders directly to this repo (git pull updates all)
+  --yes, -y         confirm --remove without prompting
   --status          list harness folders and install/link status without writing
   --with-cyclegoal  also install/update/link/remove the cyclegoal helper skill"
   if [ "$code" -eq 0 ]; then printf '%s\n' "$msg"; else printf '%s\n' "$msg" >&2; fi
@@ -43,6 +44,7 @@ status=0
 update_only=0
 link_mode=0
 with_cg=0
+yes=0
 seen_project=0
 seen_user=0
 while [ $# -gt 0 ]; do
@@ -61,6 +63,7 @@ while [ $# -gt 0 ]; do
     --update) update_only=1; shift ;;
     --link) link_mode=1; shift ;;
     --with-cyclegoal) with_cg=1; shift ;;
+    -y|--yes) yes=1; shift ;;
     *) echo "error: unknown option '${1-}'" >&2; usage 2 ;;
   esac
 done
@@ -245,6 +248,21 @@ remove_entry() {
 # --remove: delete only folders/links whose SKILL.md names improvement-cycle; refuse before deleting anything.
 if [ "$remove" -eq 1 ]; then
   check_owned remove
+  rm_count=0
+  IFS=$nl
+  for t in $active_targets; do
+    if exists_entry "$t"; then rm_count=$((rm_count + 1)); fi
+    if touch_cg "$t" && exists_entry "$(dirname "$t")/cyclegoal"; then rm_count=$((rm_count + 1)); fi
+  done
+  unset IFS
+  if [ "$rm_count" -gt 0 ] && [ "$yes" -eq 0 ]; then
+    printf 'remove %s installed skill folder(s)? [y/N] ' "$rm_count" >&2
+    IFS= read -r ans || ans=""
+    case "$ans" in
+      y|Y|yes|YES) ;;
+      *) echo "aborted: pass --yes or answer y to confirm removal" >&2; exit 1 ;;
+    esac
+  fi
   IFS=$nl
   for t in $active_targets; do
     if exists_entry "$t"; then

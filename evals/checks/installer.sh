@@ -135,25 +135,35 @@ mf_err=$(PATH="$root/multifail/bin:$PATH" sh install.sh all --project "$root/mul
 case $mf_err in *"summary: installed: "*"/.claude/skills/improvement-cycle; failed: "*"/.agents/skills/improvement-cycle; remaining: "*"/.kiro/skills/improvement-cycle"*) ;; *) mf_ok=1 ;; esac
 check "installer-multi-target-summary" "$mf_ok" "multi-target failure did not summarize installed, failed, and remaining targets"
 
-# --remove deletes only our install, honours --dry-run, and refuses a foreign folder
+# --remove deletes only our install, requires confirmation or --yes, honours --dry-run, and refuses a foreign folder (IC-141)
 rm_ok=0
 mkdir -p "$root/rm"
 sh install.sh codex --project "$root/rm" >/dev/null 2>&1 || rm_ok=1
 sh install.sh codex --project "$root/rm" --remove --dry-run >/dev/null 2>&1 || rm_ok=1
 [ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
-sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+rm_no_rc=0
+printf 'n\n' | sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_no_rc=$?
+[ "$rm_no_rc" -eq 1 ] && [ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
+rm_eof_rc=0
+sh install.sh codex --project "$root/rm" --remove </dev/null >/dev/null 2>&1 || rm_eof_rc=$?
+[ "$rm_eof_rc" -eq 1 ] && [ -f "$root/rm/.agents/skills/improvement-cycle/SKILL.md" ] || rm_ok=1
+sh install.sh codex --project "$root/rm" --remove --yes >/dev/null 2>&1 || rm_ok=1
 [ ! -e "$root/rm/.agents/skills/improvement-cycle" ] || rm_ok=1
 [ -d "$root/rm/.agents/skills" ] || rm_ok=1
 sh install.sh codex --project "$root/rm" --remove >/dev/null 2>&1 || rm_ok=1
+mkdir -p "$root/rmy"
+sh install.sh codex --project "$root/rmy" >/dev/null 2>&1 || rm_ok=1
+printf 'y\n' | sh install.sh codex --project "$root/rmy" --remove >/dev/null 2>&1 || rm_ok=1
+[ ! -e "$root/rmy/.agents/skills/improvement-cycle" ] || rm_ok=1
 rmf_rc=0
 sh install.sh codex --project "$foreign" --remove >/dev/null 2>&1 || rmf_rc=$?
 [ "$rmf_rc" -eq 1 ] || rm_ok=1
 grep -q '^name: other$' "$foreign/.agents/skills/improvement-cycle/SKILL.md" || rm_ok=1
 mkdir -p "$root/homerm"
 HOME="$root/homerm" sh install.sh claude --user >/dev/null 2>&1 || rm_ok=1
-HOME="$root/homerm" sh install.sh claude --user --remove >/dev/null 2>&1 || rm_ok=1
+HOME="$root/homerm" sh install.sh claude --user --remove --yes >/dev/null 2>&1 || rm_ok=1
 [ ! -e "$root/homerm/.claude/skills/improvement-cycle" ] || rm_ok=1
-check "installer-remove" "$rm_ok" "--remove failed to delete our install, ignored --dry-run, or touched a foreign folder"
+check "installer-remove" "$rm_ok" "--remove failed to confirm, delete our install, honour --dry-run, or refuse a foreign folder"
 
 # --project must name an existing folder; bad or conflicting flags exit 2 with the error text and write nothing
 mkdir -p "$root/pv"
@@ -192,7 +202,7 @@ sh install.sh codex --project "$root/ext" --remove --dry-run 2>/dev/null | grep 
 sh install.sh codex --project "$root/ext" --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
 [ -f "$root/ext/.agents/skills/cyclegoal/SKILL.md" ] || ext_ok=1
 sh install.sh codex --project "$root/ext" --status 2>/dev/null | grep -q 'installed (+cyclegoal)' || ext_ok=1
-sh install.sh codex --project "$root/ext" --remove --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
+sh install.sh codex --project "$root/ext" --remove --yes --with-cyclegoal >/dev/null 2>&1 || ext_ok=1
 [ ! -e "$root/ext/.agents/skills/cyclegoal" ] || ext_ok=1
 check "installer-status-help-cyclegoal" "$ext_ok" "install.sh --help, --status, --with-cyclegoal, or absent --remove --dry-run failed"
 
@@ -233,7 +243,7 @@ esac
 if [ -L "$root/lnk/.agents/skills/improvement-cycle" ]; then
   sh install.sh codex --project "$root/lnk" --status 2>/dev/null | grep -q 'linked (+cyclegoal)' || lnk_ok=1
 fi
-sh install.sh codex --project "$root/lnk" --remove --with-cyclegoal >/dev/null 2>&1 || lnk_ok=1
+sh install.sh codex --project "$root/lnk" --remove --yes --with-cyclegoal >/dev/null 2>&1 || lnk_ok=1
 [ ! -e "$root/lnk/.agents/skills/improvement-cycle" ] && [ ! -L "$root/lnk/.agents/skills/improvement-cycle" ] || lnk_ok=1
 [ ! -e "$root/lnk/.agents/skills/cyclegoal" ] && [ ! -L "$root/lnk/.agents/skills/cyclegoal" ] || lnk_ok=1
 [ -f "$SKILL" ] && [ -f "skills/cyclegoal/SKILL.md" ] || lnk_ok=1
