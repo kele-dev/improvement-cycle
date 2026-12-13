@@ -127,7 +127,12 @@ test('node-installer-lifecycle', () => {
 		assert(rmd.status === 0 && rmd.stdout.includes('would remove'), 'remove dry-run failed');
 		assert(fs.existsSync(path.join(tmp, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), 'remove dry-run deleted files');
 
-		const rm = runInst(['antigravity', '--project', tmp, '--remove', '--with-cyclegoal']);
+		// Remove without --yes aborts without deleting; --yes deletes them (IC-249)
+		const rmAbort = spawnSync(process.execPath, [instScript, 'antigravity', '--project', tmp, '--remove', '--with-cyclegoal'], { input: 'n\n', encoding: 'utf8' });
+		assert(rmAbort.status === 1 && rmAbort.stderr.includes('aborted'), `expected remove abort without --yes, got status=${rmAbort.status} stderr=${rmAbort.stderr}`);
+		assert(fs.existsSync(path.join(tmp, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), 'aborted remove deleted files');
+
+		const rm = runInst(['antigravity', '--project', tmp, '--remove', '--yes', '--with-cyclegoal']);
 		assert(rm.status === 0, 'remove failed');
 		assert(!fs.existsSync(path.join(tmp, '.agents', 'skills', 'improvement-cycle')), 'improvement-cycle still exists after remove');
 		assert(!fs.existsSync(path.join(tmp, '.agents', 'skills', 'cyclegoal')), 'cyclegoal still exists after remove');
@@ -153,7 +158,7 @@ test('node-installer-lifecycle', () => {
 		assert(lnk.status === 0 && lnk.stdout.includes('linked '), `--link failed: ${lnk.stderr}`);
 		const stLnk = runInst(['codex', '--project', lnkTmp, '--status']);
 		assert(stLnk.status === 0 && stLnk.stdout.includes('linked (+cyclegoal)'), `unexpected link status: ${stLnk.stdout}`);
-		const rmLnk = runInst(['codex', '--project', lnkTmp, '--remove', '--with-cyclegoal']);
+		const rmLnk = runInst(['codex', '--project', lnkTmp, '--remove', '--yes', '--with-cyclegoal']);
 		assert(rmLnk.status === 0, `--remove on link failed: ${rmLnk.stderr}`);
 		assert(!fs.existsSync(path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle')), 'link still exists after --remove');
 		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md')), 'CRITICAL: --remove deleted repo source SKILL.md through link!');
@@ -232,12 +237,28 @@ test('cross-harness-guard-installer', () => {
 		assert(merged.hooks.beforeShellExecution.length === 2, 'expected user hook preserved alongside guard hook');
 		assert(fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not copied');
 
-		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--with-guard'], { encoding: 'utf8' });
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
 		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+// 8. Utility script selftest suite (IC-245)
+test('utility-script-selftests', () => {
+	const cases = [
+		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
+		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
+		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
+		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
+		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
+	];
+	for (const [rel, expected] of cases) {
+		const out = execFileSync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
+		assert(out.includes(expected), `${rel} --selftest unexpected output: ${out}`);
 	}
 });
 

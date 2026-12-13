@@ -85,7 +85,7 @@ function extractPayload(j) {
 		ti.file_path, ti.notebook_path, ti.filePath, ti.path, ti.target_file, ti.TargetFile,
 		j.file_path, j.notebook_path, j.filePath, j.path,
 	);
-	const rawCmd = firstStr(ti.command, ti.cmd, j.command, j.cmd);
+	const rawCmd = firstStr(ti.command, ti.cmd, ti.CommandLine, j.command, j.cmd, j.CommandLine);
 	const rawTool = firstStr(j.tool_name, j.toolName);
 	const hookEvent = firstStr(j.hook_event_name, j.hookEventName);
 	return {
@@ -180,13 +180,14 @@ function stripQuotedForRedirect(cmd, keepDouble = false) {
 // Shared regex building blocks (mirror hooks/audit-guard.sh).
 const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
 const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
-const INTERP_RE = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
-const GITOPT = 'git(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +';
+const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
 const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
-const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}(?:\\\\+|/[^ ;&|]*/)?`;
+const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
+const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
+const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +`;
 
-const RE_PS_CMD = new RegExp('(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)', 'i');
+const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
 
 const RE_GIT_WRITE_LIST = [
@@ -200,38 +201,38 @@ const RE_GIT_WRITE_LIST = [
 ];
 
 const RE_PKG_BUILD_LIST = [
-	/(?:npm|pnpm|yarn|bun) (?:install|i|add|ci|update|remove|uninstall)(?: |$)/,
-	/npm audit fix/,
-	/pip3? install/,
-	/(?:cargo|go) (?:install|add|get)(?: |$)/,
-	/(?:gem|composer|brew|apt|apt-get) (?:install|require)(?: |$)/,
+	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:install|i|add|ci|update|remove|uninstall)(?: |$)`),
+	new RegExp(`${CMDPOS}npm +audit +fix(?: |$)`),
+	new RegExp(`${CMDPOS}pip3? +install(?: |$)`),
+	new RegExp(`${CMDPOS}(?:cargo|go) +(?:install|add|get)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:gem|composer|brew|apt|apt-get) +(?:install|require)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:make|gmake|npx)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|start)(?: |$)`),
 	new RegExp(`${CMDPOS}yarn *(?:$|[;&|)])`),
 ];
 
 const RE_WRITE_CMD_LIST = [
-	/(?:^|[;&|(` ])(?:\\+|\/[^ ;&|]*\/)?(?:rm|mv|cp|chmod|chown|truncate|dd|tee) /,
+	new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee) `),
 	new RegExp(`${CMDPOS}(?:rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)(?: |$)`),
-	/(?:^|[;&|(` /])openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)/,
-	/sed -i/,
-	/perl[^;&|]* -[a-zA-Z]*i/,
-	/(?:^|[;&|(` /])(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)/,
+	new RegExp(`${CMDPOS}openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)`),
+	new RegExp(`${CMDPOS}sed(?: +[^;&|]*)? +-i(?: |$)`),
+	new RegExp(`${CMDPOS}perl[^;&|]* -[a-zA-Z]*i`),
+	new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
-	/(?:^|[;&|( ])eval /,
-	/curl[^;&|]* (?:-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)(?: |$)/,
-	/(?:^|[;&|( ])wget /,
-	/find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)/,
-	/(?:^|[;&|(` /])(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\/[^d])|system\(|-i +inplace)/,
-	/(?:^|[;&|(` /])sed .*(?:\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)/,
-	/(?:^|[;&|(` /])sort(?: .*)? (?:-[a-zA-Z]*o|--output)/,
-	/(?:^|[;&|(` /])tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)/,
-	/(?:^|[;&|(` /])tar .*--(?:extract|get|create)/,
+	new RegExp(`${CMDPOS}eval `),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)(?:[ =]|$))`),
+	new RegExp(`${CMDPOS}wget `),
+	new RegExp(`${CMDPOS}find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
+	new RegExp(`${CMDPOS}sed .*(?:\\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)`),
+	new RegExp(`${CMDPOS}sort(?: .*)? (?:-[a-zA-Z]*o|--output)`),
+	new RegExp(`${CMDPOS}tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)`),
+	new RegExp(`${CMDPOS}tar .*--(?:extract|get|create)`),
 	/(?:^|[ :])migrate(?:[ :]|$)/,
 	new RegExp(`${CMDPOS}(?:patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)(?: |$)`),
 	new RegExp(`${CMDPOS}gh +(?:pr +(?:create|merge|close|edit|comment|review|reopen|ready)|release|repo +(?:create|delete|edit|fork|rename|archive)|issue +(?:create|close|edit|comment|reopen|delete|transfer))(?: |$)`),
-	/curl[^;&|]* (?:-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)(?: |=|$)/,
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF]|--(?:request|data[a-z-]*|form[a-z-]*|upload-file|json)(?:[ =]|$))`),
 ];
 
 const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
@@ -243,7 +244,7 @@ const RE_CURL_CMD = new RegExp(`${CMDPOS}curl(?:\\.exe)?(?: |$)`, 'i');
 const RE_FORMAT_PATCH = new RegExp(`${GITOPT}format-patch(?: |$)`);
 const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*(?: |$)`);
 const RE_BR_LIST = new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)(?: |=|$)`);
-const RE_GH_API = /(?:^|[;&|(` /])gh +api(?: |$)/;
+const RE_GH_API = new RegExp(`${CMDPOS}gh +api(?: |$)`);
 const RE_GIT_CONFIG = new RegExp(`${GITOPT}config(?: |$)`);
 const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.)`, 'i');
 
@@ -256,7 +257,7 @@ const RE_PAGER_OK_2 = /(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([ \t
 const RE_PS_PAGER_OK = /\$\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\}?[ \t]*=[ \t]*(?:'(?:cat|less|more)?'|"(?:cat|less|more)?")[ \t]*(;|$)/g;
 const RE_PS_GIT_ENV = new RegExp(`\\$\\{?env:${GITNAMES}\\}?[ \\t]*=`, 'i');
 
-const RE_SCRIPT_RUN = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
+const RE_SCRIPT_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
 const RE_INTERP_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:[^ -][^ ]*|-)(?: |$)`);
 const RE_SHELL_SCRIPT = new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh)(?: +-[^ ]+)*(?: *$| *[;&|)]| +[^- ;&|)])`);
 const RE_SHELL_OK = /(?:sh|bash|zsh|dash|ksh) +(?:-[a-z]*n|--version|--help)(?: |$)/;
@@ -286,8 +287,8 @@ function isSafeCurl(cmd) {
 		if (!/(?:^| )(?:-[a-zA-Z]*I[a-zA-Z]*|--head)(?: |$)/.test(p)) return false;
 		// No variable interpolation, command substitution, or query string carrying exfil data
 		if (/[?$`]/.test(p)) return false;
-		// No write/upload/data flags
-		if (/ (?:-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)(?: |=|$)/.test(p)) return false;
+		// No write/upload/data/config/trace flags (short flags can attach values like -o/tmp/x or -d1=2)
+		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)(?:[ =]|$))/.test(p)) return false;
 	}
 	return true;
 }
@@ -307,19 +308,19 @@ function checkCommand(tool, cmd, marker) {
 	const cmdu = stripCommandQuotes(cmd);
 	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
 
-	if (tool === 'PowerShell' && (RE_PS_CMD.test(cmd) || RE_PS_NET.test(cmd))) {
+	if (tool === 'PowerShell' && both.some((c) => RE_PS_CMD.test(c) || RE_PS_NET.test(c))) {
 		return 'powershell-write';
 	}
 
 	// Evaluate named rule families in order so reported rule matches the actual violation (fixes IC-207).
 	for (const re of RE_GIT_WRITE_LIST) {
-		if (re.test(cmd)) return 'git-write';
+		if (both.some((c) => re.test(c))) return 'git-write';
 	}
 	for (const re of RE_PKG_BUILD_LIST) {
-		if (re.test(cmd)) return 'package-or-build';
+		if (both.some((c) => re.test(c))) return 'package-or-build';
 	}
 	for (const re of RE_WRITE_CMD_LIST) {
-		if (re.test(cmd)) return 'write-command';
+		if (both.some((c) => re.test(c))) return 'write-command';
 	}
 	if (cmdu !== cmd && RE_UNQUOTED_WRITE.test(cmdu)) {
 		return 'write-command';
@@ -332,40 +333,48 @@ function checkCommand(tool, cmd, marker) {
 	if (both.some((c) => RE_NET_EXFIL_CMD.test(c))) {
 		return 'network-exfil';
 	}
-	if (both.some((c) => RE_CURL_CMD.test(c)) && !isSafeCurl(cmd)) {
+	if (both.some((c) => RE_CURL_CMD.test(c)) && !both.every((c) => isSafeCurl(c))) {
 		return 'network-exfil';
 	}
 	// git format-patch without --stdout
-	if (cmd.includes('format-patch')) {
-		for (const part of cmd.split(/[;&|]/)) {
-			if (RE_FORMAT_PATCH.test(part) && !/ --stdout(?: |$)/.test(part)) {
-				return 'git-format-patch';
+	if (both.some((c) => c.includes('format-patch'))) {
+		for (const c of both) {
+			for (const part of c.split(/[;&|]/)) {
+				if (RE_FORMAT_PATCH.test(part) && !/ --stdout(?: |$)/.test(part)) {
+					return 'git-format-patch';
+				}
 			}
 		}
 	}
 	// git branch NAME (creation)
-	if (cmd.includes('branch')) {
-		for (const part of cmd.split(/[;&|]/)) {
-			if (RE_BR_NEW.test(part) && !RE_BR_LIST.test(part)) {
-				return 'git-branch-create';
+	if (both.some((c) => c.includes('branch'))) {
+		for (const c of both) {
+			for (const part of c.split(/[;&|]/)) {
+				if (RE_BR_NEW.test(part) && !RE_BR_LIST.test(part)) {
+					return 'git-branch-create';
+				}
 			}
 		}
 	}
 	// gh api mutations
-	if (cmd.includes('gh') && RE_GH_API.test(cmd)) {
-		if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(cmd)) return 'gh-api-write';
-		if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(cmd) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(cmd)) return 'gh-api-write';
+	for (const c of both) {
+		if (c.includes('gh') && RE_GH_API.test(c)) {
+			if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(c)) return 'gh-api-write';
+			if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(c) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(c)) return 'gh-api-write';
+		}
 	}
 	// git config writes
-	if (cmd.includes('config') && RE_GIT_CONFIG.test(cmd) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(cmd)) {
+	if (both.some((c) => c.includes('config') && RE_GIT_CONFIG.test(c) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(c))) {
 		return 'git-config-write';
 	}
 	// git -c / --config-env program execution
-	if (cmd.includes('-c') || cmd.includes('-C') || cmd.includes('--config-env')) {
-		const cleaned = cmd
-			.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
-			.replace(/ -C +[^ ]+/g, ' ');
-		if (RE_GIT_EXEC.test(cleaned)) return 'git-config-exec';
+	for (const c of both) {
+		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env')) {
+			const cleaned = c
+				.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
+				.replace(/ -C +[^ ]+/g, ' ');
+			if (RE_GIT_EXEC.test(cleaned)) return 'git-config-exec';
+		}
 	}
 	// Git env variables
 	if (/[Gg][Ii][Tt]_|[Ee][Xx][Pp][Oo][Rr][Tt]|[Dd][Ee][Cc][Ll][Aa][Rr][Ee]|[Tt][Yy][Pp][Ee][Ss][Ee][Tt]|[Ll][Oo][Cc][Aa][Ll]/.test(cmd)) {
@@ -384,7 +393,7 @@ function checkCommand(tool, cmd, marker) {
 		return 'interpreter-write';
 	}
 	// Running script files via interpreter
-	if (RE_SCRIPT_RUN.test(cmd) && !SYNOK_RE.test(cmd)) {
+	if (both.some((c) => RE_SCRIPT_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
 		return 'script-run';
 	}
 	// Running module / stdin / file via interpreter
@@ -532,7 +541,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 	if (!cmd) {
 		if (!loggedOpen) guardLog(markerDir, tool, 'open-raw');
 		const flat = input.replace(/\n/g, ' ');
-		const m = /"command"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(flat);
+		const m = /"(?:command|cmd|CommandLine)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(flat);
 		const ex = m ? m[1].replace(/\\"/g, '"').replace(/\\n/g, ';') : '';
 		linesToCheck = ex ? [input, ex] : [input];
 	}

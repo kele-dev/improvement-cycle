@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Cross-platform installer for improvement-cycle (Node 18+, zero dependencies).
 // Works natively in Windows PowerShell/cmd, macOS, and Linux without Git Bash.
-// Usage: node scripts/install.mjs <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--help]
+// Usage: node scripts/install.mjs <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--help]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,11 +18,12 @@ const GUARD_HARNESSES = new Set(['cursor', 'gemini', 'copilot', 'codex']);
 
 function usage(code = 2) {
 	const text = [
-		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--status] [--with-cyclegoal] [--with-guard] [--help]`,
+		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--with-guard] [--help]`,
 		'  auto              detect harnesses installed on this machine (checks config dirs and PATH)',
 		'  default scope: --project . (current directory)',
 		'  --update          update only already-installed skill folders (auto-includes cyclegoal if present)',
 		'  --link            symlink/junction skill folders directly to this repo (git pull updates all)',
+		'  -y, --yes         skip confirmation prompt on --remove',
 		'  --status          list harness folders and install/link status without writing',
 		'  --with-cyclegoal  also install/update/link/remove the cyclegoal helper skill',
 		'  --with-guard      also install/merge/remove cross-harness audit-guard.mjs hook (cursor, gemini, copilot, codex)',
@@ -50,6 +51,7 @@ let updateOnly = false;
 let linkMode = false;
 let withCg = false;
 let withGuard = false;
+let yes = false;
 let seenProject = false;
 let seenUser = false;
 
@@ -68,6 +70,7 @@ while (args.length > 0) {
 	} else if (a === '--user') { seenUser = true; scope = 'user'; }
 	else if (a === '--dry-run') dry = true;
 	else if (a === '--remove') remove = true;
+	else if (a === '-y' || a === '--yes') yes = true;
 	else if (a === '--status') status = true;
 	else if (a === '--update') updateOnly = true;
 	else if (a === '--link') linkMode = true;
@@ -333,8 +336,37 @@ function removeEntry(p) {
 	else fs.rmSync(p, { recursive: true, force: true });
 }
 
+function readLineSync() {
+	const buf = Buffer.alloc(1);
+	let line = '';
+	try {
+		while (fs.readSync(0, buf, 0, 1, null) > 0) {
+			const ch = buf.toString('utf8');
+			if (ch === '\n') break;
+			if (ch !== '\r') line += ch;
+		}
+	} catch {}
+	return line.trim();
+}
+
 if (remove) {
 	checkOwned('remove');
+	let rmCount = 0;
+	for (const t of activeTargets) {
+		if (existsPath(t)) rmCount++;
+		if (shouldTouchCg(t) && existsPath(path.join(path.dirname(t), 'cyclegoal'))) rmCount++;
+	}
+	for (const gs of guardSpecs) {
+		if (existsPath(gs.scriptPath)) rmCount++;
+	}
+	if (rmCount > 0 && !yes) {
+		process.stderr.write(`remove ${rmCount} installed target(s)? [y/N] `);
+		const ans = readLineSync();
+		if (!/^(?:y|yes)$/i.test(ans)) {
+			process.stderr.write('aborted: pass --yes or answer y to confirm removal\n');
+			process.exit(1);
+		}
+	}
 	for (const t of activeTargets) {
 		if (existsPath(t)) { removeEntry(t); console.log(`removed ${t}`); }
 		else console.log(`not installed: ${t}`);
