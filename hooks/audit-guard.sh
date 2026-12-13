@@ -157,21 +157,22 @@ case $k in *node* | *python* | *pypy* | *perl* | *ruby* | *php* | *deno* | *bun*
 deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
-psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
+pathpre='(\\\+|([A-Za-z]:)?[^ ;&|()`{}]*[/\\])?'
+psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?'"$pathpre"'(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
 psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable'
-if [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
+cmdboth=$cmd
+[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
+$cmdu"
+if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
 # Syntax-only runs that never execute the file.
 synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
-interp='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
-cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre"'(\\+|/[^ ;&|]*/)?'
-gitopt="${cmdpos}"'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
-cmdboth=$cmd
-[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
-$cmdu"
+cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
+interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
+gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -209,7 +210,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|\$)"; then
-	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git +"; then deny_by git-write
+	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git(\.exe)? +"; then deny_by git-write
 	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
