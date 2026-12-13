@@ -85,7 +85,7 @@ function extractPayload(j) {
 		ti.file_path, ti.notebook_path, ti.filePath, ti.path, ti.target_file, ti.TargetFile,
 		j.file_path, j.notebook_path, j.filePath, j.path,
 	);
-	const rawCmd = firstStr(ti.command, ti.cmd, j.command, j.cmd);
+	const rawCmd = firstStr(ti.command, ti.cmd, ti.CommandLine, j.command, j.cmd, j.CommandLine);
 	const rawTool = firstStr(j.tool_name, j.toolName);
 	const hookEvent = firstStr(j.hook_event_name, j.hookEventName);
 	return {
@@ -541,7 +541,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 	if (!cmd) {
 		if (!loggedOpen) guardLog(markerDir, tool, 'open-raw');
 		const flat = input.replace(/\n/g, ' ');
-		const m = /"command"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(flat);
+		const m = /"(?:command|cmd|CommandLine)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(flat);
 		const ex = m ? m[1].replace(/\\"/g, '"').replace(/\\n/g, ';') : '';
 		linesToCheck = ex ? [input, ex] : [input];
 	}

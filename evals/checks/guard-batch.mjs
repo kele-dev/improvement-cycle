@@ -313,6 +313,8 @@ try {
 		[0, { tool_name: 'Write', tool_input: { file_path: 'docs\\improvement\\BACKLOG.md' } }],
 		[2, { tool_name: 'Write', tool_input: { file_path: 'src\\a.js' } }],
 		[2, { tool_name: 'Write', tool_input: { file_path: 'docs\\improvement\\..\\src\\a.js' } }],
+		[2, { tool_name: 'run_command', tool_input: { CommandLine: 'rm -rf src' } }],
+		[0, { tool_name: 'run_command', tool_input: { CommandLine: 'git status' } }],
 		[2, { tool_name: 'Write', tool_input: { file_path: 'C:\\nowhere\\docs\\improvement\\BACKLOG.md' } }],
 		// IC-235: Cross-harness payloads (Copilot, Cursor, Gemini CLI, Codex)
 		[2, { toolName: 'shell', toolArgs: JSON.stringify({ command: 'rm -rf src' }) }],
