@@ -181,10 +181,10 @@ function stripQuotedForRedirect(cmd, keepDouble = false) {
 const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
 const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
 const INTERP_RE = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
-const GITOPT = 'git(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +';
 const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}(?:\\\\+|/[^ ;&|]*/)?`;
+const GITOPT = `${CMDPOS}git(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +`;
 
 const RE_PS_CMD = new RegExp('(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)', 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
@@ -200,38 +200,38 @@ const RE_GIT_WRITE_LIST = [
 ];
 
 const RE_PKG_BUILD_LIST = [
-	/(?:npm|pnpm|yarn|bun) (?:install|i|add|ci|update|remove|uninstall)(?: |$)/,
-	/npm audit fix/,
-	/pip3? install/,
-	/(?:cargo|go) (?:install|add|get)(?: |$)/,
-	/(?:gem|composer|brew|apt|apt-get) (?:install|require)(?: |$)/,
+	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:install|i|add|ci|update|remove|uninstall)(?: |$)`),
+	new RegExp(`${CMDPOS}npm +audit +fix(?: |$)`),
+	new RegExp(`${CMDPOS}pip3? +install(?: |$)`),
+	new RegExp(`${CMDPOS}(?:cargo|go) +(?:install|add|get)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:gem|composer|brew|apt|apt-get) +(?:install|require)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:make|gmake|npx)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|start)(?: |$)`),
 	new RegExp(`${CMDPOS}yarn *(?:$|[;&|)])`),
 ];
 
 const RE_WRITE_CMD_LIST = [
-	/(?:^|[;&|(` ])(?:\\+|\/[^ ;&|]*\/)?(?:rm|mv|cp|chmod|chown|truncate|dd|tee) /,
+	new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee) `),
 	new RegExp(`${CMDPOS}(?:rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)(?: |$)`),
-	/(?:^|[;&|(` /])openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)/,
-	/sed -i/,
-	/perl[^;&|]* -[a-zA-Z]*i/,
-	/(?:^|[;&|(` /])(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)/,
+	new RegExp(`${CMDPOS}openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)`),
+	new RegExp(`${CMDPOS}sed(?: +[^;&|]*)? +-i(?: |$)`),
+	new RegExp(`${CMDPOS}perl[^;&|]* -[a-zA-Z]*i`),
+	new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
-	/(?:^|[;&|( ])eval /,
-	/curl[^;&|]* (?:-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)(?: |$)/,
-	/(?:^|[;&|( ])wget /,
-	/find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)/,
-	/(?:^|[;&|(` /])(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\/[^d])|system\(|-i +inplace)/,
-	/(?:^|[;&|(` /])sed .*(?:\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)/,
-	/(?:^|[;&|(` /])sort(?: .*)? (?:-[a-zA-Z]*o|--output)/,
-	/(?:^|[;&|(` /])tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)/,
-	/(?:^|[;&|(` /])tar .*--(?:extract|get|create)/,
+	new RegExp(`${CMDPOS}eval `),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)(?: |$)`),
+	new RegExp(`${CMDPOS}wget `),
+	new RegExp(`${CMDPOS}find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
+	new RegExp(`${CMDPOS}sed .*(?:\\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)`),
+	new RegExp(`${CMDPOS}sort(?: .*)? (?:-[a-zA-Z]*o|--output)`),
+	new RegExp(`${CMDPOS}tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)`),
+	new RegExp(`${CMDPOS}tar .*--(?:extract|get|create)`),
 	/(?:^|[ :])migrate(?:[ :]|$)/,
 	new RegExp(`${CMDPOS}(?:patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)(?: |$)`),
 	new RegExp(`${CMDPOS}gh +(?:pr +(?:create|merge|close|edit|comment|review|reopen|ready)|release|repo +(?:create|delete|edit|fork|rename|archive)|issue +(?:create|close|edit|comment|reopen|delete|transfer))(?: |$)`),
-	/curl[^;&|]* (?:-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)(?: |=|$)/,
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)(?: |=|$)`),
 ];
 
 const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
@@ -243,7 +243,7 @@ const RE_CURL_CMD = new RegExp(`${CMDPOS}curl(?:\\.exe)?(?: |$)`, 'i');
 const RE_FORMAT_PATCH = new RegExp(`${GITOPT}format-patch(?: |$)`);
 const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*(?: |$)`);
 const RE_BR_LIST = new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)(?: |=|$)`);
-const RE_GH_API = /(?:^|[;&|(` /])gh +api(?: |$)/;
+const RE_GH_API = new RegExp(`${CMDPOS}gh +api(?: |$)`);
 const RE_GIT_CONFIG = new RegExp(`${GITOPT}config(?: |$)`);
 const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.)`, 'i');
 
@@ -313,13 +313,13 @@ function checkCommand(tool, cmd, marker) {
 
 	// Evaluate named rule families in order so reported rule matches the actual violation (fixes IC-207).
 	for (const re of RE_GIT_WRITE_LIST) {
-		if (re.test(cmd)) return 'git-write';
+		if (both.some((c) => re.test(c))) return 'git-write';
 	}
 	for (const re of RE_PKG_BUILD_LIST) {
-		if (re.test(cmd)) return 'package-or-build';
+		if (both.some((c) => re.test(c))) return 'package-or-build';
 	}
 	for (const re of RE_WRITE_CMD_LIST) {
-		if (re.test(cmd)) return 'write-command';
+		if (both.some((c) => re.test(c))) return 'write-command';
 	}
 	if (cmdu !== cmd && RE_UNQUOTED_WRITE.test(cmdu)) {
 		return 'write-command';
@@ -332,40 +332,48 @@ function checkCommand(tool, cmd, marker) {
 	if (both.some((c) => RE_NET_EXFIL_CMD.test(c))) {
 		return 'network-exfil';
 	}
-	if (both.some((c) => RE_CURL_CMD.test(c)) && !isSafeCurl(cmd)) {
+	if (both.some((c) => RE_CURL_CMD.test(c)) && !both.every((c) => isSafeCurl(c))) {
 		return 'network-exfil';
 	}
 	// git format-patch without --stdout
-	if (cmd.includes('format-patch')) {
-		for (const part of cmd.split(/[;&|]/)) {
-			if (RE_FORMAT_PATCH.test(part) && !/ --stdout(?: |$)/.test(part)) {
-				return 'git-format-patch';
+	if (both.some((c) => c.includes('format-patch'))) {
+		for (const c of both) {
+			for (const part of c.split(/[;&|]/)) {
+				if (RE_FORMAT_PATCH.test(part) && !/ --stdout(?: |$)/.test(part)) {
+					return 'git-format-patch';
+				}
 			}
 		}
 	}
 	// git branch NAME (creation)
-	if (cmd.includes('branch')) {
-		for (const part of cmd.split(/[;&|]/)) {
-			if (RE_BR_NEW.test(part) && !RE_BR_LIST.test(part)) {
-				return 'git-branch-create';
+	if (both.some((c) => c.includes('branch'))) {
+		for (const c of both) {
+			for (const part of c.split(/[;&|]/)) {
+				if (RE_BR_NEW.test(part) && !RE_BR_LIST.test(part)) {
+					return 'git-branch-create';
+				}
 			}
 		}
 	}
 	// gh api mutations
-	if (cmd.includes('gh') && RE_GH_API.test(cmd)) {
-		if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(cmd)) return 'gh-api-write';
-		if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(cmd) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(cmd)) return 'gh-api-write';
+	for (const c of both) {
+		if (c.includes('gh') && RE_GH_API.test(c)) {
+			if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(c)) return 'gh-api-write';
+			if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(c) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(c)) return 'gh-api-write';
+		}
 	}
 	// git config writes
-	if (cmd.includes('config') && RE_GIT_CONFIG.test(cmd) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(cmd)) {
+	if (both.some((c) => c.includes('config') && RE_GIT_CONFIG.test(c) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(c))) {
 		return 'git-config-write';
 	}
 	// git -c / --config-env program execution
-	if (cmd.includes('-c') || cmd.includes('-C') || cmd.includes('--config-env')) {
-		const cleaned = cmd
-			.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
-			.replace(/ -C +[^ ]+/g, ' ');
-		if (RE_GIT_EXEC.test(cleaned)) return 'git-config-exec';
+	for (const c of both) {
+		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env')) {
+			const cleaned = c
+				.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
+				.replace(/ -C +[^ ]+/g, ' ');
+			if (RE_GIT_EXEC.test(cleaned)) return 'git-config-exec';
+		}
 	}
 	// Git env variables
 	if (/[Gg][Ii][Tt]_|[Ee][Xx][Pp][Oo][Rr][Tt]|[Dd][Ee][Cc][Ll][Aa][Rr][Ee]|[Tt][Yy][Pp][Ee][Ss][Ee][Tt]|[Ll][Oo][Cc][Aa][Ll]/.test(cmd)) {

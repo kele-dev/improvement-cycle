@@ -165,94 +165,97 @@ inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|
 # Syntax-only runs that never execute the file.
 synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
 interp='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-gitopt='git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre"'(\\+|/[^ ;&|]*/)?'
-if printf '%s\n' "$cmd" | grep -Eq \
-	-e '(^|[;&|(` ])(\\+|/[^ ;&|]*/)?(rm|mv|cp|chmod|chown|truncate|dd|tee) ' \
+gitopt="${cmdpos}"'git( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
+cmdboth=$cmd
+[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
+$cmdu"
+if printf '%s\n' "$cmdboth" | grep -Eq \
+	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
-	-e '(^|[;&|(` /])openssl( [^;&|]*)? -(out|keyout)( |$)' \
-	-e 'sed -i' \
-	-e 'perl[^;&|]* -[a-zA-Z]*i' \
-	-e '(npm|pnpm|yarn|bun) (install|i|add|ci|update|remove|uninstall)( |$)' \
-	-e 'npm audit fix' \
-	-e 'pip3? install' \
-	-e '(cargo|go) (install|add|get)( |$)' \
-	-e '(gem|composer|brew|apt|apt-get) (install|require)( |$)' \
+	-e "${cmdpos}openssl( [^;&|]*)? -(out|keyout)( |\$)" \
+	-e "${cmdpos}sed( +[^;&|]*)? +-i( |\$)" \
+	-e "${cmdpos}perl[^;&|]* -[a-zA-Z]*i" \
+	-e "${cmdpos}(npm|pnpm|yarn|bun) +(install|i|add|ci|update|remove|uninstall)( |\$)" \
+	-e "${cmdpos}npm +audit +fix( |\$)" \
+	-e "${cmdpos}pip3? +install( |\$)" \
+	-e "${cmdpos}(cargo|go) +(install|add|get)( |\$)" \
+	-e "${cmdpos}(gem|composer|brew|apt|apt-get) +(install|require)( |\$)" \
 	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |\$)" \
 	-e "${gitopt}branch( +[^;&|]*)? +(-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)( |=|\$)" \
 	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e "${gitopt}(update-index|bundle +create|notes( +--ref[= ][^ ]+)? +(add|append|copy|edit|merge|remove|prune)|reflog +(expire|delete)|sparse-checkout +(init|set|add|reapply|disable)|bisect +(start|bad|good|new|old|skip|reset|replay|run)|replace +([^-;&| ][^ ;&|]*|-[dgef]|--(delete|edit|graft|force|convert-graft-file)))( |\$)" \
 	-e "${gitopt}archive( +[^;&|]*)? +(-o[^ ;&|]*|--output)( |=|\$)" \
 	-e "${gitopt}hash-object( +[^;&|]*)? +-w( |\$)" \
-	-e '(^|[;&|(` /])(sh|bash|zsh|dash|ksh) +-[a-z]*c( |$)' \
+	-e "${cmdpos}(sh|bash|zsh|dash|ksh) +-[a-z]*c( |\$)" \
 	-e "${cmdpos}(make|gmake|npx)( |\$)" \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |\$)" \
 	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
-	-e '(^|[;&|( ])eval ' \
-	-e 'curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |$)' \
-	-e '(^|[;&|( ])wget ' \
-	-e 'find[^;&|]* -(delete|fprint|fprintf|fls)( |$)' \
-	-e '(^|[;&|(` /])(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\(|-i +inplace)' \
-	-e '(^|[;&|(` /])sed .*(/[gpIiM0-9]*[wWe]( |'"'"'|"|$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)' \
-	-e '(^|[;&|(` /])sort( .*)? (-[a-zA-Z]*o|--output)' \
-	-e '(^|[;&|(` /])tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |$)' \
-	-e '(^|[;&|(` /])tar .*--(extract|get|create)' \
+	-e "${cmdpos}eval " \
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |\$)" \
+	-e "${cmdpos}wget " \
+	-e "${cmdpos}find[^;&|]* -(delete|fprint|fprintf|fls)( |\$)" \
+	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
+	-e "${cmdpos}sed .*(/[gpIiM0-9]*[wWe]( |'|"'"'"'|\$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)" \
+	-e "${cmdpos}sort( .*)? (-[a-zA-Z]*o|--output)" \
+	-e "${cmdpos}tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |\$)" \
+	-e "${cmdpos}tar .*--(extract|get|create)" \
 	-e '(^|[ :])migrate([ :]|$)' \
 	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
-	-e 'curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|$)'; then
-	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then deny_by git-write
-	elif printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |$)'; then deny_by package-or-build
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|\$)"; then
+	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git +"; then deny_by git-write
+	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
 if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # Shell wrappers and other runtimes at command position run arbitrary code.
-if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
 	deny_by shell-wrapper
 fi
 # Network exfiltration tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl.
-if [ "$deny" -eq 0 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
+if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
 	deny_by network-exfil
 fi
-if [ "$deny" -eq 0 ] && has curl && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
-	if ! printf '%s\n' "$cmd" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
-		|| printf '%s\n' "$cmd" | grep -Eq '[?$`]' \
-		|| printf '%s\n' "$cmd" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)( |=|$)'; then
+if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
+	if ! printf '%s\n' "$cmdu" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
+		|| printf '%s\n' "$cmdboth" | grep -Eq '[?$`]' \
+		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)( |=|$)'; then
 		deny_by network-exfil
 	fi
 fi
 # git format-patch writes patch files unless it runs with --stdout (checked per command part).
-if [ "$deny" -eq 0 ] && has format-patch && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
+if [ "$deny" -eq 0 ] && has format-patch && printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -E "${gitopt}format-patch( |\$)" | grep -Ev ' --stdout( |$)' | grep -q .; then
 	deny_by git-format-patch
 fi
 # git branch NAME creates a branch unless a list-mode option is present (checked per command part).
 brnew="${gitopt}branch( +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*( |\$)"
 brlist="${gitopt}branch( +[^;&|]*)? +(-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)( |=|\$)"
-if [ "$deny" -eq 0 ] && has branch && printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
+if [ "$deny" -eq 0 ] && has branch && printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
 	deny_by git-branch-create
 fi
 # gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
-if [ "$deny" -eq 0 ] && has gh && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` /])gh +api( |$)'; then
-	if printf '%s\n' "$cmd" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
+if [ "$deny" -eq 0 ] && has gh && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}gh +api( |\$)"; then
+	if printf '%s\n' "$cmdboth" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
 		deny_by gh-api-write
-	elif printf '%s\n' "$cmd" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
-		&& ! printf '%s\n' "$cmd" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
+	elif printf '%s\n' "$cmdboth" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
+		&& ! printf '%s\n' "$cmdboth" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
 		deny_by gh-api-write
 	fi
 fi
 # git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmd" | grep -Eq "${gitopt}config( |\$)" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
+if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | grep -Eq "${gitopt}config( |\$)" \
+	&& ! printf '%s\n' "$cmdboth" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
 	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
 gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.)"
-if [ "$deny" -eq 0 ] && { has -c || has -C; } && printf '%s\n' "$cmd" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
+if [ "$deny" -eq 0 ] && { has -c || has -C; } && printf '%s\n' "$cmdboth" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
 # Git also reads config, programs and paths from the environment, which bypasses the -c check above.
