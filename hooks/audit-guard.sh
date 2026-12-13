@@ -197,7 +197,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
 	-e "${cmdpos}eval " \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)( |\$)" \
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)([ =]|$))" \
 	-e "${cmdpos}wget " \
 	-e "${cmdpos}find[^;&|]* -(delete|fprint|fprintf|fls)( |\$)" \
 	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
@@ -209,7 +209,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)( |=|\$)"; then
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF]|--(request|data[a-z-]*|form[a-z-]*|upload-file|json)([ =]|$))"; then
 	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git(\.exe)? +"; then deny_by git-write
 	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi
@@ -226,7 +226,7 @@ fi
 if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
 	if ! printf '%s\n' "$cmdu" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
 		|| printf '%s\n' "$cmdboth" | grep -Eq '[?$`]' \
-		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)( |=|$)'; then
+		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)([ =]|$))'; then
 		deny_by network-exfil
 	fi
 fi

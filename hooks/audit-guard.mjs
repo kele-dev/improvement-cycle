@@ -221,7 +221,7 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
 	new RegExp(`${CMDPOS}eval `),
-	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oO][a-zA-Z]*|--output|--remote-name)(?: |$)`),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)(?:[ =]|$))`),
 	new RegExp(`${CMDPOS}wget `),
 	new RegExp(`${CMDPOS}find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
@@ -232,7 +232,7 @@ const RE_WRITE_CMD_LIST = [
 	/(?:^|[ :])migrate(?:[ :]|$)/,
 	new RegExp(`${CMDPOS}(?:patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)(?: |$)`),
 	new RegExp(`${CMDPOS}gh +(?:pr +(?:create|merge|close|edit|comment|review|reopen|ready)|release|repo +(?:create|delete|edit|fork|rename|archive)|issue +(?:create|close|edit|comment|reopen|delete|transfer))(?: |$)`),
-	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF][a-zA-Z]*|--request|--data[a-z-]*|--form[a-z-]*|--upload-file|--json)(?: |=|$)`),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF]|--(?:request|data[a-z-]*|form[a-z-]*|upload-file|json)(?:[ =]|$))`),
 ];
 
 const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
@@ -287,8 +287,8 @@ function isSafeCurl(cmd) {
 		if (!/(?:^| )(?:-[a-zA-Z]*I[a-zA-Z]*|--head)(?: |$)/.test(p)) return false;
 		// No variable interpolation, command substitution, or query string carrying exfil data
 		if (/[?$`]/.test(p)) return false;
-		// No write/upload/data flags
-		if (/ (?:-[a-zA-Z]*[oOXdTFbHuA][a-zA-Z]*|--output|--remote-name|--request|--data|--form|--upload-file|--json|--url)(?: |=|$)/.test(p)) return false;
+		// No write/upload/data/config/trace flags (short flags can attach values like -o/tmp/x or -d1=2)
+		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)(?:[ =]|$))/.test(p)) return false;
 	}
 	return true;
 }
