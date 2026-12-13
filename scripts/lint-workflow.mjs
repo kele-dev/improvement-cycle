@@ -10,8 +10,20 @@ export function lintWorkflowText(text, label = 'workflow') {
 	const errors = [];
 	const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
 	const topKeys = new Set();
+	let curTopKey = null;
+	let jobIndent = null;
+	const jobsList = [];
+	let curJob = null;
+	let curCheckout = null;
 	let inBlockScalar = false;
 	let blockIndent = 0;
+
+	const finishCheckout = () => {
+		if (curCheckout && !curCheckout.hasPersistFalse) {
+			errors.push(`${label}:${curCheckout.ln}: actions/checkout must set persist-credentials: false`);
+		}
+		curCheckout = null;
+	};
 
 	for (let i = 0; i < lines.length; i++) {
 		const raw = lines[i];
@@ -30,12 +42,35 @@ export function lintWorkflowText(text, label = 'workflow') {
 
 		const trimmed = raw.trim();
 		if (indent === 0) {
+			finishCheckout();
+			curJob = null;
 			const m = /^([A-Za-z0-9_-]+)\s*:/.exec(trimmed);
-			if (!m) errors.push(`${label}:${ln}: invalid top-level YAML line`);
-			else {
+			if (!m) {
+				errors.push(`${label}:${ln}: invalid top-level YAML line`);
+				curTopKey = null;
+			} else {
 				if (topKeys.has(m[1])) errors.push(`${label}:${ln}: duplicate top-level key "${m[1]}"`);
 				topKeys.add(m[1]);
+				curTopKey = m[1];
 			}
+		} else if (curTopKey === 'jobs') {
+			if (jobIndent === null) jobIndent = indent;
+			if (indent === jobIndent) {
+				finishCheckout();
+				const jm = /^([A-Za-z0-9_-]+)\s*:/.exec(trimmed);
+				curJob = jm ? { name: jm[1], ln, hasTimeout: false } : null;
+				if (curJob) jobsList.push(curJob);
+			}
+		}
+
+		if (curCheckout && (indent < curCheckout.indent || (indent === curCheckout.indent && /^-\s*/.test(trimmed)))) {
+			finishCheckout();
+		}
+		if (curCheckout && /^persist-credentials:\s*false\b/.test(trimmed)) {
+			curCheckout.hasPersistFalse = true;
+		}
+		if (curJob && /^timeout-minutes:\s*\d+/.test(trimmed)) {
+			curJob.hasTimeout = true;
 		}
 
 		// Detect block scalar start (| or > at end of key line)
@@ -59,8 +94,12 @@ export function lintWorkflowText(text, label = 'workflow') {
 			if (!/@[0-9a-f]{40}$/.test(ref)) {
 				errors.push(`${label}:${ln}: action "${ref}" is not pinned to a 40-char commit SHA`);
 			}
+			if (/^actions\/checkout@/.test(ref)) {
+				curCheckout = { ln, indent, hasPersistFalse: false };
+			}
 		}
 	}
+	finishCheckout();
 
 	for (const req of ['name', 'on', 'permissions', 'concurrency', 'jobs']) {
 		if (!topKeys.has(req)) errors.push(`${label}: missing required top-level key "${req}"`);
@@ -68,11 +107,13 @@ export function lintWorkflowText(text, label = 'workflow') {
 	if (/permissions:\s*write-all/i.test(text)) {
 		errors.push(`${label}: overly broad permissions: write-all`);
 	}
-	if (!/timeout-minutes:\s*\d+/.test(text)) {
+	if (topKeys.has('jobs') && jobsList.length === 0) {
 		errors.push(`${label}: missing timeout-minutes on job`);
 	}
-	if (/uses:\s*actions\/checkout@/.test(text) && !/persist-credentials:\s*false/.test(text)) {
-		errors.push(`${label}: actions/checkout must set persist-credentials: false`);
+	for (const job of jobsList) {
+		if (!job.hasTimeout) {
+			errors.push(`${label}:${job.ln}: job "${job.name}" missing timeout-minutes`);
+		}
 	}
 
 	return { ok: errors.length === 0, errors, topKeys: [...topKeys] };
@@ -124,6 +165,20 @@ function runSelftest() {
 		if (!b.errors.some((e) => e.includes(c))) {
 			throw new Error(`expected error matching "${c}", got ${JSON.stringify(b.errors)}`);
 		}
+	}
+
+	// IC-248: a second job or second checkout omitting timeout-minutes / persist-credentials must fail
+	const multiBad = [
+		good,
+		'  second:',
+		'    runs-on: ubuntu-latest',
+		'    steps:',
+		'      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+	].join('\n');
+	const mb = lintWorkflowText(multiBad, 'multi-bad.yml');
+	if (!mb.errors.some((e) => e.includes('job "second" missing timeout-minutes'))
+		|| !mb.errors.some((e) => e.includes('actions/checkout must set persist-credentials: false'))) {
+		throw new Error(`expected per-job/per-checkout errors on multiBad, got ${JSON.stringify(mb.errors)}`);
 	}
 
 	const repoWf = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.github', 'workflows', 'check.yml');
