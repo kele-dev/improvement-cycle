@@ -241,5 +241,21 @@ test('cross-harness-guard-installer', () => {
 	}
 });
 
+// 8. Utility script selftest suite (IC-245)
+test('utility-script-selftests', () => {
+	const cases = [
+		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
+		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
+		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
+		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
+		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
+	];
+	for (const [rel, expected] of cases) {
+		const out = execFileSync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
+		assert(out.includes(expected), `${rel} --selftest unexpected output: ${out}`);
+	}
+});
+
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

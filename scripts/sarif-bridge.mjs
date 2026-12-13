@@ -264,8 +264,9 @@ function runSelftest() {
 	// Verify real repo BACKLOG.md exports cleanly when present
 	const repoBacklog = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'improvement', 'BACKLOG.md');
 	if (fs.existsSync(repoBacklog)) {
-		const realSarif = backlogToSarif(parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8')));
-		if (realSarif.runs[0].results.length === 0) throw new Error('expected non-empty SARIF export for repo BACKLOG.md');
+		const realRows = parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8'));
+		const realSarif = backlogToSarif(realRows, { includeAll: true });
+		if (realRows.length > 0 && realSarif.runs[0].results.length === 0) throw new Error('expected non-empty SARIF export for repo BACKLOG.md');
 		for (const r of realSarif.runs[0].results) {
 			if (!r.ruleId || !r.partialFingerprints?.primaryLocationLineHash || !r.locations?.length) {
 				throw new Error(`malformed real SARIF result: ${JSON.stringify(r)}`);

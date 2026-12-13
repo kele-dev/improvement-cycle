@@ -160,10 +160,10 @@ function runSelftest() {
 			throw new Error(`expected proven-red-green, got ${JSON.stringify(proven)}`);
 		}
 
-		// 3. Phrase guard without overlay must prove red-green
-		const phrase = proveGuard({ repoDir: tmp, commit: head, guardCmd: "grep -qF 'safe = true' app.mjs" });
+		// 3. Phrase guard without overlay must prove red-green (git grep is portable across OSes)
+		const phrase = proveGuard({ repoDir: tmp, commit: head, guardCmd: "git grep -qF 'safe = true' app.mjs" });
 		if (!phrase.ok || phrase.verdict !== 'proven-red-green') {
-			throw new Error(`expected grep guard proven-red-green, got ${JSON.stringify(phrase)}`);
+			throw new Error(`expected git grep guard proven-red-green, got ${JSON.stringify(phrase)}`);
 		}
 
 		// 4. Vacuous guard must fail proof
