@@ -281,8 +281,8 @@ if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | gr
 	fi
 fi
 # Running a script file can write anywhere; allow only syntax checks.
-scriptrun='(^|[;&|(` /])'"$inam"'( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |$)'
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmd" | grep -Eq "$scriptrun" \
+scriptrun="${cmdpos}$inam( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |\$)"
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | grep -Eq "$scriptrun" \
 	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
 	deny_by script-run
 fi

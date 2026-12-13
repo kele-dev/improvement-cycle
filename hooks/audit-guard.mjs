@@ -257,7 +257,7 @@ const RE_PAGER_OK_2 = /(^|[^A-Za-z0-9_:])[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]=([ \t
 const RE_PS_PAGER_OK = /\$\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\}?[ \t]*=[ \t]*(?:'(?:cat|less|more)?'|"(?:cat|less|more)?")[ \t]*(;|$)/g;
 const RE_PS_GIT_ENV = new RegExp(`\\$\\{?env:${GITNAMES}\\}?[ \\t]*=`, 'i');
 
-const RE_SCRIPT_RUN = new RegExp(`(?:^|[;&|(\` /])${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
+const RE_SCRIPT_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
 const RE_INTERP_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:[^ -][^ ]*|-)(?: |$)`);
 const RE_SHELL_SCRIPT = new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh)(?: +-[^ ]+)*(?: *$| *[;&|)]| +[^- ;&|)])`);
 const RE_SHELL_OK = /(?:sh|bash|zsh|dash|ksh) +(?:-[a-z]*n|--version|--help)(?: |$)/;
@@ -393,7 +393,7 @@ function checkCommand(tool, cmd, marker) {
 		return 'interpreter-write';
 	}
 	// Running script files via interpreter
-	if (RE_SCRIPT_RUN.test(cmd) && !SYNOK_RE.test(cmd)) {
+	if (both.some((c) => RE_SCRIPT_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
 		return 'script-run';
 	}
 	// Running module / stdin / file via interpreter
