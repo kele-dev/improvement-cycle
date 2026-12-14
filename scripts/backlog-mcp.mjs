@@ -17,10 +17,9 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
-export function parseBacklog(text) {
-  const main = text.split(/^## Archive\b/m)[0];
+function parseTableSection(section) {
   const rows = [];
-  for (const line of main.split(/\r?\n/)) {
+  for (const line of section.split(/\r?\n/)) {
     if (!/^\| IC-\d+ /.test(line)) continue;
     const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
     if (c.length < 9) { process.stderr.write(`backlog-mcp: skipped malformed row ${c[0] || "?"} (${c.length} cells, need 9)
@@ -32,6 +31,14 @@ export function parseBacklog(text) {
     });
   }
   return rows;
+}
+
+export function parseBacklog(text, { includeArchive = false } = {}) {
+  const parts = text.split(/^## Archive\b/m);
+  const mainRows = parseTableSection(parts[0] || "");
+  if (!includeArchive || parts.length < 2) return mainRows;
+  const archivePart = parts.slice(1).join("\n").split(/^## /m)[0] || "";
+  return [...mainRows, ...parseTableSection(archivePart)];
 }
 
 export function openItems(rows, priority, dimension) {
@@ -47,17 +54,22 @@ const stateDir = () => process.env.IC_STATE_DIR || join(process.cwd(), "docs", "
 
 let rowsCache = null;
 
-export const loadRows = () => {
+const loadCache = () => {
   const file = join(stateDir(), "BACKLOG.md");
   const st = statSync(file);
   if (st.size > MAX_BYTES) { rowsCache = null; throw new Error("file too large"); }
   if (rowsCache && rowsCache.file === file && rowsCache.mtimeMs === st.mtimeMs && rowsCache.size === st.size) {
-    return rowsCache.rows;
+    return rowsCache;
   }
-  const rows = parseBacklog(readFileSync(file, "utf8"));
-  rowsCache = { file, mtimeMs: st.mtimeMs, size: st.size, rows };
-  return rows;
+  const text = readFileSync(file, "utf8");
+  const rows = parseBacklog(text);
+  const allRows = parseBacklog(text, { includeArchive: true });
+  rowsCache = { file, mtimeMs: st.mtimeMs, size: st.size, rows, allRows };
+  return rowsCache;
 };
+
+export const loadRows = () => loadCache().rows;
+export const loadAllRows = () => loadCache().allRows;
 
 export const loadStateFile = (filename) => {
   const file = join(stateDir(), filename);
@@ -200,7 +212,7 @@ const RESOURCES = [
   },
 ];
 
-export function handle(msg, rows = loadRows, readDoc = loadStateFile) {
+export function handle(msg, rows = loadRows, readDoc = loadStateFile, allRows = rows === loadRows ? loadAllRows : rows) {
   if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
   }
@@ -238,8 +250,8 @@ export function handle(msg, rows = loadRows, readDoc = loadStateFile) {
       const a = raw || {};
       if (toolName === TOOL_GET.name) {
         if (typeof a.id !== "string" || !/^IC-\d+$/.test(a.id)) return err(-32602, "invalid id: expected IC-NNN");
-        const found = rows().find((r) => r.id === a.id);
-        if (!found) return ok({ isError: true, content: [{ type: "text", text: `item ${a.id} not found in main BACKLOG.md table` }] });
+        const found = allRows().find((r) => r.id === a.id);
+        if (!found) return ok({ isError: true, content: [{ type: "text", text: `item ${a.id} not found in BACKLOG.md` }] });
         return ok({
           content: [
             { type: "text", text: JSON.stringify(found, null, 2) },
