@@ -274,6 +274,15 @@ test('cross-harness-guard-installer', () => {
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
 		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
+
+		// IC-263: --link --with-guard must not crash on Windows file-symlink EPERM, and invalid hook JSON must fail before skill writes
+		const lnkGuard = spawnSync(process.execPath, [inst, 'cursor', '--project', tmp, '--link', '--with-guard'], { encoding: 'utf8' });
+		assert(lnkGuard.status === 0 && fs.existsSync(guardPath), `--link --with-guard failed: ${lnkGuard.stderr}`);
+		const badDir = path.join(tmp, 'bad-json');
+		fs.mkdirSync(path.join(badDir, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(badDir, '.cursor', 'hooks.json'), '{not-json');
+		const badRes = spawnSync(process.execPath, [inst, 'cursor', '--project', badDir, '--with-guard'], { encoding: 'utf8' });
+		assert(badRes.status === 1 && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'invalid hook JSON must fail before writing skills');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

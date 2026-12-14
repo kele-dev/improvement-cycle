@@ -265,16 +265,27 @@ function isOurGuardEntry(entry) {
 	return false;
 }
 
+function writeJsonAtomic(filePath, data) {
+	const tmp = `${filePath}.tmp.${process.pid}`;
+	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+	fs.renameSync(tmp, filePath);
+}
+
+function readGuardConfigOrExit(configPath) {
+	try {
+		const data = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+		if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('root must be object');
+		return data;
+	} catch (e) {
+		process.stderr.write(`error: cannot parse existing hook config ${configPath} (${e.message}); refusing to overwrite\n`);
+		process.exit(1);
+	}
+}
+
 function applyGuardConfig(spec, action) {
 	let data = {};
 	if (fs.existsSync(spec.configPath)) {
-		try {
-			data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
-			if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('root must be object');
-		} catch (e) {
-			process.stderr.write(`error: cannot parse existing hook config ${spec.configPath} (${e.message}); refusing to overwrite\n`);
-			process.exit(1);
-		}
+		data = readGuardConfigOrExit(spec.configPath);
 	} else if (action === 'remove') {
 		if (existsPath(spec.scriptPath)) { removeEntry(spec.scriptPath); console.log(`removed guard ${spec.scriptPath}`); }
 		else console.log(`guard not installed: ${spec.configPath}`);
@@ -288,7 +299,7 @@ function applyGuardConfig(spec, action) {
 	if (action === 'remove') {
 		data.hooks[spec.eventKey] = filtered;
 		if (filtered.length === 0) delete data.hooks[spec.eventKey];
-		fs.writeFileSync(spec.configPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+		writeJsonAtomic(spec.configPath, data);
 		if (existsPath(spec.scriptPath)) removeEntry(spec.scriptPath);
 		console.log(`removed guard (${spec.harness}) from ${spec.configPath}`);
 		return;
@@ -296,15 +307,29 @@ function applyGuardConfig(spec, action) {
 
 	fs.mkdirSync(path.dirname(spec.scriptPath), { recursive: true });
 	if (existsPath(spec.scriptPath)) removeEntry(spec.scriptPath);
-	if (linkMode) fs.symlinkSync(srcGuard, spec.scriptPath, 'file');
-	else fs.copyFileSync(srcGuard, spec.scriptPath);
+	let guardLinked = false;
+	if (linkMode) {
+		try {
+			fs.symlinkSync(srcGuard, spec.scriptPath, 'file');
+			guardLinked = true;
+		} catch (e) {
+			if (e && (e.code === 'EPERM' || e.code === 'EACCES')) {
+				fs.copyFileSync(srcGuard, spec.scriptPath);
+				process.stderr.write(`note: cannot symlink guard file at ${spec.scriptPath} (${e.code}); copied instead\n`);
+			} else {
+				throw e;
+			}
+		}
+	} else {
+		fs.copyFileSync(srcGuard, spec.scriptPath);
+	}
 
 	filtered.push(buildGuardEntry(spec));
 	data.hooks[spec.eventKey] = filtered;
 	if (spec.format === 'cursor' && data.version === undefined) data.version = 1;
 	fs.mkdirSync(path.dirname(spec.configPath), { recursive: true });
-	fs.writeFileSync(spec.configPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-	console.log(`${linkMode ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
+	writeJsonAtomic(spec.configPath, data);
+	console.log(`${guardLinked ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
 }
 
 const guardSpecs = names
@@ -383,6 +408,9 @@ if (remove) {
 }
 
 checkOwned('replace');
+for (const gs of guardSpecs) {
+	if (fs.existsSync(gs.configPath)) readGuardConfigOrExit(gs.configPath);
+}
 
 function installOne(from, dest) {
 	const pid = process.pid;
@@ -410,7 +438,9 @@ function installOne(from, dest) {
 			try {
 				fs.renameSync(staged, dest);
 			} catch (e) {
-				try { fs.renameSync(backup, dest); } catch {}
+				try { fs.renameSync(backup, dest); } catch (re) {
+					process.stderr.write(`error: rollback restore failed (${re.message}); previous install remains at ${backup}\n`);
+				}
 				throw e;
 			}
 			removeEntry(backup);
