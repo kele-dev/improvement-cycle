@@ -71,7 +71,8 @@ export function runBacklogMcpSelftest({
   const leak = handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\\secret\\path"); });
   const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
     && protoPri.error?.code === -32602 && badArgs.error?.code === -32602
-    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
+    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0
+    && openItems(parseBacklog("| IC-010 | P1 | 5.0 | Stability | Blocked reason | x.js:1 | S | blocked (unverified: no runner) | 001 |\n## ArchiveNotes\n| IC-011 | P2 | 2.0 | Stability | After non-archive heading | y.js:2 | S | proposed | 001 |")).length === 2;
   const mk = (code, message) => () => { const e = new Error(message || "x"); if (code) e.code = code; throw e; };
   const msgOf = (f) => handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, f).result.content[0].text;
   const hasMsg = (t, pref) => typeof t === "string" && t.startsWith(pref) && t.includes("IC_STATE_DIR") && !t.includes("secret");

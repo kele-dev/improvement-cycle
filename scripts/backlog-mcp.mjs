@@ -18,7 +18,7 @@ export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
 export function parseBacklog(text) {
-  const main = text.split(/^## Archive/m)[0];
+  const main = text.split(/^## Archive\b/m)[0];
   const rows = [];
   for (const line of main.split(/\r?\n/)) {
     if (!/^\| IC-\d+ /.test(line)) continue;
@@ -37,7 +37,7 @@ export function parseBacklog(text) {
 export function openItems(rows, priority, dimension) {
   const dimLow = typeof dimension === "string" ? dimension.toLowerCase() : null;
   return rows
-    .filter((r) => OPEN.has(r.status)
+    .filter((r) => OPEN.has(r.status.split(/\s*\(/)[0].trim())
       && (!priority || r.priority === priority)
       && (!dimLow || r.dimension.toLowerCase() === dimLow))
     .sort((a, b) => (PRI[a.priority] ?? 9) - (PRI[b.priority] ?? 9) || (Number(b.score) || 0) - (Number(a.score) || 0));
