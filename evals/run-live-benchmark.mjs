@@ -104,9 +104,17 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 			throw new Error('adapter did not produce docs/improvement/BACKLOG.md');
 		}
 
-		const scoreRes = spawnSync('sh', [scorerPath, backlogPath], { cwd: repoRoot, encoding: 'utf8' });
-		if (scoreRes.status !== 0) {
-			throw new Error(`score-backlog.sh failed: ${scoreRes.stderr || scoreRes.stdout}`);
+		let scoreRes = spawnSync('sh', [scorerPath, backlogPath], { cwd: repoRoot, encoding: 'utf8' });
+		if (scoreRes.error && scoreRes.error.code === 'ENOENT' && process.platform === 'win32') {
+			const gitSh = [
+				path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'bin', 'sh.exe'),
+				path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'sh.exe'),
+			].find((p) => fs.existsSync(p));
+			if (gitSh) scoreRes = spawnSync(gitSh, [scorerPath, backlogPath], { cwd: repoRoot, encoding: 'utf8' });
+		}
+		if (scoreRes.error || scoreRes.status !== 0) {
+			const detail = scoreRes.error?.message || scoreRes.stderr || scoreRes.stdout || `exit ${scoreRes.status}`;
+			throw new Error(`score-backlog.sh failed: ${detail}`);
 		}
 		const scores = parseScoreOutput(scoreRes.stdout);
 		if (!scores) {
