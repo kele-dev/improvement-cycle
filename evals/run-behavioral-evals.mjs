@@ -184,9 +184,10 @@ test('node-installer-lifecycle', () => {
 
 		const fakeHome = path.join(tmp, 'home');
 		fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+		fs.mkdirSync(path.join(fakeHome, '.omp'), { recursive: true });
 		const userEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, PATH: '' };
 		const autoSt = spawnSync(process.execPath, [instScript, 'auto', '--user', '--status'], { encoding: 'utf8', env: userEnv });
-		assert(autoSt.status === 0 && autoSt.stdout.includes('codex'), `auto --user --status failed: ${autoSt.stdout} ${autoSt.stderr}`);
+		assert(autoSt.status === 0 && autoSt.stdout.includes('codex') && autoSt.stdout.includes('omp'), `auto --user --status failed: ${autoSt.stdout} ${autoSt.stderr}`);
 		const userInst = spawnSync(process.execPath, [instScript, 'codex', '--user'], { encoding: 'utf8', env: userEnv });
 		assert(userInst.status === 0 && fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), `codex --user install failed: ${userInst.stderr}`);
 	} finally {

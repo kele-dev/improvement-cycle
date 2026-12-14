@@ -25,6 +25,7 @@ SKILL.md and the references use capability words (for example "ask the user" or 
 | Kiro | .kiro/skills | ~/.kiro/skills | plain chat (unconfirmed) | use_subagent; custom agent read-only tools | shell | unconfirmed |
 | Cline | .cline/skills | ~/.cline/skills | ask_question | spawn_agent (CLI/Desktop only); not read-only | run_commands | unconfirmed |
 | Amp | .agents/skills | ~/.agents/skills | plain chat (unconfirmed) | Task (unconfirmed); read-only unconfirmed | Bash (unconfirmed) | unconfirmed |
+| OMP | .agents/skills | ~/.agents/skills | ask (interactive mode) | task tool; built-in `scout`/`security-reviewer` (read-only) or `.omp/agents/*.md` / `~/.omp/agent/agents/*.md` tools allowlist | bash | web_search, read (URLs) |
 
 ## Phase 1 per harness
 
@@ -34,6 +35,7 @@ SKILL.md and the references use capability words (for example "ask the user" or 
 - GitHub Copilot: groups (a), (b), (c) run in custom agents with tools read and search.
 - OpenCode: groups (a), (b), (c) run in the built-in read-only `explore` subagent.
 - Antigravity: groups (a), (b), (c) run in the built-in read-only `research` subagent (read-only sandbox, no network/write) or custom read-only agents from `.agents/agents`.
+- OMP: groups (a), (b), (c) run in built-in read-only subagents (`security-reviewer` / `scout`) or custom read-only agents from `.omp/agents` / `~/.omp/agent/agents`.
 - Kiro: groups (a), (b), (c) run in custom agents with read-only tools.
 - Codex CLI, Cline, Amp: no read-only subagent; group (a) is audited inline and the user is told. Groups (b) and (c) use any subagent with the read-only brief if available, else inline.
 - Gemini CLI, Cursor, GitHub Copilot, Kiro: this skill ships no agent files for them; if no read-only agent is configured in the project or user config, treat the harness like Codex CLI (group (a) inline, tell the user).
