@@ -200,21 +200,22 @@ export function renderDashboard(rows, prevDashboardText, dateLabel, cycleLabel) 
 }
 
 export function archiveBacklogText(backlogText, currentCycleNum) {
-	const archIdx = backlogText.search(/^## Archive\b/m);
-	if (archIdx === -1) return { text: backlogText, moved: 0 };
-	const mainPart = backlogText.slice(0, archIdx);
-	const restPart = backlogText.slice(archIdx);
+	const norm = String(backlogText || '').replace(/\r\n/g, '\n');
+	const archIdx = norm.search(/^## Archive\b/m);
+	if (archIdx === -1) return { text: norm, moved: 0 };
+	const mainPart = norm.slice(0, archIdx);
+	const restPart = norm.slice(archIdx);
 	const legendIdx = restPart.search(/^## Status legend\b/m);
 	const archPart = legendIdx === -1 ? restPart : restPart.slice(0, legendIdx);
 	const tailPart = legendIdx === -1 ? '' : restPart.slice(legendIdx);
 
-	const mainRows = mainPart.split(/\r?\n/).filter((l) => /^\| IC-\d+ /.test(l));
-	if (mainRows.length <= 40) return { text: backlogText, moved: 0 };
+	const mainRows = mainPart.split('\n').filter((l) => /^\| IC-\d+ /.test(l));
+	if (mainRows.length <= 40) return { text: norm, moved: 0 };
 
 	const cutoff = Number(currentCycleNum) - 2;
 	const movedLines = [];
 	const keptMainLines = [];
-	for (const line of mainPart.split(/\r?\n/)) {
+	for (const line of mainPart.split('\n')) {
 		if (/^\| IC-\d+ /.test(line)) {
 			const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
 			const st = c.length >= 9 ? c[c.length - 2].split(/\s*\(/)[0].trim() : '';
@@ -226,11 +227,11 @@ export function archiveBacklogText(backlogText, currentCycleNum) {
 		}
 		keptMainLines.push(line);
 	}
-	if (movedLines.length === 0) return { text: backlogText, moved: 0 };
+	if (movedLines.length === 0) return { text: norm, moved: 0 };
 
 	const archHeader = [];
 	const archRowLines = [];
-	for (const line of archPart.split(/\r?\n/)) {
+	for (const line of archPart.split('\n')) {
 		if (/^\| IC-\d+ /.test(line)) archRowLines.push(line);
 		else archHeader.push(line);
 	}
@@ -402,9 +403,9 @@ function runSelftest() {
 			bigMain.push(`| IC-${String(i).padStart(3, '0')} | P2 | 2.0 | Security | Item ${i} | a.js:${i} | S | ${st} | ${cyc} |`);
 		}
 		bigMain.push('', '## Archive', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|', '| IC-001 | P1 | 6.0 | Security | Old | a.js:1 | S | done | 001 |');
-		const bigText = bigMain.join('\n') + '\n';
+		const bigText = bigMain.join('\r\n') + '\r\n## Status legend\r\n- done\r\n';
 		const arch = archiveBacklogText(bigText, 3);
-		if (arch.moved !== 1 || countBacklogRows(arch.text) !== countBacklogRows(bigText)) {
+		if (arch.moved !== 1 || countBacklogRows(arch.text) !== countBacklogRows(bigText) || arch.text.includes('\r')) {
 			throw new Error(`archive invariant failed: moved=${arch.moved}`);
 		}
 
@@ -469,6 +470,10 @@ function main() {
 			console.log(JSON.stringify(tr, null, 2));
 			return;
 		}
+		if (tr.cycles.length === 0) {
+			console.log('no cycle reports found');
+			return;
+		}
 		const cols = tr.cycles.map((c) => `Cycle ${c}`);
 		console.log(`| Metric | ${cols.join(' | ')} | Trend |`);
 		console.log(`|--------|${cols.map(() => '---').join('|')}|-------|`);
@@ -505,10 +510,18 @@ function main() {
 			process.exit(2);
 		}
 		const backlogPath = path.join(stateDir, 'BACKLOG.md');
+		if (!fs.existsSync(backlogPath)) {
+			process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
+			process.exit(1);
+		}
 		const text = fs.readFileSync(backlogPath, 'utf8');
 		const latest = findLatestCycleReport(stateDir);
 		const cycIdx = args.indexOf('--cycle');
 		const cycleNum = cycIdx !== -1 && args[cycIdx + 1] ? Number(args[cycIdx + 1]) : Number(latest ? latest.cycleNum : 1);
+		if (!Number.isInteger(cycleNum) || cycleNum < 1) {
+			process.stderr.write('error: --cycle must be a positive integer\n');
+			process.exit(2);
+		}
 		const res = archiveBacklogText(text, cycleNum);
 		if (writeMode && res.moved > 0) {
 			atomicWriteStateFile(stateDir, 'BACKLOG.md', res.text, { checkRowCount: true });
