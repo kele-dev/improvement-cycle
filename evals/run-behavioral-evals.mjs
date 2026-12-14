@@ -262,7 +262,13 @@ test('cross-harness-guard-installer', () => {
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--with-guard'], { encoding: 'utf8' });
 		const merged = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(merged.hooks.beforeShellExecution.length === 2, 'expected user hook preserved alongside guard hook');
-		assert(fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not copied');
+		const guardPath = path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs');
+		assert(fs.existsSync(guardPath), 'guard script not copied');
+
+		// IC-260: --update without --with-guard refreshes already-installed guard script
+		fs.writeFileSync(guardPath, '// stale guard\n');
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--update'], { encoding: 'utf8' });
+		assert(!fs.readFileSync(guardPath, 'utf8').startsWith('// stale guard'), '--update did not refresh installed guard script');
 
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));

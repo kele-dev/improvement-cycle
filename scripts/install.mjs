@@ -307,7 +307,9 @@ function applyGuardConfig(spec, action) {
 	console.log(`${linkMode ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
 }
 
-const guardSpecs = withGuard ? names.map(guardSpecFor).filter(Boolean) : [];
+const guardSpecs = names
+	.map(guardSpecFor)
+	.filter((spec) => spec && (withGuard || (updateOnly && existsPath(spec.scriptPath))));
 
 if (dry) {
 	checkOwned(remove ? 'remove' : 'replace');
