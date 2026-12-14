@@ -162,6 +162,33 @@ test('node-installer-lifecycle', () => {
 		assert(rmLnk.status === 0, `--remove on link failed: ${rmLnk.stderr}`);
 		assert(!fs.existsSync(path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle')), 'link still exists after --remove');
 		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md')), 'CRITICAL: --remove deleted repo source SKILL.md through link!');
+
+		// Safety parity checks (IC-257): unknown harness, --project validation, foreign-folder refusal, --user & auto
+		const badHarness = runInst(['bogus-harness', '--project', tmp]);
+		assert(badHarness.status === 2 && badHarness.stderr.includes('unknown harness'), `expected exit 2 on unknown harness, got ${badHarness.status}`);
+		const badProjFlag = runInst(['codex', '--project', '--dry-run']);
+		assert(badProjFlag.status === 2, `expected exit 2 on flag passed to --project, got ${badProjFlag.status}`);
+		const badProjMissing = runInst(['codex', '--project', path.join(tmp, 'does-not-exist')]);
+		assert(badProjMissing.status === 2, `expected exit 2 on missing --project dir, got ${badProjMissing.status}`);
+		const badCombo = runInst(['codex', '--project', tmp, '--user']);
+		assert(badCombo.status === 2, `expected exit 2 on --project + --user, got ${badCombo.status}`);
+
+		const foreignDir = path.join(tmp, 'foreign');
+		const foreignSkill = path.join(foreignDir, '.agents', 'skills', 'improvement-cycle');
+		fs.mkdirSync(foreignSkill, { recursive: true });
+		fs.writeFileSync(path.join(foreignSkill, 'SKILL.md'), '---\nname: other-skill\n---\n');
+		const refInst = runInst(['codex', '--project', foreignDir]);
+		assert(refInst.status === 1 && refInst.stderr.includes('refusing'), 'installer must refuse to replace foreign folder');
+		const refRm = runInst(['codex', '--project', foreignDir, '--remove', '--yes']);
+		assert(refRm.status === 1 && fs.existsSync(path.join(foreignSkill, 'SKILL.md')), 'installer --remove must refuse foreign folder');
+
+		const fakeHome = path.join(tmp, 'home');
+		fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+		const userEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, PATH: '' };
+		const autoSt = spawnSync(process.execPath, [instScript, 'auto', '--user', '--status'], { encoding: 'utf8', env: userEnv });
+		assert(autoSt.status === 0 && autoSt.stdout.includes('codex'), `auto --user --status failed: ${autoSt.stdout} ${autoSt.stderr}`);
+		const userInst = spawnSync(process.execPath, [instScript, 'codex', '--user'], { encoding: 'utf8', env: userEnv });
+		assert(userInst.status === 0 && fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), `codex --user install failed: ${userInst.stderr}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
