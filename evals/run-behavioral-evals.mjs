@@ -162,6 +162,33 @@ test('node-installer-lifecycle', () => {
 		assert(rmLnk.status === 0, `--remove on link failed: ${rmLnk.stderr}`);
 		assert(!fs.existsSync(path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle')), 'link still exists after --remove');
 		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md')), 'CRITICAL: --remove deleted repo source SKILL.md through link!');
+
+		// Safety parity checks (IC-257): unknown harness, --project validation, foreign-folder refusal, --user & auto
+		const badHarness = runInst(['bogus-harness', '--project', tmp]);
+		assert(badHarness.status === 2 && badHarness.stderr.includes('unknown harness'), `expected exit 2 on unknown harness, got ${badHarness.status}`);
+		const badProjFlag = runInst(['codex', '--project', '--dry-run']);
+		assert(badProjFlag.status === 2, `expected exit 2 on flag passed to --project, got ${badProjFlag.status}`);
+		const badProjMissing = runInst(['codex', '--project', path.join(tmp, 'does-not-exist')]);
+		assert(badProjMissing.status === 2, `expected exit 2 on missing --project dir, got ${badProjMissing.status}`);
+		const badCombo = runInst(['codex', '--project', tmp, '--user']);
+		assert(badCombo.status === 2, `expected exit 2 on --project + --user, got ${badCombo.status}`);
+
+		const foreignDir = path.join(tmp, 'foreign');
+		const foreignSkill = path.join(foreignDir, '.agents', 'skills', 'improvement-cycle');
+		fs.mkdirSync(foreignSkill, { recursive: true });
+		fs.writeFileSync(path.join(foreignSkill, 'SKILL.md'), '---\nname: other-skill\n---\n');
+		const refInst = runInst(['codex', '--project', foreignDir]);
+		assert(refInst.status === 1 && refInst.stderr.includes('refusing'), 'installer must refuse to replace foreign folder');
+		const refRm = runInst(['codex', '--project', foreignDir, '--remove', '--yes']);
+		assert(refRm.status === 1 && fs.existsSync(path.join(foreignSkill, 'SKILL.md')), 'installer --remove must refuse foreign folder');
+
+		const fakeHome = path.join(tmp, 'home');
+		fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+		const userEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, PATH: '' };
+		const autoSt = spawnSync(process.execPath, [instScript, 'auto', '--user', '--status'], { encoding: 'utf8', env: userEnv });
+		assert(autoSt.status === 0 && autoSt.stdout.includes('codex'), `auto --user --status failed: ${autoSt.stdout} ${autoSt.stderr}`);
+		const userInst = spawnSync(process.execPath, [instScript, 'codex', '--user'], { encoding: 'utf8', env: userEnv });
+		assert(userInst.status === 0 && fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), `codex --user install failed: ${userInst.stderr}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -235,12 +262,27 @@ test('cross-harness-guard-installer', () => {
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--with-guard'], { encoding: 'utf8' });
 		const merged = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(merged.hooks.beforeShellExecution.length === 2, 'expected user hook preserved alongside guard hook');
-		assert(fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not copied');
+		const guardPath = path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs');
+		assert(fs.existsSync(guardPath), 'guard script not copied');
+
+		// IC-260: --update without --with-guard refreshes already-installed guard script
+		fs.writeFileSync(guardPath, '// stale guard\n');
+		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--update'], { encoding: 'utf8' });
+		assert(!fs.readFileSync(guardPath, 'utf8').startsWith('// stale guard'), '--update did not refresh installed guard script');
 
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
 		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
+
+		// IC-263: --link --with-guard must not crash on Windows file-symlink EPERM, and invalid hook JSON must fail before skill writes
+		const lnkGuard = spawnSync(process.execPath, [inst, 'cursor', '--project', tmp, '--link', '--with-guard'], { encoding: 'utf8' });
+		assert(lnkGuard.status === 0 && fs.existsSync(guardPath), `--link --with-guard failed: ${lnkGuard.stderr}`);
+		const badDir = path.join(tmp, 'bad-json');
+		fs.mkdirSync(path.join(badDir, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(badDir, '.cursor', 'hooks.json'), '{not-json');
+		const badRes = spawnSync(process.execPath, [inst, 'cursor', '--project', badDir, '--with-guard'], { encoding: 'utf8' });
+		assert(badRes.status === 1 && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'invalid hook JSON must fail before writing skills');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

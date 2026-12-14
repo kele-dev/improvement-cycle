@@ -29,13 +29,15 @@ export function runBacklogMcpSelftest({
     "| IC-004 | P0 | 9.0 | Security | Archived open | d.md:4 | S | proposed | 001 |",
   ].join("\n");
   const all = parseBacklog(sample);
+  const allWithArch = parseBacklog(sample, { includeArchive: true });
   const open = openItems(all);
   const list = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   const call = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P0" } } }, () => all);
   const getOk = handle({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-003" } } }, () => all);
+  const getArch = handle({ jsonrpc: "2.0", id: 210, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-004" } } }, () => all, undefined, () => allWithArch);
   const getMiss = handle({ jsonrpc: "2.0", id: 22, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-999" } } }, () => all);
   const getBad = handle({ jsonrpc: "2.0", id: 23, method: "tools/call", params: { name: "get_item", arguments: { id: "bad" } } }, () => all);
-  const good = all.length === 3 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
+  const good = all.length === 3 && allWithArch.length === 4 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
     && list.result.tools[0].name === "list_open_items" && list.result.tools[1].name === "get_item"
     && Boolean(list.result.tools[0].outputSchema && list.result.tools[1].outputSchema)
     && JSON.parse(call.result.content[0].text).length === 1
@@ -44,6 +46,7 @@ export function runBacklogMcpSelftest({
     && JSON.parse(getOk.result.content[0].text).id === "IC-003"
     && getOk.result.content[1]?.text?.includes("[UNTRUSTED_STATE_DATA]")
     && getOk.result.structuredContent?.untrustedData === true && getOk.result.structuredContent.item.id === "IC-003"
+    && getArch.result.structuredContent?.item?.id === "IC-004"
     && getMiss.result?.isError === true && getBad.error?.code === -32602;
   const resList = handle({ jsonrpc: "2.0", id: 24, method: "resources/list" });
   const resRead = handle({ jsonrpc: "2.0", id: 25, method: "resources/read", params: { uri: "improvement://goals" } }, () => all, (f) => `# ${f}`);
@@ -71,7 +74,8 @@ export function runBacklogMcpSelftest({
   const leak = handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, () => { throw new Error("ENOENT C:\\secret\\path"); });
   const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
     && protoPri.error?.code === -32602 && badArgs.error?.code === -32602
-    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0;
+    && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0
+    && openItems(parseBacklog("| IC-010 | P1 | 5.0 | Stability | Blocked reason | x.js:1 | S | blocked (unverified: no runner) | 001 |\n## ArchiveNotes\n| IC-011 | P2 | 2.0 | Stability | After non-archive heading | y.js:2 | S | proposed | 001 |")).length === 2;
   const mk = (code, message) => () => { const e = new Error(message || "x"); if (code) e.code = code; throw e; };
   const msgOf = (f) => handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, f).result.content[0].text;
   const hasMsg = (t, pref) => typeof t === "string" && t.startsWith(pref) && t.includes("IC_STATE_DIR") && !t.includes("secret");

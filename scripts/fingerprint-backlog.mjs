@@ -69,11 +69,30 @@ export function parseOpenAnchors(backlogText) {
 	return items;
 }
 
+function resolveSafeRepoFile(repoDir, relFile) {
+	const norm = String(relFile || '').replace(/\\/g, '/');
+	if (!norm || path.isAbsolute(norm) || norm.split('/').includes('..')) return null;
+	const realRepo = fs.existsSync(repoDir) ? fs.realpathSync(repoDir) : path.resolve(repoDir);
+	const full = path.resolve(realRepo, norm);
+	const prefix = realRepo.endsWith(path.sep) ? realRepo : realRepo + path.sep;
+	if (full !== realRepo && !full.startsWith(prefix)) return null;
+	if (fs.existsSync(full)) {
+		const realFull = fs.realpathSync(full);
+		if (realFull !== realRepo && !realFull.startsWith(prefix)) return null;
+		return realFull;
+	}
+	return full;
+}
+
 export function scanBacklogAnchors(repoDir, backlogPath) {
 	const anchors = parseOpenAnchors(fs.readFileSync(backlogPath, 'utf8'));
 	const report = [];
 	for (const a of anchors) {
-		const full = path.join(repoDir, a.file);
+		const full = resolveSafeRepoFile(repoDir, a.file);
+		if (!full) {
+			report.push({ ...a, status: 'outside-repo', fp: null });
+			continue;
+		}
 		if (!fs.existsSync(full)) {
 			report.push({ ...a, status: 'missing-file', fp: null });
 			continue;
@@ -130,21 +149,30 @@ function runSelftest() {
 			throw new Error(`expected vanished after fix, got ${JSON.stringify(gone)}`);
 		}
 
-		// End-to-end scanBacklogAnchors
+		// End-to-end scanBacklogAnchors (including path traversal rejection; IC-250)
 		fs.writeFileSync(path.join(tmp, 'src', 'auth.js'), shifted);
+		const outside = path.join(os.tmpdir(), `ic-fp-outside-${process.pid}.js`);
+		fs.writeFileSync(outside, 'export function secretFn() { return 1; }\n');
+		const relOut = `../${path.basename(outside)}`;
 		const backlog = [
 			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
 			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
 			`| IC-001 | P0 | 12.0 | Security | Hardcoded token | src/auth.js:3; ${fp1.fp}; std: CWE-798; goal: baseline safety | S | proposed | 001 |`,
 			'| IC-002 | P2 | 2.0 | Security | Missing file ref | src/gone.js:10; std: none: judgement; goal: none | S | proposed | 001 |',
+			`| IC-003 | P1 | 6.0 | Security | Traversal ref | ${relOut}:1; std: CWE-22; goal: baseline safety | S | proposed | 001 |`,
 		].join('\n');
 		const bp = path.join(tmp, 'BACKLOG.md');
 		fs.writeFileSync(bp, backlog);
-		const scan = scanBacklogAnchors(tmp, bp);
-		if (scan.length !== 2 || scan[0].status !== 'shifted' || scan[0].line !== 6 || scan[1].status !== 'missing-file') {
+		let scan;
+		try {
+			scan = scanBacklogAnchors(tmp, bp);
+		} finally {
+			fs.rmSync(outside, { force: true });
+		}
+		if (scan.length !== 3 || scan[0].status !== 'shifted' || scan[0].line !== 6 || scan[1].status !== 'missing-file' || scan[2].status !== 'outside-repo' || scan[2].symbol) {
 			throw new Error(`unexpected scan result: ${JSON.stringify(scan)}`);
 		}
-		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan');
+		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

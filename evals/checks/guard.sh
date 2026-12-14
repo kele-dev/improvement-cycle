@@ -36,6 +36,9 @@ guard_drive_cases() { # drive-letter payloads need a Windows form of the temp ro
 		GUARD_PROJ="$wroot/guard"
 		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
 		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
+		GUARD_PROJ="$dl:$(printf '%s' "${wroot#?:}" | tr '/' '\\')\\guard"
+		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
+		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
 		unset GUARD_PROJ
 		;;
 	*)

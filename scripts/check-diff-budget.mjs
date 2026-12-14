@@ -68,6 +68,10 @@ export function evaluateDiff({ entries, effort = 'S', scope = [], statePrefix = 
 	};
 }
 
+export function buildGitDiffArgs(staged, base = 'HEAD') {
+	return staged ? ['diff', '--cached', '--no-renames', '--numstat'] : ['diff', '--no-renames', '--numstat', base];
+}
+
 function runSelftest() {
 	const numstat = [
 		'12\t3\tsrc/app.js',
@@ -100,7 +104,10 @@ function runSelftest() {
 	if (!empty.ok || empty.fileCount !== 0) {
 		throw new Error(`expected clean no-op pass, got ${JSON.stringify(empty)}`);
 	}
-	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op');
+	if (!buildGitDiffArgs(true).includes('--no-renames') || !buildGitDiffArgs(false, 'HEAD').includes('--no-renames')) {
+		throw new Error('expected --no-renames in git diff args (IC-256)');
+	}
+	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames');
 }
 
 function main() {
@@ -130,7 +137,7 @@ function main() {
 		}
 	}
 
-	const gitArgs = staged ? ['diff', '--cached', '--numstat'] : ['diff', '--numstat', base];
+	const gitArgs = buildGitDiffArgs(staged, base);
 	const raw = execFileSync('git', gitArgs, { encoding: 'utf8' });
 	const res = evaluateDiff({ entries: parseNumstat(raw), effort, scope, statePrefix });
 	console.log(JSON.stringify(res, null, 2));

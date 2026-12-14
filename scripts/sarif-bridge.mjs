@@ -294,8 +294,15 @@ function main() {
 			process.stderr.write('error: SARIF input exceeds 10 MB limit\n');
 			process.exit(1);
 		}
-		const data = JSON.parse(fs.readFileSync(inPath, 'utf8'));
-		process.stdout.write(JSON.stringify(sarifToCandidates(data), null, 2) + '\n');
+		let out;
+		try {
+			const data = JSON.parse(fs.readFileSync(inPath, 'utf8'));
+			out = sarifToCandidates(data);
+		} catch (e) {
+			process.stderr.write(`error: invalid SARIF input (${e?.message || 'parse failed'})\n`);
+			process.exit(1);
+		}
+		process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 		return;
 	}
 	if (cmd !== 'export') {

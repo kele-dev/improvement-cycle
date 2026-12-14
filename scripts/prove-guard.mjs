@@ -70,7 +70,27 @@ export function isGuardSafe(guardCmd, cwd = process.cwd()) {
 function runTokens(tokens, cwd) {
 	const bin = tokens[0] === 'node' ? process.execPath : tokens[0];
 	const res = spawnSync(bin, tokens.slice(1), { cwd, encoding: 'utf8', timeout: 30000 });
-	return { status: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' };
+	return {
+		status: res.status,
+		error: res.error ? (res.error.code || res.error.message) : null,
+		signal: res.signal || null,
+		stdout: res.stdout || '',
+		stderr: res.stderr || '',
+	};
+}
+
+export function classifyGuardRuns(pre, post) {
+	if (pre.error || pre.signal || post.error || post.signal) {
+		const why = pre.error || pre.signal || post.error || post.signal;
+		return { ok: false, verdict: `exec-error (${why})`, preExit: pre.status, postExit: post.status };
+	}
+	if (post.status !== 0) {
+		return { ok: false, verdict: 'fail-on-head', preExit: pre.status, postExit: post.status };
+	}
+	if (pre.status === 0) {
+		return { ok: false, verdict: 'vacuous-guard (passed on pre-fix commit too)', preExit: pre.status, postExit: post.status };
+	}
+	return { ok: true, verdict: 'proven-red-green', preExit: pre.status, postExit: post.status };
 }
 
 export function proveGuard({ repoDir, commit, guardCmd, overlays = [] }) {
@@ -103,13 +123,7 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [] }) {
 
 		const pre = runTokens(check.tokens, preDir);
 		const post = runTokens(check.tokens, postDir);
-		if (post.status !== 0) {
-			return { ok: false, verdict: 'fail-on-head', preExit: pre.status, postExit: post.status };
-		}
-		if (pre.status === 0) {
-			return { ok: false, verdict: 'vacuous-guard (passed on pre-fix commit too)', preExit: pre.status, postExit: post.status };
-		}
-		return { ok: true, verdict: 'proven-red-green', preExit: pre.status, postExit: post.status };
+		return classifyGuardRuns(pre, post);
 	} finally {
 		for (const d of [preDir, postDir]) {
 			if (fs.existsSync(d)) {
@@ -172,7 +186,14 @@ function runSelftest() {
 			throw new Error(`expected vacuous-guard failure, got ${JSON.stringify(vac)}`);
 		}
 
-		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection');
+		// 5. Subprocess spawn/timeout error must never produce proven-red-green or fail-on-head (IC-251)
+		const timedOut = classifyGuardRuns({ status: null, error: 'ETIMEDOUT', signal: null }, { status: 0, error: null, signal: null });
+		const missing = classifyGuardRuns({ status: null, error: 'ENOENT', signal: null }, { status: null, error: 'ENOENT', signal: null });
+		if (timedOut.ok || !timedOut.verdict.startsWith('exec-error') || missing.ok || !missing.verdict.startsWith('exec-error')) {
+			throw new Error(`expected exec-error classification, got ${JSON.stringify({ timedOut, missing })}`);
+		}
+
+		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

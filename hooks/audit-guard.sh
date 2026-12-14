@@ -30,7 +30,7 @@ if command -v node >/dev/null 2>&1; then
 	if [ -f "$here/audit-guard.mjs" ]; then
 		fs_marker=$marker
 		case $marker in
-			[A-Za-z]:/*) ;;
+			[A-Za-z]:/* | [A-Za-z]:\\*) ;;
 			*)
 				if command -v cygpath >/dev/null 2>&1; then
 					fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
