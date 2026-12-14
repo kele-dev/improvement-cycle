@@ -285,7 +285,8 @@ if (isMain && process.argv.includes("--selftest")) {
     let m;
     try { m = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n"); return; }
     let r;
-    try { r = handle(m); } catch {
+    try { r = handle(m); } catch (e) {
+      process.stderr.write(`backlog-mcp: internal error (${e?.code || e?.name || "unknown"})\n`);
       const obj = m !== null && typeof m === "object" && !Array.isArray(m);
       r = obj && m.id === undefined ? null
         : { jsonrpc: "2.0", id: obj ? m.id : null, error: { code: -32603, message: "internal error" } };
