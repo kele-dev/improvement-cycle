@@ -10,12 +10,10 @@ Contributions to `improvement-cycle` are welcome via pull requests against `main
 
 ## Local Checks
 
-Run the full check suite before opening a PR:
+Run the full check suite before opening a PR (`check-skill.sh` runs `guard-batch.mjs`, `run-behavioral-evals.mjs`, and all script `--selftest` checks):
 
 ```sh
 sh evals/check-skill.sh
-node evals/checks/guard-batch.mjs
-node evals/run-behavioral-evals.mjs
 git ls-files '*.sh' | while IFS= read -r f; do sh -n "$f" || exit 1; done
 ```
 
