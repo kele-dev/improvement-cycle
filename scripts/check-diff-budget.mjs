@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Anti-tangle diff-budget & scope checker for Phase 4 commits (Node 18+, zero deps).
-// Evaluates git diff --numstat against declared Effort (S|M|L) line/file caps and Scope paths.
+// Anti-tangle diff-budget, scope & untracked-leftover checker for Phase 4 commits (Node 18+, zero deps).
+// Evaluates git diff --numstat (and optional git status untracked files) against Effort (S|M|L) caps and Scope paths.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,41 @@ export function matchesScope(file, scopeList) {
 	});
 }
 
-export function evaluateDiff({ entries, effort = 'S', scope = [], statePrefix = 'docs/improvement/' }) {
+export function parseUntrackedPorcelain(text) {
+	const raw = String(text || '');
+	if (!raw) return [];
+	const out = [];
+	if (raw.includes('\0')) {
+		const parts = raw.split('\0');
+		for (let i = 0; i < parts.length; i++) {
+			const entry = parts[i];
+			if (!entry) continue;
+			const code = entry.slice(0, 2);
+			if (code === '??' && entry[2] === ' ') {
+				out.push(normRel(entry.slice(3)));
+			} else if (code.includes('R') || code.includes('C')) {
+				// In -z mode, rename/copy entries are followed by a second NUL-delimited original path.
+				i++;
+			}
+		}
+		return out;
+	}
+	for (const line of raw.split(/\r?\n/)) {
+		if (!line.startsWith('?? ')) continue;
+		const p = line.slice(3).trim();
+		if (p) out.push(normRel(p));
+	}
+	return out;
+}
+
+export function evaluateDiff({
+	entries,
+	effort = 'S',
+	scope = [],
+	statePrefix = 'docs/improvement/',
+	untracked = [],
+	preexistingUntracked = [],
+}) {
 	const tier = EFFORT_BUDGETS[effort];
 	if (!tier) throw new Error(`invalid effort "${effort}" (expected S, M, or L)`);
 	const normPrefix = normRel(statePrefix).replace(/\/?$/, '/');
@@ -49,6 +83,11 @@ export function evaluateDiff({ entries, effort = 'S', scope = [], statePrefix = 
 	const outOfScope = scope.length
 		? filtered.filter((e) => !matchesScope(e.file, scope)).map((e) => e.file)
 		: [];
+	const preSet = new Set(preexistingUntracked.map((p) => normRel(p)).filter(Boolean));
+	const leftoverUntracked = untracked
+		.map((p) => normRel(p))
+		.filter((p) => p && !p.startsWith(normPrefix) && !preSet.has(p))
+		.filter((p) => (scope.length ? !matchesScope(p, scope) : true));
 	const warnings = [];
 	if (totalLines > tier.maxLines) {
 		warnings.push(`diff churn ${totalLines} lines exceeds Effort ${effort} cap (${tier.maxLines})`);
@@ -57,19 +96,24 @@ export function evaluateDiff({ entries, effort = 'S', scope = [], statePrefix = 
 		warnings.push(`changed file count ${fileCount} exceeds Effort ${effort} cap (${tier.maxFiles})`);
 	}
 	return {
-		ok: outOfScope.length === 0 && warnings.length === 0,
+		ok: outOfScope.length === 0 && leftoverUntracked.length === 0 && warnings.length === 0,
 		effort,
 		budget: tier,
 		fileCount,
 		totalLines,
 		files: filtered.map((e) => e.file),
 		outOfScope,
+		leftoverUntracked,
 		warnings,
 	};
 }
 
 export function buildGitDiffArgs(staged, base = 'HEAD') {
 	return staged ? ['diff', '--cached', '--no-renames', '--numstat'] : ['diff', '--no-renames', '--numstat', base];
+}
+
+export function buildGitStatusArgs() {
+	return ['status', '--porcelain=v1', '-z', '-uall'];
 }
 
 function runSelftest() {
@@ -107,7 +151,40 @@ function runSelftest() {
 	if (!buildGitDiffArgs(true).includes('--no-renames') || !buildGitDiffArgs(false, 'HEAD').includes('--no-renames')) {
 		throw new Error('expected --no-renames in git diff args (IC-256)');
 	}
-	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames');
+	const statusArgs = buildGitStatusArgs();
+	if (!statusArgs.includes('--porcelain=v1') || !statusArgs.includes('-z') || !statusArgs.includes('-uall')) {
+		throw new Error(`expected --porcelain=v1 -z -uall in status args, got ${JSON.stringify(statusArgs)}`);
+	}
+	const zPorcelain = ' M src/app.js\0R  new.js\0?? decoy.txt\0?? tmp/debug log.txt\0?? docs/improvement/.audit-active\0?? local-notes.md\0?? tests/new.test.js\0';
+	const parsedZ = parseUntrackedPorcelain(zPorcelain);
+	if (parsedZ.length !== 4 || parsedZ.includes('decoy.txt') || !parsedZ.includes('tmp/debug log.txt')) {
+		throw new Error(`unexpected -z porcelain parse: ${JSON.stringify(parsedZ)}`);
+	}
+	const parsedLines = parseUntrackedPorcelain(' M src/app.js\n?? scratch.sh\n');
+	if (parsedLines.length !== 1 || parsedLines[0] !== 'scratch.sh') {
+		throw new Error(`unexpected line porcelain parse: ${JSON.stringify(parsedLines)}`);
+	}
+	const withLeftover = evaluateDiff({
+		entries,
+		effort: 'S',
+		scope: ['src/app.js', 'tests/*'],
+		untracked: parsedZ,
+		preexistingUntracked: ['local-notes.md'],
+	});
+	if (withLeftover.ok || withLeftover.leftoverUntracked.length !== 1 || withLeftover.leftoverUntracked[0] !== 'tmp/debug log.txt') {
+		throw new Error(`expected single untracked leftover after excluding state, preexisting, and in-scope files; got ${JSON.stringify(withLeftover)}`);
+	}
+	const cleanUntracked = evaluateDiff({
+		entries,
+		effort: 'S',
+		scope: ['src/app.js', 'tests/*'],
+		untracked: ['docs/improvement/.audit-active', 'local-notes.md', 'tests/new.test.js'],
+		preexistingUntracked: ['local-notes.md'],
+	});
+	if (!cleanUntracked.ok || cleanUntracked.leftoverUntracked.length !== 0) {
+		throw new Error(`expected clean pass when only state/preexisting/in-scope untracked files exist; got ${JSON.stringify(cleanUntracked)}`);
+	}
+	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames, untracked leftovers');
 }
 
 function main() {
@@ -118,8 +195,10 @@ function main() {
 	}
 	let effort = 'S';
 	const scope = [];
+	const preexisting = [];
 	let base = 'HEAD';
 	let staged = false;
+	let checkUntracked = false;
 	let allowOverBudget = false;
 	let statePrefix = 'docs/improvement/';
 
@@ -127,22 +206,39 @@ function main() {
 		const a = args[i];
 		if (a === '--effort' && args[i + 1]) effort = args[++i].toUpperCase();
 		else if (a === '--scope' && args[i + 1]) scope.push(...args[++i].split(',').map((s) => s.trim()).filter(Boolean));
+		else if (a === '--preexisting' && args[i + 1]) preexisting.push(...args[++i].split(',').map((s) => s.trim()).filter(Boolean));
 		else if (a === '--base' && args[i + 1]) base = args[++i];
 		else if (a === '--state-prefix' && args[i + 1]) statePrefix = args[++i];
 		else if (a === '--staged') staged = true;
+		else if (a === '--check-untracked') checkUntracked = true;
 		else if (a === '--allow-over-budget') allowOverBudget = true;
 		else if (a === '--help' || a === '-h') {
-			console.log('usage: node scripts/check-diff-budget.mjs [--effort S|M|L] [--scope a,b] [--staged] [--base HEAD] [--allow-over-budget] [--selftest]');
+			console.log('usage: node scripts/check-diff-budget.mjs [--effort S|M|L] [--scope a,b] [--staged] [--base HEAD] [--check-untracked] [--preexisting a,b] [--allow-over-budget] [--selftest]');
 			return;
 		}
 	}
 
 	const gitArgs = buildGitDiffArgs(staged, base);
 	const raw = execFileSync('git', gitArgs, { encoding: 'utf8' });
-	const res = evaluateDiff({ entries: parseNumstat(raw), effort, scope, statePrefix });
+	const untracked = checkUntracked
+		? parseUntrackedPorcelain(execFileSync('git', buildGitStatusArgs(), { encoding: 'utf8' }))
+		: [];
+	const res = evaluateDiff({
+		entries: parseNumstat(raw),
+		effort,
+		scope,
+		statePrefix,
+		untracked,
+		preexistingUntracked: preexisting,
+	});
 	console.log(JSON.stringify(res, null, 2));
-	if (res.outOfScope.length > 0) {
-		process.stderr.write(`FAIL: out-of-scope files: ${res.outOfScope.join(', ')}\n`);
+	if (res.outOfScope.length > 0 || res.leftoverUntracked.length > 0) {
+		if (res.outOfScope.length > 0) {
+			process.stderr.write(`FAIL: out-of-scope files: ${res.outOfScope.join(', ')}\n`);
+		}
+		if (res.leftoverUntracked.length > 0) {
+			process.stderr.write(`FAIL: leftover untracked files: ${res.leftoverUntracked.join(', ')}\n`);
+		}
 		process.exit(2);
 	}
 	if (res.warnings.length > 0 && !allowOverBudget) {
