@@ -166,6 +166,11 @@ if doc_has '- Verification verdict:' && doc_has 'syntax-only' && doc_has 'blocke
 else
 	fail "phase5-honest-verdict" "phase 5 must record pass/partial/fail verification verdict and forbid marking syntax-only or unverified items done"
 fi
+if doc_has 'Post-verification working-file cleanup:' && doc_has 'delete all leftover working files' && doc_has 'never run `git clean`' && doc_has 'pre-existing untracked files'; then
+	pass "post-verify-cleanup"
+else
+	fail "post-verify-cleanup" "phases 4-6 must require deleting leftover working files once a backlog item/task is verified complete without deleting pre-existing untracked files"
+fi
 if doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; then
 	pass "guard-probe-after-marker"
 else

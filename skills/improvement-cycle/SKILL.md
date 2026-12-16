@@ -149,7 +149,7 @@ EXIT: user explicitly chose items (or chose none / `audit-only`, then go to phas
 Follow `references/execution-and-verify.md` (`Phase 4 execution rules`):
 1. Create branch `improve/cycle-NNN` from HEAD (ask first if dirty beyond state files or non-git).
 2. Execute picked items one by one, highest priority first (first slice only for `proposal` rows with `record:`): declare the item's expected file scope (`Scope:`) before editing, then use an orchestration/TDD/debugging skill if available or failing-check-first directly.
-3. Verify command must pass before commit. Run `git diff --name-only` and `git status --short` (excluding `<state>`) against the declared scope—revert/unstage or get explicit user approval for any outside-scope file—then commit only that item's files as `improve(<dimension>): <title>` and record commit hash + repeatable `Guard:` in the cycle report.
+3. Verify command must pass before commit. Once verified complete, delete leftover working files created for the item (never pre-existing untracked files, deliverables, or `<state>`). Check `git diff --name-only` and `git status --short` (excluding `<state>`) against `Scope:`—revert/unstage or get explicit user approval for any outside-scope file—then commit only that item's files as `improve(<dimension>): <title>` and record commit hash + repeatable `Guard:` in the cycle report.
 4. Never push, open a PR, merge, or deploy without explicit user approval.
 
 EXIT: each picked item committed with passing verify, or marked `blocked` with reason.
@@ -158,7 +158,7 @@ EXIT: each picked item committed with passing verify, or marked `blocked` with r
 
 Follow `references/execution-and-verify.md` (`Phase 5 verification and Guard allow-list`):
 1. Rerun all phase 0 baseline commands and compare numbers; in a trusted repo, rerun up to 20 newest `Guard:` commands from earlier `done` items that pass the strict allow-list (refusing `sh -c`, `node -e`, `--output`, and install/exec commands as `n/a: unsafe guard`).
-2. Fill "After metrics vs baseline" and record `- Verification verdict:` (`pass` | `partial (<reason>)` | `fail (<reason>)`). On regression, fix the responsible item once and rerun; if still regressed, `git revert` it and mark `blocked` with reason. Never mark an item `done` or claim `"verified"` when its verify check failed, was skipped, or was syntax-only (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification).
+2. Fill "After metrics vs baseline" and record `- Verification verdict:` (`pass` | `partial (<reason>)` | `fail (<reason>)`). On regression, fix the responsible item once and rerun; if still regressed, `git revert` it and mark `blocked` with reason. Never mark an item `done` or claim `"verified"` when its verify check failed, was skipped, or was syntax-only (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification). Delete remaining working/verification leftovers for verified `done` items.
 
 EXIT: honest `- Verification verdict:` recorded; no unexplained regression versus baseline; every revert recorded.
 
@@ -166,7 +166,7 @@ EXIT: honest `- Verification verdict:` recorded; no unexplained regression versu
 
 Follow `references/execution-and-verify.md` (`Phase 6 recording, commit, and scheduling`):
 1. Update `BACKLOG.md` statuses (`done`, `blocked`, `deferred`) and Archive rule; clean `.audit-active`, `.guard.stale`, and `.guard.log` (recording `guard_blocks=` and `guard_open=`); rewrite `<state>/DASHBOARD.md` with all 5 open statuses (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`), preserving `[x]`/`[-]` marks.
-2. Complete the cycle report (Results, Blocked/deferred, Next-cycle candidates, Precision, Trend, Cost Metrics + comparison), make a path-limited state commit `docs(improvement): cycle NNN report` (`-c core.hooksPath=/dev/null` in untrusted repos; user yes required in `audit-only`; never in scheduled runs), then delete `.prev` and `*.tmp` backup files.
+2. Complete the cycle report (Results, Blocked/deferred, Next-cycle candidates, Precision, Trend, Cost Metrics + comparison), make a path-limited state commit `docs(improvement): cycle NNN report` (`-c core.hooksPath=/dev/null` in untrusted repos; user yes required in `audit-only`; never in scheduled runs), delete `.prev`/`*.tmp` backups, and confirm no task leftovers remain.
 3. Unless `audit-only`, ask whether to push, open a PR, and/or merge (record outcome on `- Branch:`). Offer next cycle and recurring `audit-only` schedule (with OS cron fallback if no schedule tool exists).
 
 EXIT: `BACKLOG.md` and cycle report match reality; push/PR question asked (except `audit-only`).
@@ -197,11 +197,12 @@ EXIT: `BACKLOG.md` and cycle report match reality; push/PR question asked (excep
 - Removing `<state>/.audit-active` yourself to bypass a guard block; ask the user instead.
 - Treating a failed or timed-out audit subagent as zero findings or silently falling back without asking the user.
 - Marking an item `done` or claiming `"verified"` when its verify check was skipped, syntax-only, or not run.
+- Leaving temporary/working files behind after a backlog item or task is verified complete.
 
 ## Common mistakes
 
 - Vague findings without specific location and measurable impact.
 - Ranking unrequested features above bugs (respect `references/scoring.md` feature cap).
 - Using one agent for all 9 dimensions on a large project instead of splitting into 3 groups.
-- Forgetting commit hashes, `Guard:` lines, or leaving a dirty tree between items.
+- Forgetting commit hashes, `Guard:` lines, or leaving leftover working files after verified items.
 - Writing state files in a non-English language (only chat replies follow the user's language).

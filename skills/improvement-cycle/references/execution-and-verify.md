@@ -6,13 +6,15 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
 
 1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying uncommitted state files when `<state>` is inside the target repo; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (phase 0 step 4).
 2. Process each picked item one at a time, highest priority first:
-   - Declare the item's expected file scope (`Scope:` list of target files) before editing.
+   - Declare the item's expected file scope (`Scope:` list of target files) and note any pre-existing untracked files (`git status --short`) before editing so cleanup only removes files created by this item/task.
    - For a `proposal` row whose Evidence names `record: cycles/<file>#<IC-ID>`, read that block from that report first and execute only its first slice using its verify command.
    - If an orchestration skill is installed (see `references/harnesses.md`), load it and pass a brief: goal, evidence, acceptance criteria, verify command, and files in scope (nothing else may change). The per-item commit overrides the orchestration skill's default "do not commit"; commit through that skill's commit step.
    - Otherwise do the work directly: use an installed debugging or test-driven-development skill if available, else write a failing check first and then fix.
    - If an execution subagent or required verification tool fails, do NOT silently fall back to an unverified edit: stop, report the failure, and ask the user whether to retry, continue directly, or mark the item `blocked`.
-3. Run the item's verify command. Pass is required before commit. Check scope deterministically before staging: run `git diff --name-only` and `git status --short` (excluding `<state>`) and compare against the declared `Scope:`. For any outside-scope file, either revert/unstage it or report every outside-scope path with its reason and get explicit user approval before committing.
-4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item.
+3. Run the item's verify command. Pass is required before commit.
+   - **Post-verification working-file cleanup:** Once an item or task is verified complete, delete all leftover working files created during its execution or verification (temporary/scratch scripts, ad-hoc repro or debug files, temp fixtures, `.tmp`/`.bak`/`.orig` files, raw logs, dumps, screenshots, or stray untracked build/test artifacts outside declared `Scope:`). Delete only explicit paths created by the task (never run `git clean`). Never delete pre-existing untracked files, tracked deliverables in scope, or `<state>` files. Keep diagnostic files only while an item is still failing or blocked for investigation.
+   - Check scope deterministically before staging: run `git diff --name-only` and `git status --short` (excluding `<state>`) and compare against the declared `Scope:`. For any outside-scope file, either revert/unstage it or report every outside-scope path with its reason and get explicit user approval before committing.
+4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Confirm `git status --short` (excluding `<state>`) shows no leftover working files before moving to the next item.
    - Record the commit hash, declared `Scope:`, `Files changed:` (noting any approved outside-scope addition), `Verify:` verdict (`pass` | `partial (<reason>)` | `fail (<reason>)`), and the `Guard:` line in the cycle report.
    - A `Guard:` command must be one repeatable plain command; never a bare `grep -c word file`. Use `grep -qF '<distinctive phrase>' <file>` or a tracked `sh <script>` / `node <script>` check that asserts the expected count (phase 5 never runs `sh -c` or `node -e`).
 5. Never push, open a PR, merge, or run migrations/deploys without asking, and never enable auto-merge.
@@ -35,6 +37,7 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - `partial (<reason>)`: one or more required checks were skipped, `n/a` (for example `not trusted`, missing runner, `unsafe guard`), or syntax-only; state the unchecked gap plainly in chat.
    - `fail (<reason>)`: any check failed or regressed.
    - Honest completion rule: exit 0 on a syntax-only or partial check does NOT prove runtime behavior. Never mark an item `done` in `BACKLOG.md` or claim `"verified"` / `"all checks passed"` when its item-level verify did not run, was syntax-only, or failed (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification).
+7. Clean up verification leftovers: once verification passes and items are confirmed `done`, delete any remaining working or verification artifacts created during Phases 4–5 (temp logs, scratch scripts, repro fixtures, coverage/profile dumps, or stray untracked files). Never delete pre-existing untracked files, tracked deliverables, or `<state>` files. Confirm with `git status --short` (excluding `<state>`) that no task leftovers remain.
 
 ## Phase 6 recording, commit, and scheduling
 
@@ -53,7 +56,7 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - In an untrusted repo (`n/a: not trusted`), run `git -c core.hooksPath=/dev/null commit ...` so project git hooks do not execute, and say so.
    - If `<state>` is not in a git repo, commit nothing and note it in the report.
    - In `audit-only` mode: commit only if the user agrees. Scheduled runs never commit.
-6. After state files are written and verified (after the state commit when made), delete `<state>/.BACKLOG.md.prev`, `.GOALS.md.prev`, and any `*.tmp` files there.
+6. After state files are written and verified (after the state commit when made), delete `<state>/.BACKLOG.md.prev`, `.GOALS.md.prev`, and any `*.tmp` files there, and confirm via `git status --short` that no leftover working files remain from any verified `done` backlog item before wrap-up.
 7. Wrap-up offers:
    - Unless `audit-only`, ask whether to push, open a PR, and/or merge; execute each only on explicit user yes. Update `- Branch:` in the cycle report with the outcome (for example `improve/cycle-NNN, merged into master at <hash>, pushed to origin` or `improve/cycle-NNN, not merged, not pushed`).
    - Offer to start the next cycle and offer to schedule a recurring `audit-only` cycle (for example weekly).
