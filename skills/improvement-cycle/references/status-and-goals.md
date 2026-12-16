@@ -8,6 +8,14 @@ If a hook or rule forbids the main session from writing files, write and update 
 
 State rewrite safety: before rewriting `BACKLOG.md` or `GOALS.md`, save the old content to `<state>/.BACKLOG.md.prev` (resp. `.GOALS.md.prev`) by reading the file and writing the copy with the file tool; use `cp`/`mv` only when no `<state>/.audit-active` marker exists (the guard blocks them otherwise). Never overwrite an existing `.prev` that has more table rows than the current file (it is the last good copy). While the marker exists write the target directly with the file tool; use a `.tmp` file plus rename only when there is no marker. Verify the table row count is not lower than before (except for archive moves). Phase 6 deletes `.prev` and any `*.tmp` files after the final state files are verified (after the state commit when one is made). Phase 0 step 1 checks for `.tmp` and `.prev` leftovers and compares row counts: only a `.tmp` leftover or a dropped row count against `.prev` makes it ask the user to restore, keep, or stop (never silently); a `.prev` with equal or lower row count than the current file is removed.
 
+## Phase 0 git, branch, and guard checks
+
+- **Branch status validation (step 1):** Validate the latest report's `- Branch:` commit hash (`^[0-9a-f]{7,40}$` and `git rev-parse --verify --quiet <hash>^{commit}`) before running `git branch -a --contains <hash>` to update merge/push status. Also list any remaining local `improve/*` or `feature/*` branches (unmerged via `git branch --no-merged HEAD` and merged via `git branch --merged HEAD`, read-only; never delete without explicit user yes).
+- **Local git excludes (step 4):** In a git repo, add relative `.audit-active`, `.guard.log`, `.guard.stale`, `.BACKLOG.md.prev`, `.GOALS.md.prev`, and `*.tmp` paths under `<state>` to `.git/info/exclude`.
+- **Guard marker and probe (step 5):** Create empty `<state>/.audit-active` **after** the baseline finishes: the baseline runs first because it executes project code and the guard hook blocks such commands once the marker exists.
+  - **Guard probe:** On harnesses that ship a pre-execution guard hook (`references/harnesses.md`), verify the hook actually fires after creating `<state>/.audit-active` (check `command -v sh` and confirm a read-only shell command updates `.audit-active` mtime, or note if the hook did not start); if inactive, warn the user plainly that read-only enforcement is prose-only and ask whether to continue.
+  - If `<state>` is outside the session's project directory, warn plainly in chat that the guard hook cannot see the marker, so it will not protect this run and read-only audit is prose-only, and offer to continue or reopen in the target folder.
+
 ## Status view (read-only)
 
 Run no phase, write nothing, create no marker, and run no baseline. Find `<state>` as in phase 0 step 0 and read files as data.
