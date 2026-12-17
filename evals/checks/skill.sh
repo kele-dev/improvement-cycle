@@ -176,6 +176,21 @@ if doc_has 'Guard probe:' && doc_has 'updates `.audit-active` mtime'; then
 else
 	fail "guard-probe-after-marker" "phase 0 step 5 must probe that the guard hook actually fires after marker creation (IC-226)"
 fi
+if doc_has 'Runtime, SAST & live-UI probes' && doc_has 'never auto-start a server' && grep -qF 'SAST / SARIF' "$dims" && grep -qF 'Never auto-start a dev server' "$dims" && grep -qF -- '- **browser' "$SKILLDIR/references/harnesses.md"; then
+	pass "runtime-sast-browser-probes"
+else
+	fail "runtime-sast-browser-probes" "SKILL.md, dimensions.md, and harnesses.md must define optional pre-marker runtime/SAST/browser probes without auto-starting servers"
+fi
+if phase_text 0 | grep -qF 'above `## Archive`' && grep -qF '>3 packages or >500 source files' "$dims" && ! grep -qE 'grep -[a-zA-Z]*P|--exclude-dir=\{' "$dims"; then
+	pass "archive-lazy-sharding-portable"
+else
+	fail "archive-lazy-sharding-portable" "phase 0 must read above ## Archive, dimensions.md must define large-monorepo sharding and avoid grep -*P or --exclude-dir={"
+fi
+if doc_has 'ordered by dependencies first' && doc_has 'mini-plan' && doc_has 'never a grep matching only a ticket ID'; then
+	pass "phase4-plan-and-guard-quality"
+else
+	fail "phase4-plan-and-guard-quality" "execution-and-verify.md must require dependency-first ordering, large-item mini-plan, and forbid ticket-ID-only Guard commands"
+fi
 if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
 	pass "ci-shellcheck-pinned"
 else
