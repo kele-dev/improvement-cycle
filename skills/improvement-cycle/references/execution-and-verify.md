@@ -5,8 +5,9 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
 ## Phase 4 execution rules
 
 1. Create branch `improve/cycle-NNN` (zero-padded) from current HEAD, carrying uncommitted state files when `<state>` is inside the target repo; they are committed in phase 6 on that branch. If the repo is dirty (beyond state files) or not git, ask first (phase 0 step 4).
-2. Process each picked item one at a time, highest priority first:
+2. Process each picked item one at a time, ordered by dependencies first (execute a prerequisite refactor/fix before items that depend on it), then highest priority first:
    - Declare the item's expected file scope (`Scope:` list of target files) and note any pre-existing untracked files (`git status --short`) before editing so cleanup only removes files created by this item/task.
+   - For any `L`-effort item or item touching >5 files, show a 3–5 line mini-plan (approach, `Scope:`, verify command) and get quick user confirmation before editing code.
    - For a `proposal` row whose Evidence names `record: cycles/<file>#<IC-ID>`, read that block from that report first and execute only its first slice using its verify command.
    - If an orchestration skill is installed (see `references/harnesses.md`), load it and pass a brief: goal, evidence, acceptance criteria, verify command, and files in scope (nothing else may change). The per-item commit overrides the orchestration skill's default "do not commit"; commit through that skill's commit step.
    - Otherwise do the work directly: use an installed debugging or test-driven-development skill if available, else write a failing check first and then fix.
@@ -16,7 +17,7 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - Check scope deterministically before staging: run `git diff --name-only` and `git status --short` (excluding `<state>`) and compare against the declared `Scope:`. For any outside-scope file, either revert/unstage it or report every outside-scope path with its reason and get explicit user approval before committing.
 4. Commit only that item's files with message `improve(<dimension>): <title>`. One commit per item. Confirm `git status --short` (excluding `<state>`) shows no leftover working files before moving to the next item.
    - Record the commit hash, declared `Scope:`, `Files changed:` (noting any approved outside-scope addition), `Verify:` verdict (`pass` | `partial (<reason>)` | `fail (<reason>)`), and the `Guard:` line in the cycle report.
-   - A `Guard:` command must be one repeatable plain command; never a bare `grep -c word file`. Use `grep -qF '<distinctive phrase>' <file>` or a tracked `sh <script>` / `node <script>` check that asserts the expected count (phase 5 never runs `sh -c` or `node -e`).
+   - A `Guard:` command must be one repeatable plain command that verifies behavior or a functional code anchor—never a bare `grep -c word file`, and never a grep matching only a ticket ID (`IC-NNN`) or comment. Prefer a tracked test/selftest command (`sh <script>`, `node <script> --selftest`, `pytest <node>`, `go test`), falling back to `grep -qF '<functional symbol or rule>' <file>` only for doc/config-only items (phase 5 never runs `sh -c` or `node -e`).
 5. Never push, open a PR, merge, or run migrations/deploys without asking, and never enable auto-merge.
 
 ## Phase 5 verification and Guard allow-list

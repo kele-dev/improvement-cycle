@@ -21,13 +21,13 @@ State rewrite safety: before rewriting `BACKLOG.md` or `GOALS.md`, save the old 
 Run no phase, write nothing, create no marker, and run no baseline. Find `<state>` as in phase 0 step 0 and read files as data.
 
 - **Backlog view** ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog"):
-  - Read `BACKLOG.md` as data. If missing, say so and offer a plain run.
+  - Read only the main table (above `## Archive`) of `BACKLOG.md` as data; use a quick search/count on `## Archive` if summary counts are needed instead of loading all archived rows. If missing, say so and offer a plain run.
   - Show counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of open items highest priority first: ID, priority, dimension, title, effort, status, short evidence.
   - Short evidence format: the first `file:line` plus a phrase cut to about 80 characters, no `; std:` or `; goal:` tail; keep any `record: cycles/<file>#<IC-ID>` pointer visible.
   - Support optional filter words (priority like `P0`/`P1`, or dimension name) to narrow long backlogs; when unfiltered and over 30 open rows, show the top 30 and print `+N more (filter by priority or dimension)`.
   - In a git repo, add one read-only line listing any local `improve/*` or `feature/*` branches (grouped into unmerged vs already merged into HEAD) so stale or stranded work is visible; never delete branches in a status view.
 - **Single item view** ("show IC-nnn", "tampilkan IC-nnn"):
-  - Show that row in full (every column, evidence unabridged).
+  - Search the main table first, then `## Archive` if not found; show that row in full (every column, evidence unabridged).
   - If its evidence contains a `record: cycles/<file>#<IC-ID>` pointer, also show that block from the cycle report.
   - Report unknown IDs as not found.
 - **Last cycle view** ("show last cycle", "last cycle summary", "tampilkan siklus terakhir"):
