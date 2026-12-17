@@ -220,10 +220,11 @@ check "installer-status-help-cyclegoal" "$ext_ok" "install.sh --help, --status, 
 
 # auto-detect and --update mode (isolated temp HOME and minimal PATH so real machine harnesses are not read)
 auto_ok=0
-mkdir -p "$root/autohome/.codex" "$root/autohome/.gemini/antigravity"
+mkdir -p "$root/autohome/.codex" "$root/autohome/.gemini/antigravity" "$root/autohome/.omp"
 auto_out=$(HOME="$root/autohome" PATH="/usr/bin:/bin" sh install.sh auto --user --dry-run 2>/dev/null) || auto_ok=1
 printf '%s\n' "$auto_out" | grep -q 'detected harnesses:.*codex' || auto_ok=1
 printf '%s\n' "$auto_out" | grep -q 'detected harnesses:.*antigravity' || auto_ok=1
+printf '%s\n' "$auto_out" | grep -q 'detected harnesses:.*omp' || auto_ok=1
 printf '%s\n' "$auto_out" | grep -q 'kiro' && auto_ok=1
 # --update skips uninstalled harnesses and updates only existing installs (plus sibling cyclegoal)
 mkdir -p "$root/upd"

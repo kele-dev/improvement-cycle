@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/skills/improvement-cycle"
 cg_src="$here/skills/cyclegoal"
-all_harnesses="claude codex gemini cursor copilot opencode antigravity kiro cline amp"
+all_harnesses="claude codex gemini cursor copilot opencode antigravity kiro cline amp omp"
 
 usage() {
   code=${1:-2}
@@ -88,6 +88,7 @@ detect_harnesses() {
       kiro) { [ -d "$HOME/.kiro" ] || command -v kiro >/dev/null 2>&1; } && hit=1 ;;
       cline) { [ -d "$HOME/.cline" ] || command -v cline >/dev/null 2>&1; } && hit=1 ;;
       amp) { [ -d "$HOME/.amp" ] || [ -d "$HOME/.config/amp" ] || command -v amp >/dev/null 2>&1; } && hit=1 ;;
+      omp) { [ -d "$HOME/.omp" ] || command -v omp >/dev/null 2>&1; } && hit=1 ;;
     esac
     if [ "$hit" -eq 1 ]; then found="$found${found:+ }$h"; fi
   done

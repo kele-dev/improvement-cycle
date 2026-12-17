@@ -13,7 +13,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const srcSkill = path.join(repoRoot, 'skills', 'improvement-cycle');
 const srcCyclegoal = path.join(repoRoot, 'skills', 'cyclegoal');
 const srcGuard = path.join(repoRoot, 'hooks', 'audit-guard.mjs');
-const ALL_HARNESSES = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'opencode', 'antigravity', 'kiro', 'cline', 'amp'];
+const ALL_HARNESSES = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'opencode', 'antigravity', 'kiro', 'cline', 'amp', 'omp'];
 const GUARD_HARNESSES = new Set(['cursor', 'gemini', 'copilot', 'codex']);
 
 function usage(code = 2) {
@@ -144,6 +144,7 @@ function detectInstalledHarnesses() {
 		kiro: () => fs.existsSync(path.join(home, '.kiro')) || hasCmd('kiro'),
 		cline: () => fs.existsSync(path.join(home, '.cline')) || hasCmd('cline'),
 		amp: () => fs.existsSync(path.join(home, '.amp')) || fs.existsSync(path.join(home, '.config', 'amp')) || hasCmd('amp'),
+		omp: () => fs.existsSync(path.join(home, '.omp')) || hasCmd('omp'),
 	};
 	return ALL_HARNESSES.filter((h) => checks[h]());
 }
