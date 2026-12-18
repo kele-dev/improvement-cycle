@@ -184,52 +184,84 @@ function runSelftest() {
 	if (!cleanUntracked.ok || cleanUntracked.leftoverUntracked.length !== 0) {
 		throw new Error(`expected clean pass when only state/preexisting/in-scope untracked files exist; got ${JSON.stringify(cleanUntracked)}`);
 	}
-	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames, untracked leftovers');
+	const parsedCli = parseCliArgs(['--effort', 'm', '--scope', 'src/a.js,tests/*', '--check-untracked', '--preexisting', 'notes.md']);
+	if (parsedCli.effort !== 'M' || parsedCli.scope.length !== 2 || !parsedCli.checkUntracked || parsedCli.preexisting[0] !== 'notes.md') {
+		throw new Error(`unexpected parseCliArgs result: ${JSON.stringify(parsedCli)}`);
+	}
+	for (const badArgs of [['--check-untrackd'], ['--scope'], ['--effort'], ['--scope', '--check-untracked'], ['--preexisting']]) {
+		let threw = false;
+		try { parseCliArgs(badArgs); } catch { threw = true; }
+		if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(badArgs)}`);
+	}
+	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames, untracked leftovers, strict CLI args');
+}
+
+const USAGE = 'usage: node scripts/check-diff-budget.mjs [--effort S|M|L] [--scope a,b] [--staged] [--base HEAD] [--check-untracked] [--preexisting a,b] [--allow-over-budget] [--selftest]';
+
+export function parseCliArgs(args) {
+	const opts = {
+		effort: 'S',
+		scope: [],
+		preexisting: [],
+		base: 'HEAD',
+		staged: false,
+		checkUntracked: false,
+		allowOverBudget: false,
+		statePrefix: 'docs/improvement/',
+		help: false,
+		selftest: false,
+	};
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--effort') { opts.effort = requireVal(a, i).toUpperCase(); i++; }
+		else if (a === '--scope') { opts.scope.push(...requireVal(a, i).split(',').map((s) => s.trim()).filter(Boolean)); i++; }
+		else if (a === '--preexisting') { opts.preexisting.push(...requireVal(a, i).split(',').map((s) => s.trim()).filter(Boolean)); i++; }
+		else if (a === '--base') { opts.base = requireVal(a, i); i++; }
+		else if (a === '--state-prefix') { opts.statePrefix = requireVal(a, i); i++; }
+		else if (a === '--staged') opts.staged = true;
+		else if (a === '--check-untracked') opts.checkUntracked = true;
+		else if (a === '--allow-over-budget') opts.allowOverBudget = true;
+		else if (a === '--selftest') opts.selftest = true;
+		else if (a === '--help' || a === '-h') opts.help = true;
+		else throw new Error(`unknown option: ${a}`);
+	}
+	return opts;
 }
 
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	let effort = 'S';
-	const scope = [];
-	const preexisting = [];
-	let base = 'HEAD';
-	let staged = false;
-	let checkUntracked = false;
-	let allowOverBudget = false;
-	let statePrefix = 'docs/improvement/';
 
-	for (let i = 0; i < args.length; i++) {
-		const a = args[i];
-		if (a === '--effort' && args[i + 1]) effort = args[++i].toUpperCase();
-		else if (a === '--scope' && args[i + 1]) scope.push(...args[++i].split(',').map((s) => s.trim()).filter(Boolean));
-		else if (a === '--preexisting' && args[i + 1]) preexisting.push(...args[++i].split(',').map((s) => s.trim()).filter(Boolean));
-		else if (a === '--base' && args[i + 1]) base = args[++i];
-		else if (a === '--state-prefix' && args[i + 1]) statePrefix = args[++i];
-		else if (a === '--staged') staged = true;
-		else if (a === '--check-untracked') checkUntracked = true;
-		else if (a === '--allow-over-budget') allowOverBudget = true;
-		else if (a === '--help' || a === '-h') {
-			console.log('usage: node scripts/check-diff-budget.mjs [--effort S|M|L] [--scope a,b] [--staged] [--base HEAD] [--check-untracked] [--preexisting a,b] [--allow-over-budget] [--selftest]');
-			return;
-		}
-	}
-
-	const gitArgs = buildGitDiffArgs(staged, base);
+	const gitArgs = buildGitDiffArgs(opts.staged, opts.base);
 	const raw = execFileSync('git', gitArgs, { encoding: 'utf8' });
-	const untracked = checkUntracked
+	const untracked = opts.checkUntracked
 		? parseUntrackedPorcelain(execFileSync('git', buildGitStatusArgs(), { encoding: 'utf8' }))
 		: [];
 	const res = evaluateDiff({
 		entries: parseNumstat(raw),
-		effort,
-		scope,
-		statePrefix,
+		effort: opts.effort,
+		scope: opts.scope,
+		statePrefix: opts.statePrefix,
 		untracked,
-		preexistingUntracked: preexisting,
+		preexistingUntracked: opts.preexisting,
 	});
 	console.log(JSON.stringify(res, null, 2));
 	if (res.outOfScope.length > 0 || res.leftoverUntracked.length > 0) {
@@ -241,7 +273,7 @@ function main() {
 		}
 		process.exit(2);
 	}
-	if (res.warnings.length > 0 && !allowOverBudget) {
+	if (res.warnings.length > 0 && !opts.allowOverBudget) {
 		for (const w of res.warnings) process.stderr.write(`WARN: ${w}\n`);
 		process.exit(1);
 	}
