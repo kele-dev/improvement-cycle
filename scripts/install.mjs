@@ -187,6 +187,10 @@ if (status) {
 			if (isOwned(t, 'improvement-cycle')) {
 				const mode = isLink(t) ? 'linked' : 'installed';
 				st = existsPath(path.join(cg, 'SKILL.md')) ? `${mode} (+cyclegoal)` : mode;
+			} else if (isLink(t) && !fs.existsSync(t)) {
+				let target = '';
+				try { target = fs.readlinkSync(t); } catch {}
+				st = target ? `broken link (-> ${target})` : 'broken link';
 			} else {
 				st = 'foreign (not improvement-cycle)';
 			}
@@ -216,7 +220,11 @@ function shouldTouchCg(t) {
 function checkOwned(verb) {
 	for (const t of activeTargets) {
 		if (existsPath(t) && !isOwned(t, 'improvement-cycle')) {
-			process.stderr.write(`error: ${t} is not an improvement-cycle install; refusing to ${verb} it\n`);
+			if (isLink(t) && !fs.existsSync(t)) {
+				process.stderr.write(`error: ${t} is a broken symlink; remove it manually before running ${verb}\n`);
+			} else {
+				process.stderr.write(`error: ${t} is not an improvement-cycle install; refusing to ${verb} it\n`);
+			}
 			process.exit(1);
 		}
 		if (shouldTouchCg(t)) {

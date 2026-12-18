@@ -162,6 +162,8 @@ if [ "$status" -eq 1 ]; then
         [ -L "$t" ] && mode="linked"
         st=$mode
         [ -f "$cg/SKILL.md" ] && st="$mode (+cyclegoal)"
+      elif [ -L "$t" ] && [ ! -e "$t" ]; then
+        st="broken link"
       else
         st="foreign (not improvement-cycle)"
       fi

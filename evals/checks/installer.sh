@@ -260,4 +260,14 @@ sh install.sh codex --project "$root/lnk" --remove --yes --with-cyclegoal >/dev/
 [ ! -e "$root/lnk/.agents/skills/improvement-cycle" ] && [ ! -L "$root/lnk/.agents/skills/improvement-cycle" ] || lnk_ok=1
 [ ! -e "$root/lnk/.agents/skills/cyclegoal" ] && [ ! -L "$root/lnk/.agents/skills/cyclegoal" ] || lnk_ok=1
 [ -f "$SKILL" ] && [ -f "skills/cyclegoal/SKILL.md" ] || lnk_ok=1
-check "installer-link" "$lnk_ok" "install.sh --link dry-run, link, status, conflict check, or safe --remove failed"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    ln -s "$root/missing-target" "$root/lnk/.agents/skills/improvement-cycle"
+    brk_out=$(sh install.sh codex --project "$root/lnk" --status 2>/dev/null) || lnk_ok=1
+    printf '%s\n' "$brk_out" | grep -q 'broken link' || lnk_ok=1
+    printf '%s\n' "$brk_out" | grep -q 'foreign' && lnk_ok=1
+    rm -f "$root/lnk/.agents/skills/improvement-cycle"
+    ;;
+esac
+check "installer-link" "$lnk_ok" "install.sh --link dry-run, link, status, broken-link detection, conflict check, or safe --remove failed"

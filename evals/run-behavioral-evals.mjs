@@ -163,6 +163,18 @@ test('node-installer-lifecycle', () => {
 		assert(!fs.existsSync(path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle')), 'link still exists after --remove');
 		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md')), 'CRITICAL: --remove deleted repo source SKILL.md through link!');
 
+		// Broken symlink/junction reports 'broken link' (not 'foreign') and refuses overwrite cleanly
+		const brkTarget = path.join(tmp, 'moved-repo');
+		const brkLink = path.join(lnkTmp, '.agents', 'skills', 'improvement-cycle');
+		fs.mkdirSync(brkTarget, { recursive: true });
+		fs.symlinkSync(brkTarget, brkLink, process.platform === 'win32' ? 'junction' : 'dir');
+		fs.rmSync(brkTarget, { recursive: true, force: true });
+		const stBrk = runInst(['codex', '--project', lnkTmp, '--status']);
+		assert(stBrk.status === 0 && stBrk.stdout.includes('broken link') && !stBrk.stdout.includes('foreign'), `expected broken link status, got: ${stBrk.stdout}`);
+		const refBrk = runInst(['codex', '--project', lnkTmp, '--update']);
+		assert(refBrk.status === 1 && refBrk.stderr.includes('broken symlink'), `expected broken symlink refusal, got status=${refBrk.status} stderr=${refBrk.stderr}`);
+		fs.unlinkSync(brkLink);
+
 		// Safety parity checks (IC-257): unknown harness, --project validation, foreign-folder refusal, --user & auto
 		const badHarness = runInst(['bogus-harness', '--project', tmp]);
 		assert(badHarness.status === 2 && badHarness.stderr.includes('unknown harness'), `expected exit 2 on unknown harness, got ${badHarness.status}`);
