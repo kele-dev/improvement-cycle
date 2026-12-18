@@ -1,7 +1,7 @@
 # Improvement Backlog
 
 Project: improvement-cycle (Claude Code plugin)
-Last updated: 2026-12-14 (cycle 032)
+Last updated: 2026-12-18 (cycle 033)
 
 Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact x Confidence / Effort. P0 >= 8.0 (score-based P0 only for Security/Stability) or any override, P1 4.0-7.9 (cap for other dimensions without an override), P2 2.0-3.9, P3 < 2.0. New features are capped at P2 unless the user asked for features that cycle.
 
@@ -36,6 +36,8 @@ Scoring: see the improvement-cycle skill `references/scoring.md`. Score = Impact
 | IC-264 | P2 | 2.0 | Stability | cycle-state.mjs archive mixes CRLF/LF on tailPart and lacks existsSync, cycle integer, and 0-report trend guards | scripts/cycle-state.mjs archiveBacklogText now normalizes CRLF, validates BACKLOG existence and positive integer --cycle, and prints clean empty-state output for 0-report trend (0708bd3); std: none: judgement; goal: none | S | done | 032 |
 | IC-265 | P2 | 2.0 | Stability | CLI entry guards using path.resolve silently no-op when scripts are invoked via symlink | scripts/cycle-state.mjs:526, sarif-bridge.mjs:324, check-diff-budget.mjs:147, fingerprint-backlog.mjs:172, lint-skill.mjs:147, lint-workflow.mjs:156, and prove-guard.mjs:209 use path.resolve instead of realpathSync in CLI entry guards (rejected cycle 032: over-engineering/low-value churn across 7 scripts); std: none: judgement; goal: none | S | rejected | 032 |
 | IC-266 | P2 | 2.0 | Performance | fingerprint-backlog.mjs scans enclosing symbols in O(L^2) per anchor and re-reads files per row | scripts/fingerprint-backlog.mjs:16-46,75-93 scans enclosing symbols backwards per line in O(L^2) and calls fs.readFileSync per anchor without per-file caching (rejected cycle 032: premature optimization/over-engineering); std: none: judgement; goal: none | S | rejected | 032 |
+| IC-267 | P1 | 4.0 | Stability | check-diff-budget.mjs silently ignores unknown CLI flags and missing option values | scripts/check-diff-budget.mjs parseCliArgs now rejects unknown options and missing option values with exit 2 and usage error, verified in --selftest and live `--check-untrackd` check (de3c363); std: none: judgement; goal: none | S | done | 033 |
+| IC-268 | P1 | 4.0 | DX/CI-CD/dependencies | install.mjs and install.sh --status misreport broken symlinks as foreign (not improvement-cycle) | scripts/install.mjs and install.sh --status now report dangling symlinks as `broken link` (and install.mjs refuses overwrite with explicit `broken symlink` error), verified in evals/checks/installer.sh and evals/run-behavioral-evals.mjs (f91ec58); std: none: judgement; goal: none | S | done | 033 |
 
 ## Archive
 
