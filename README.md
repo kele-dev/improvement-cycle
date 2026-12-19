@@ -2,7 +2,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.11.0 (plugin)
+Version: 2.12.0 (plugin)
 
 ## Install
 
@@ -73,7 +73,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (default sco
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
 - `skills/cyclegoal/` the `/cyclegoal` command skill (set, view or change the project goal)
 - `agents/` read-only auditor and web-researcher agents
-- `hooks/` audit guard hook (`hooks/audit-guard.sh` + fast Node engine `hooks/audit-guard.mjs`)
+- `hooks/` audit guard hook (`hooks/audit-guard.sh` + fast Node engine `hooks/audit-guard.mjs`) and the opt-out turn-end next-step note `hooks/next-step.mjs` (Stop hook; shows once per distinct text when `cycle-state.mjs due` fires; `IC_NEXT_STEP=0` hides it)
 - `install.sh` and `scripts/install.mjs` install the skill into other harness skill folders
 - `evals/` static checks, fast guard batch suite, automated behavioral evals (`evals/run-behavioral-evals.mjs`), and manual scenarios
 
@@ -155,18 +155,18 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Utility scripts (Node 18+, zero dependencies)
 
-- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
+- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `due` (cycle-due signal: 20 commits or 14 days since the last cycle's base, or any open P0), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
 - `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
 - `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
 - `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
 - `scripts/lint-workflow.mjs`: zero-dependency GitHub Actions workflow YAML and security-hygiene linter (checks SHA pinning, `timeout-minutes`, `permissions`, and `persist-credentials: false`).
-- `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
+- `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors (`--touched` lists open items whose anchor file has uncommitted edits or whose anchor vanished) alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
 - `evals/run-live-benchmark.mjs`: pluggable planted-defect behavioral benchmark runner (`--adapter mock` for CI; opt-in `--adapter claude|codex|gemini --allow-live` locally).
 
 ## Backlog as an MCP server (optional)
 
-`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`) and `get_item` (`id`, e.g. `IC-042`) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`), `get_item` (`id`, e.g. `IC-042`), and `next_steps` (the `cycle-state.mjs due` signal plus the top 3 open items) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
@@ -176,6 +176,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.12.0: Cycle 034 (`new-idea`, 5 first slices; `111` automated checks in `evals/check-skill.sh`, `284` guard-batch cases, `8/8` behavioral evals): added `scripts/cycle-state.mjs due` cycle-due signal (20 commits or 14 days since the last cycle's base, or any open P0; IC-269); `scripts/fingerprint-backlog.mjs --touched` listing open items whose anchor file has uncommitted edits or whose anchor vanished (IC-270); opt-out Stop hook `hooks/next-step.mjs` showing one deduplicated turn-end next-step note when a cycle is due (`IC_NEXT_STEP=0` hides it; IC-271); read-only `next_steps` MCP tool in `scripts/backlog-mcp.mjs` (IC-272); and an optional dismissal reason in phase 3 with a user-approved scoped `MEMORIES.md` row offer (IC-273)
 - 2.11.0: Post-verification working-file cleanup, `omp` harness, pre-marker probes, and Cycle 033 hardening (`110` automated checks in `evals/check-skill.sh`, `284` guard-batch cases, `8/8` behavioral evals): added post-verification working-file cleanup rules across Phases 4–6 (`SKILL.md`, `references/execution-and-verify.md`, `post-verify-cleanup` check, forbidding `git clean` and protecting pre-existing untracked files); trimmed `SKILL.md` progressive-disclosure budget and cleared the Phase 0 reference fan-out warning (`0 warnings` in `scripts/lint-skill.mjs`); added `--check-untracked`/`--preexisting` leftover detection and strict CLI flag/value validation (`IC-267`) to `scripts/check-diff-budget.mjs`; added explicit `omp` harness support across `install.sh`, `scripts/install.mjs`, `README.md`, and `references/harnesses.md` plus `actions/cache` v6.1.0 in CI (PR #41); added optional pre-marker runtime/SAST/browser probes, lazy `## Archive` reads, large-monorepo sharding, portable BSD/macOS evidence commands, and Phase 4 dependency-first ordering / large-item mini-plan / functional `Guard:` quality rules (PR #42); reported broken symlinks clearly as `broken link` instead of `foreign` in `scripts/install.mjs` and `install.sh --status` (`IC-268`)
 - 2.10.3: Cycle 032 hardening (13 fixes: 9 P2, 4 P3; 107 automated checks in `evals/check-skill.sh`, 284 guard-batch cases, 8/8 behavioral evals): rejected repo-escaping paths in `scripts/fingerprint-backlog.mjs` (IC-250); surfaced subprocess spawn/timeout errors in `scripts/prove-guard.mjs` (IC-251) and added Git Bash fallback + clear spawn errors in `evals/run-live-benchmark.mjs` (IC-252); fixed `blocked (<reason>)` status matching, word-bounded `Archive` split, `get_item` Archive lookup, and internal error logging in `scripts/backlog-mcp.mjs` plus invalid SARIF JSON handling in `scripts/sarif-bridge.mjs` (IC-253, IC-258, IC-262); skipped `cygpath` fork on Windows backslash `CLAUDE_PROJECT_DIR` in `hooks/audit-guard.sh` (IC-254); passed `--no-renames` in `scripts/check-diff-budget.mjs` (IC-256); normalized CRLF tails and guarded `archive`/`trend` inputs in `scripts/cycle-state.mjs` (IC-264); upgraded `scripts/install.mjs` to auto-refresh installed cross-harness guard hooks on `--update`, fall back cleanly when Windows guard symlinks lack privileges, write hook JSON atomically, and log rollback failures (IC-260, IC-263); added `install.mjs` safety parity behavioral evals (IC-257) and deduplicated `CONTRIBUTING.md` / `.github/workflows/check.yml` strict check docs (IC-255)
 - 2.10.2: Cycles 027–031 hardening (27 fixes: 8 P1, 14 P2, 5 P3; 107 automated checks in `evals/check-skill.sh`, 284 guard-batch cases, 8/8 behavioral evals): hardened `hooks/audit-guard.mjs` and `hooks/audit-guard.sh` for unquoted `cmdu` command checks (IC-242), Windows drive/backslash paths and `git.exe` (IC-243), attached `curl` flags and `-D`/`-c`/`-K`/`--trace`/`--stderr`/`--next` (IC-244), `run_command` `CommandLine` extraction (IC-246), `CMDPOS`-anchored `script-run` (IC-247), expanded `hooks/hooks.json` tool matcher and read-only allowlist (IC-230), and faster Windows POSIX path handling (IC-119); added `-y`/`--yes` and `[y/N]` confirmation on `--remove` plus multi-target failure summaries to `install.sh` and `scripts/install.mjs` (IC-141, IC-231, IC-249); hardened `scripts/backlog-mcp.mjs` (`MAX_LINE` streaming check IC-172, mtime/size row caching IC-123, integer `limit` validation IC-174, extracted `evals/backlog-mcp-selftest.mjs` IC-175), `scripts/lint-workflow.mjs` per-job `timeout-minutes` and per-checkout `persist-credentials: false` checks (IC-248), and wired all 6 utility script selftests into `evals/run-behavioral-evals.mjs` (IC-245); added `SECURITY.md`, `CONTRIBUTING.md`, `.github/CODEOWNERS` (IC-156), CI `--ignore-scripts` lockfile install for pinned `claude` CLI (IC-137), `claude-cli` cache/`paths-ignore` (IC-139), and weekly `@latest` check (IC-140); separated `cyclegoal` trigger descriptions (IC-157) and improved `evals/` checks & `score-backlog.sh` awk pass (IC-120, IC-144, IC-160, IC-214, IC-232, IC-233)

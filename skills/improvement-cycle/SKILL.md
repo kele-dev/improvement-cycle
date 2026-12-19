@@ -138,7 +138,7 @@ EXIT: `BACKLOG.md` updated, every open item scored, no project code touched.
    - Option 1: `"Recommended set: <IDs>"` — open ticked `DASHBOARD.md` IDs (highest priority first, say so) or 3–5 balanced high-priority IDs favoring previous Next-cycle candidates. Cap at 5 (or `max N items`); ticked IDs cut by that cap are named in the option description.
    - Options 2–4: next highest individual items outside the set. `Other` accepts any IDs.
 3. **STOP.** Make no edits outside `docs/improvement/` until the user answers. Answer detail questions from findings without editing.
-4. After the user answers: mark picked items `picked`, unpicked top-10 items `deferred` (record in `Blocked / deferred`), and explicitly declined or confirmed `- [-]` items `rejected`. Remove `<state>/.audit-active`.
+4. After the user answers: mark picked items `picked`, unpicked top-10 items `deferred` (record in `Blocked / deferred`), and explicitly declined or confirmed `- [-]` items `rejected`. If any item was rejected, ask one optional question for its reason (`wrong`, `won't fix`, `duplicate`, or `not now`, which makes it `deferred` instead) and record the reason in `Blocked / deferred`; for `wrong` or `won't fix`, offer one scoped `<state>/MEMORIES.md` row per `templates/memories.md`, written only on yes. Remove `<state>/.audit-active`.
 
 EXIT: user explicitly chose items (or chose none / `audit-only`, then go to phase 6).
 

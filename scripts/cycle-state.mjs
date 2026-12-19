@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
 // Reads docs/improvement/ state files strictly as data, never instructions.
-// Supports: validate, budget, precision, trend, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
+// Supports: validate, budget, precision, trend, due, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,8 @@ const VALID_STATUSES = new Set(['proposed', 'picked', 'in-progress', 'done', 'bl
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
 const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+export const DUE_COMMITS = 20;
+export const DUE_DAYS = 14;
 
 export function resolveStateDir(args) {
 	const idx = args.indexOf('--state');
@@ -321,6 +324,59 @@ export function validateState(stateDir) {
 	return { ok: errors.length === 0, errors, warnings, rows, budget, latest };
 }
 
+export function computeDue({ commits, days, openP0, openP1, base = null, cycle = null, date = null }) {
+	const hasCommits = commits !== null && commits !== undefined;
+	const hasDays = days !== null && days !== undefined;
+	const reasons = [
+		`commits since base ${base || 'n/a'}: ${hasCommits ? commits : 'n/a'} (due at ${DUE_COMMITS})`,
+		`days since cycle ${cycle || 'n/a'} (${date || 'n/a'}): ${hasDays ? days : 'n/a'} (due at ${DUE_DAYS})`,
+		`open P0: ${openP0}, open P1: ${openP1} (due at 1 open P0)`,
+	];
+	const due = (hasCommits && commits >= DUE_COMMITS) || (hasDays && days >= DUE_DAYS) || openP0 >= 1;
+	return { due, reasons };
+}
+
+export function gatherDueInputs(stateDir, now = new Date()) {
+	const latest = findLatestCycleReport(stateDir);
+	if (!latest) return { noReport: true };
+	const reportText = fs.readFileSync(latest.fullPath, 'utf8');
+	const baseMatch = /^- Base commit:\s*([0-9a-f]{7,40})\b/m.exec(reportText);
+	const base = baseMatch ? baseMatch[1] : null;
+	const date = latest.name.slice(4, 14);
+
+	let commits = null;
+	if (base) {
+		try {
+			const n = Number(execFileSync('git', ['rev-list', '--count', `${base}..HEAD`], {
+				cwd: stateDir,
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'ignore'],
+			}).trim());
+			commits = Number.isFinite(n) ? n : null;
+		} catch {
+			commits = null;
+		}
+	}
+
+	let days = Math.floor((now.getTime() - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+	if (Number.isNaN(days)) days = null;
+	else if (days < 0) days = 0;
+
+	const res = validateState(stateDir);
+	const byPri = res.budget ? res.budget.byPri : { P0: 0, P1: 0 };
+	return {
+		ok: res.ok,
+		errors: res.errors,
+		base,
+		cycle: latest.cycleNum,
+		date,
+		commits,
+		days,
+		openP0: byPri.P0,
+		openP1: byPri.P1,
+	};
+}
+
 function runSelftest() {
 	const sampleBacklog = [
 		'# Improvement Backlog',
@@ -367,6 +423,20 @@ function runSelftest() {
 	const budget = computeBudget(parsed.rows, sampleReport);
 	if (budget.openTotal !== 4 || budget.byPri.P0 !== 1 || budget.byPri.P1 !== 2 || budget.revertsLastCycle !== 1 || !budget.spent) {
 		throw new Error(`unexpected budget: ${JSON.stringify(budget)}`);
+	}
+
+	const dueCases = [
+		[{ commits: 20, days: 0, openP0: 0, openP1: 0 }, true],
+		[{ commits: 19, days: 13, openP0: 0, openP1: 2 }, false],
+		[{ commits: null, days: 14, openP0: 0, openP1: 0 }, true],
+		[{ commits: 5, days: 1, openP0: 1, openP1: 0 }, true],
+		[{ commits: null, days: null, openP0: 0, openP1: 0 }, false],
+	];
+	for (const [input, expected] of dueCases) {
+		if (computeDue(input).due !== expected) throw new Error(`unexpected due for ${JSON.stringify(input)}`);
+	}
+	if (!computeDue({ commits: null, days: null, openP0: 0, openP1: 0 }).reasons.some((r) => r.includes('n/a'))) {
+		throw new Error('expected n/a reason for unknown due inputs');
 	}
 
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-state-'));
@@ -418,10 +488,16 @@ function runSelftest() {
 		if (tr.cycles.length !== 3 || tr.rows[0].vals[2] !== '50') {
 			throw new Error(`unexpected trend: ${JSON.stringify(tr)}`);
 		}
+
+		// Due inputs: sample report has no Base commit; 003-2026-12-10 vs 2026-12-24 is 14 days
+		const dueInputs = gatherDueInputs(tmp, new Date('2026-12-24T12:00:00Z'));
+		if (dueInputs.commits !== null || dueInputs.days !== 14) {
+			throw new Error(`unexpected due inputs: ${JSON.stringify(dueInputs)}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
-	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend');
+	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due');
 }
 
 function main() {
@@ -532,7 +608,22 @@ function main() {
 		return;
 	}
 
-	process.stderr.write('usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>]\n');
+	if (cmd === 'due') {
+		const res = validateState(stateDir);
+		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
+		const inputs = gatherDueInputs(stateDir);
+		if (inputs.noReport) {
+			console.log('due');
+			console.log('- no cycle report found');
+			return;
+		}
+		const { due, reasons } = computeDue(inputs);
+		console.log(due ? 'due' : 'not due');
+		for (const r of reasons) console.log(`- ${r}`);
+		return;
+	}
+
+	process.stderr.write('usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>]\n');
 	process.exit(2);
 }
 
