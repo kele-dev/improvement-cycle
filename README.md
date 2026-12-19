@@ -73,7 +73,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (default sco
 - `skills/improvement-cycle/` the skill (SKILL.md, references, templates)
 - `skills/cyclegoal/` the `/cyclegoal` command skill (set, view or change the project goal)
 - `agents/` read-only auditor and web-researcher agents
-- `hooks/` audit guard hook (`hooks/audit-guard.sh` + fast Node engine `hooks/audit-guard.mjs`)
+- `hooks/` audit guard hook (`hooks/audit-guard.sh` + fast Node engine `hooks/audit-guard.mjs`) and the opt-out turn-end next-step note `hooks/next-step.mjs` (Stop hook; shows once per distinct text when `cycle-state.mjs due` fires; `IC_NEXT_STEP=0` hides it)
 - `install.sh` and `scripts/install.mjs` install the skill into other harness skill folders
 - `evals/` static checks, fast guard batch suite, automated behavioral evals (`evals/run-behavioral-evals.mjs`), and manual scenarios
 

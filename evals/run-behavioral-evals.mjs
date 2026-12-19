@@ -305,6 +305,7 @@ test('cross-harness-guard-installer', () => {
 test('utility-script-selftests', () => {
 	const cases = [
 		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+		['hooks/next-step.mjs', 'next-step selftest OK'],
 		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
 		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
 		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
