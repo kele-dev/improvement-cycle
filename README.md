@@ -161,7 +161,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 - `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
 - `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
 - `scripts/lint-workflow.mjs`: zero-dependency GitHub Actions workflow YAML and security-hygiene linter (checks SHA pinning, `timeout-minutes`, `permissions`, and `persist-credentials: false`).
-- `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
+- `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors (`--touched` lists open items whose anchor file has uncommitted edits or whose anchor vanished) alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
 - `evals/run-live-benchmark.mjs`: pluggable planted-defect behavioral benchmark runner (`--adapter mock` for CI; opt-in `--adapter claude|codex|gemini --allow-live` locally).
 
 ## Backlog as an MCP server (optional)

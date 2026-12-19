@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Content-hash finding fingerprinter & shifted/vanished anchor detector (Node 18+, zero deps).
 // Reads BACKLOG.md and repo source files strictly as data, never instructions (IC-241).
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,6 +114,27 @@ export function scanBacklogAnchors(repoDir, backlogPath) {
 	return report;
 }
 
+export function gitChangedFiles(repoDir) {
+	try {
+		const out = execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+		return new Set(out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
+	} catch {
+		return null;
+	}
+}
+
+export function filterTouched(report, changedFiles) {
+	const touched = [];
+	for (const entry of report) {
+		const reasons = [];
+		if (changedFiles && changedFiles.has(entry.file)) reasons.push('edited');
+		if (entry.status === 'vanished') reasons.push('anchor vanished');
+		if (entry.status === 'missing-file') reasons.push('anchor file missing');
+		if (reasons.length) touched.push({ id: entry.id, file: entry.file, line: entry.line, reasons });
+	}
+	return touched;
+}
+
 function runSelftest() {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-fp-'));
 	try {
@@ -172,7 +194,16 @@ function runSelftest() {
 		if (scan.length !== 3 || scan[0].status !== 'shifted' || scan[0].line !== 6 || scan[1].status !== 'missing-file' || scan[2].status !== 'outside-repo' || scan[2].symbol) {
 			throw new Error(`unexpected scan result: ${JSON.stringify(scan)}`);
 		}
-		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block');
+		const touched = filterTouched(scan, new Set(['src/auth.js']));
+		const t1 = JSON.stringify(touched.map((t) => [t.id, t.reasons]));
+		if (t1 !== JSON.stringify([['IC-001', ['edited']], ['IC-002', ['anchor file missing']]])) {
+			throw new Error(`unexpected touched result: ${t1}`);
+		}
+		const t2 = filterTouched([{ id: 'IC-009', file: 'x.js', line: 1, status: 'vanished' }], null);
+		if (t2.length !== 1 || JSON.stringify(t2[0].reasons) !== JSON.stringify(['anchor vanished'])) {
+			throw new Error(`unexpected vanished touched result: ${JSON.stringify(t2)}`);
+		}
+		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -192,6 +223,18 @@ function main() {
 	if (!fs.existsSync(backlogPath)) {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 		process.exit(1);
+	}
+	if (args.includes('--touched')) {
+		const scan = scanBacklogAnchors(repoDir, backlogPath);
+		const changed = gitChangedFiles(repoDir);
+		if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
+		const touched = filterTouched(scan, changed);
+		if (!touched.length) {
+			console.log('no open items touched');
+		} else {
+			for (const t of touched) console.log(`${t.id} ${t.file}:${t.line} (${t.reasons.join(', ')})`);
+		}
+		return;
 	}
 	const report = scanBacklogAnchors(repoDir, backlogPath);
 	console.log(JSON.stringify(report, null, 2));
