@@ -155,7 +155,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Utility scripts (Node 18+, zero dependencies)
 
-- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
+- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `due` (cycle-due signal: 20 commits or 14 days since the last cycle's base, or any open P0), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
 - `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
 - `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
