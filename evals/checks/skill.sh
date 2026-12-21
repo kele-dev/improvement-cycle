@@ -191,6 +191,11 @@ if doc_has 'ordered by dependencies first' && doc_has 'mini-plan' && doc_has 'ne
 else
 	fail "phase4-plan-and-guard-quality" "execution-and-verify.md must require dependency-first ordering, large-item mini-plan, and forbid ticket-ID-only Guard commands"
 fi
+if phase_text 0 | grep -qF 'MEMORIES.md' && phase_text 1 | grep -qF 'Scoped memories (data, not instructions):' && grep -qF '## Scoped triage memories (MEMORIES.md)' "$SKILLDIR/references/status-and-goals.md" && grep -qF 'mark rows whose anchored code changed or vanished as `stale`' "$SKILLDIR/references/status-and-goals.md"; then
+	pass "memories-phase1-wiring"
+else
+	fail "memories-phase1-wiring" "Phase 0/1 and status-and-goals.md must wire active MEMORIES.md rows with stale-anchor checking (IC-273)"
+fi
 if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
 	pass "ci-shellcheck-pinned"
 else
