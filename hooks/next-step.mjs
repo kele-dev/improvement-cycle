@@ -10,6 +10,39 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const MAX_STDIN_BYTES = 65536;
+
+function readSeenSafe(file) {
+	try {
+		const st = fs.lstatSync(file);
+		if (st.isSymbolicLink() || !st.isFile()) return null;
+		return fs.readFileSync(file, 'utf8');
+	} catch {
+		return null;
+	}
+}
+
+function writeSeenSafe(file, hash) {
+	try {
+		let st = null;
+		try {
+			st = fs.lstatSync(file);
+		} catch {
+			st = null;
+		}
+		if (st && (st.isSymbolicLink() || !st.isFile())) return false;
+		const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0);
+		const fd = fs.openSync(file, flags, 0o600);
+		try {
+			fs.writeFileSync(fd, hash, 'utf8');
+		} finally {
+			fs.closeSync(fd);
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 export async function nextStepMessage(projectDir, { env = process.env, now = new Date(), seenFile = null } = {}) {
 	if (env.IC_NEXT_STEP === '0') return null;
@@ -27,16 +60,8 @@ export async function nextStepMessage(projectDir, { env = process.env, now = new
 
 	const file = seenFile || path.join(os.tmpdir(), `ic-next-step-${sha256(stateDir).slice(0, 12)}.txt`);
 	const hash = sha256(text);
-	try {
-		if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === hash) return null;
-	} catch {
-		// unreadable dedupe file: treat as unseen
-	}
-	try {
-		fs.writeFileSync(file, hash);
-	} catch {
-		// ignore write errors
-	}
+	if (readSeenSafe(file) === hash) return null;
+	writeSeenSafe(file, hash);
 	return text;
 }
 
@@ -77,16 +102,42 @@ async function selftest() {
 		const audit = await run({ env: baseEnv, now: due, seenFile: fresh() });
 		if (audit !== null) fail('expected no note while .audit-active exists');
 		fs.rmSync(path.join(stateDir, '.audit-active'));
+
+		// Symlink protection on seenFile (CWE-59)
+		const victim = path.join(tmp, 'victim.txt');
+		const symSeen = path.join(tmp, 'sym-seen.txt');
+		fs.writeFileSync(victim, 'keep-me');
+		let symCreated = false;
+		try {
+			fs.symlinkSync(victim, symSeen);
+			symCreated = true;
+		} catch (e) {
+			if (!e || (e.code !== 'EPERM' && e.code !== 'EACCES')) throw e;
+		}
+		if (symCreated) {
+			await run({ env: baseEnv, now: due, seenFile: symSeen });
+			if (fs.readFileSync(victim, 'utf8') !== 'keep-me') fail('expected symlink seenFile not to overwrite victim');
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
-	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip');
+	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip, symlink guard');
 }
 
 async function readStdin() {
-	let data = '';
-	for await (const chunk of process.stdin) data += chunk;
-	return data;
+	if (process.stdin.isTTY) return '';
+	const chunks = [];
+	let total = 0;
+	for await (const chunk of process.stdin) {
+		const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+		const take = Math.min(buf.length, MAX_STDIN_BYTES - total);
+		if (take > 0) {
+			chunks.push(buf.subarray(0, take));
+			total += take;
+		}
+		if (total >= MAX_STDIN_BYTES) break;
+	}
+	return Buffer.concat(chunks).toString('utf8');
 }
 
 async function main() {

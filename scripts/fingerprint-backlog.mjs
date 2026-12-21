@@ -116,7 +116,7 @@ export function scanBacklogAnchors(repoDir, backlogPath) {
 
 export function gitChangedFiles(repoDir) {
 	try {
-		const out = execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+		const out = execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
 		return new Set(out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
 	} catch {
 		return null;

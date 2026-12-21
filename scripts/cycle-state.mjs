@@ -336,7 +336,7 @@ export function computeDue({ commits, days, openP0, openP1, base = null, cycle =
 	return { due, reasons };
 }
 
-export function gatherDueInputs(stateDir, now = new Date()) {
+export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	const latest = findLatestCycleReport(stateDir);
 	if (!latest) return { noReport: true };
 	const reportText = fs.readFileSync(latest.fullPath, 'utf8');
@@ -351,6 +351,7 @@ export function gatherDueInputs(stateDir, now = new Date()) {
 				cwd: stateDir,
 				encoding: 'utf8',
 				stdio: ['ignore', 'pipe', 'ignore'],
+				timeout: 3000,
 			}).trim());
 			commits = Number.isFinite(n) ? n : null;
 		} catch {
@@ -362,7 +363,7 @@ export function gatherDueInputs(stateDir, now = new Date()) {
 	if (Number.isNaN(days)) days = null;
 	else if (days < 0) days = 0;
 
-	const res = validateState(stateDir);
+	const res = validated || validateState(stateDir);
 	const byPri = res.budget ? res.budget.byPri : { P0: 0, P1: 0 };
 	return {
 		ok: res.ok,
@@ -372,6 +373,7 @@ export function gatherDueInputs(stateDir, now = new Date()) {
 		date,
 		commits,
 		days,
+		openTotal: res.budget ? res.budget.openTotal : 0,
 		openP0: byPri.P0,
 		openP1: byPri.P1,
 	};
@@ -611,7 +613,7 @@ function main() {
 	if (cmd === 'due') {
 		const res = validateState(stateDir);
 		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
-		const inputs = gatherDueInputs(stateDir);
+		const inputs = gatherDueInputs(stateDir, new Date(), res);
 		if (inputs.noReport) {
 			console.log('due');
 			console.log('- no cycle report found');
