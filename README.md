@@ -166,7 +166,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Backlog as an MCP server (optional)
 
-`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`), `get_item` (`id`, e.g. `IC-042`), and `next_steps` (the `cycle-state.mjs due` signal plus the top 3 open items) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`), `get_item` (`id`, e.g. `IC-042`), and `next_steps` (the `cycle-state.mjs due` signal, the top 3 open items, and open items touched by current edits) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs

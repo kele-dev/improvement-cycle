@@ -135,6 +135,14 @@ export function filterTouched(report, changedFiles) {
 	return touched;
 }
 
+export function findTouchedOpenItems(repoDir, backlogPath, changedFiles = undefined) {
+	if (!fs.existsSync(backlogPath)) return [];
+	const scan = scanBacklogAnchors(repoDir, backlogPath);
+	if (scan.length === 0) return [];
+	const changed = changedFiles === undefined ? gitChangedFiles(repoDir) : changedFiles;
+	return filterTouched(scan, changed);
+}
+
 function runSelftest() {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-fp-'));
 	try {
@@ -203,6 +211,13 @@ function runSelftest() {
 		if (t2.length !== 1 || JSON.stringify(t2[0].reasons) !== JSON.stringify(['anchor vanished'])) {
 			throw new Error(`unexpected vanished touched result: ${JSON.stringify(t2)}`);
 		}
+		const foundTouched = findTouchedOpenItems(tmp, bp, new Set(['src/auth.js']));
+		if (JSON.stringify(foundTouched.map((t) => [t.id, t.reasons])) !== t1) {
+			throw new Error(`unexpected findTouchedOpenItems result: ${JSON.stringify(foundTouched)}`);
+		}
+		if (findTouchedOpenItems(tmp, path.join(tmp, 'missing-backlog.md')).length !== 0) {
+			throw new Error('expected empty list when BACKLOG.md is missing');
+		}
 		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
@@ -225,10 +240,9 @@ function main() {
 		process.exit(1);
 	}
 	if (args.includes('--touched')) {
-		const scan = scanBacklogAnchors(repoDir, backlogPath);
 		const changed = gitChangedFiles(repoDir);
 		if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
-		const touched = filterTouched(scan, changed);
+		const touched = findTouchedOpenItems(repoDir, backlogPath, changed);
 		if (!touched.length) {
 			console.log('no open items touched');
 		} else {

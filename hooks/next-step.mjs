@@ -44,19 +44,40 @@ function writeSeenSafe(file, hash) {
 	}
 }
 
-export async function nextStepMessage(projectDir, { env = process.env, now = new Date(), seenFile = null } = {}) {
+export async function nextStepMessage(projectDir, { env = process.env, now = new Date(), seenFile = null, touchedFn = null } = {}) {
 	if (env.IC_NEXT_STEP === '0') return null;
 	const stateDir = env.IC_STATE_DIR ? path.resolve(env.IC_STATE_DIR) : path.join(projectDir, 'docs', 'improvement');
-	if (!fs.existsSync(path.join(stateDir, 'BACKLOG.md'))) return null;
+	const backlogPath = path.join(stateDir, 'BACKLOG.md');
+	if (!fs.existsSync(backlogPath)) return null;
 	if (fs.existsSync(path.join(stateDir, '.audit-active'))) return null;
 
 	const { gatherDueInputs, computeDue } = await import(new URL('../scripts/cycle-state.mjs', import.meta.url));
 	const inputs = gatherDueInputs(stateDir, now);
 	if (inputs.noReport || !inputs.ok) return null;
 	const { due, reasons } = computeDue(inputs);
-	if (!due) return null;
+	let touched = [];
+	if (inputs.openTotal > 0) {
+		try {
+			if (touchedFn) {
+				touched = touchedFn() || [];
+			} else {
+				const { findTouchedOpenItems } = await import(new URL('../scripts/fingerprint-backlog.mjs', import.meta.url));
+				touched = findTouchedOpenItems(projectDir, backlogPath);
+			}
+		} catch {
+			touched = [];
+		}
+	}
+	if (!due && touched.length === 0) return null;
 
-	const text = `improvement-cycle: a new cycle may be due (${reasons.join('; ')}). Ask for an improvement cycle when ready; set IC_NEXT_STEP=0 to hide this note.`;
+	const parts = [];
+	if (due) parts.push(`a new cycle may be due (${reasons.join('; ')})`);
+	if (touched.length > 0) {
+		const preview = touched.slice(0, 3).map((t) => `${t.id} (${t.reasons.join(', ')})`).join(', ');
+		const extra = touched.length > 3 ? ` (+${touched.length - 3} more)` : '';
+		parts.push(`open backlog items touched by edits: ${preview}${extra}`);
+	}
+	const text = `improvement-cycle: ${parts.join('; ')}. Ask for an improvement cycle when ready; set IC_NEXT_STEP=0 to hide this note.`;
 
 	const file = seenFile || path.join(os.tmpdir(), `ic-next-step-${sha256(stateDir).slice(0, 12)}.txt`);
 	const hash = sha256(text);
@@ -83,6 +104,7 @@ async function selftest() {
 	};
 	try {
 		fs.mkdirSync(path.join(stateDir, 'cycles'), { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'a.js'), 'check();\n');
 		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), backlog);
 		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2026-12-01.md'), '# Improvement Cycle 001\n');
 		const due = new Date('2026-12-24T12:00:00Z');
@@ -118,10 +140,22 @@ async function selftest() {
 			await run({ env: baseEnv, now: due, seenFile: symSeen });
 			if (fs.readFileSync(victim, 'utf8') !== 'keep-me') fail('expected symlink seenFile not to overwrite victim');
 		}
+
+		// Touched-only note when not due, plus dedupe and injected touchedFn
+		fs.rmSync(path.join(tmp, 'a.js'));
+		const touchedSeen = fresh();
+		const touchedNote = await run({ env: baseEnv, now: notDue, seenFile: touchedSeen });
+		if (!touchedNote || !touchedNote.includes('open backlog items touched by edits: IC-010 (anchor file missing)') || touchedNote.includes('may be due')) {
+			fail(`expected touched-only note, got ${touchedNote}`);
+		}
+		const touchedRepeat = await run({ env: baseEnv, now: notDue, seenFile: touchedSeen });
+		if (touchedRepeat !== null) fail('expected dedupe to suppress repeat touched note');
+		const touchedInj = await run({ env: baseEnv, now: notDue, seenFile: fresh(), touchedFn: () => [{ id: 'IC-099', file: 'x.js', line: 5, reasons: ['edited'] }] });
+		if (!touchedInj || !touchedInj.includes('IC-099 (edited)')) fail(`expected injected touched note, got ${touchedInj}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
-	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip, symlink guard');
+	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip, symlink guard, touched note');
 }
 
 async function readStdin() {

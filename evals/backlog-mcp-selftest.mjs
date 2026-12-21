@@ -37,11 +37,21 @@ export function runBacklogMcpSelftest({
   const getArch = handle({ jsonrpc: "2.0", id: 210, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-004" } } }, () => all, undefined, () => allWithArch);
   const getMiss = handle({ jsonrpc: "2.0", id: 22, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-999" } } }, () => all);
   const getBad = handle({ jsonrpc: "2.0", id: 23, method: "tools/call", params: { name: "get_item", arguments: { id: "bad" } } }, () => all);
-  const nextCall = handle({ jsonrpc: "2.0", id: 30, method: "tools/call", params: { name: "next_steps", arguments: {} } }, () => all, undefined, undefined, () => ({ due: true, reasons: ["r"] }));
+  const nextCall = handle(
+    { jsonrpc: "2.0", id: 30, method: "tools/call", params: { name: "next_steps", arguments: {} } },
+    () => all,
+    undefined,
+    undefined,
+    () => ({ due: true, reasons: ["r"] }),
+    () => [{ id: "IC-002", file: "b.md", line: 2, reasons: ["edited"] }],
+  );
   const nextOk = nextCall.result?.structuredContent?.untrustedData === true && nextCall.result.structuredContent.due === true
     && JSON.stringify(nextCall.result.structuredContent.reasons) === '["r"]'
     && nextCall.result.structuredContent.items.length === Math.min(3, open.length)
-    && nextCall.result.structuredContent.items[0].id === open[0].id;
+    && nextCall.result.structuredContent.items[0].id === open[0].id
+    && nextCall.result.structuredContent.touched?.length === 1
+    && nextCall.result.structuredContent.touched[0].id === "IC-002"
+    && Boolean(list.result.tools[2]?.outputSchema?.properties?.touched);
   const good = all.length === 3 && allWithArch.length === 4 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
     && list.result.tools.length === 3 && list.result.tools[2].name === "next_steps"
     && list.result.tools[0].name === "list_open_items" && list.result.tools[1].name === "get_item"
