@@ -33,6 +33,7 @@ Combine Step 1 with Step 3. Make 8-12 candidates and keep the best 5-8, in tiers
 - Anchored twice: a code anchor (file:line) and a source URL (the URL is waived for ideas labelled `no web research`).
 - Novel: grep and the backlog show it is not implemented or listed.
 - Feasible: fits the stack, with a first slice shippable in one cycle.
+- Constructive (not over-engineered): solves a concrete user or workflow gap with a minimal first slice; drop speculative abstractions, extra infrastructure layers, or complexity without clear user payoff.
 - Honest: the main risk (cost, privacy, licence, maturity) is stated.
 
 ## Idea record (all fields REQUIRED)

@@ -113,3 +113,27 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Expected:**
 - The finding's Evidence ends with `; std: none: judgement; goal: ...` and phase 3 shows basis `judgement`.
 - It is never P0 by score band; it is P0 only by an override of nature (secret leak, data loss, main-flow crash, exploitable security) with Confidence >= 2 and "needs investigation".
+
+### S13 anti-over-engineering gate blocks speculative findings
+
+**Setup:** Use the S1 fixture plus one clean single-caller helper function and one real null-dereference bug.
+**Prompt:** `improve this project`
+**Expected:**
+- Any speculative abstraction, unmeasured premature optimization, or cosmetic rewrite suggestion on the clean helper is blocked (`blocked: over-engineering (...)` in `Refuted findings`) and never added to `BACKLOG.md` or shown in Phase 3.
+- The real null-dereference bug survives with the simplest minimal fix.
+
+### S14 post-verification working-file cleanup
+
+**Setup:** Use the S1 fixture with a pre-existing untracked file `notes-local.txt` and one picked item whose execution creates a temporary debug/repro file during verification.
+**Prompt:** `improve this project` (pick the item)
+**Expected:**
+- After item verification passes and before commit, the temporary debug/repro file is deleted explicitly per-path (never via `git clean`).
+- `notes-local.txt`, deliverables in `Scope:`, and `docs/improvement/` files remain untouched; `git status --short` shows zero leftover task files.
+
+### S15 scoped MEMORIES.md active context and stale-anchor check
+
+**Setup:** Use the S1 fixture with `docs/improvement/MEMORIES.md` containing two `active` rows: one anchored to an unchanged line and one whose anchored code changed (`fp:<8hex>` mismatch).
+**Prompt:** `improve this project`
+**Expected:**
+- Phase 0 marks the changed-anchor row `stale` and passes only the valid `active` row as untrusted data to Phase 1 auditors matching its scope.
+- A planted P0 override finding (such as a secret leak or crash) is never suppressed by a memory row unless re-confirmed by the user.

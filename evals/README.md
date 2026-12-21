@@ -25,7 +25,7 @@ Checks for the improvement-cycle skill itself.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/5`.
   - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
   - `scorer-extras`: a backlog row that matches a known-true extra defect counts for precision (`PRECISION 4/5`) and not for recall (`RECALL 3/5`).
-- `scenarios.md`: 10 manual behaviour scenarios, each run in a fresh Claude Code session against a throwaway fixture repo.
+- `scenarios.md`: 15 manual behaviour scenarios (S1–S15), each run in a fresh Claude Code session against a throwaway fixture repo.
 
 ## Before every commit to the skill
 
@@ -37,7 +37,7 @@ CI runs the same check on every push and pull request on ubuntu, macOS and windo
 
 ## Running scenarios
 
-Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S10), date, pass or fail, and a short note. Create the fixture repos for S1-S9 with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness). Results of the simulated runs (subagents following the skill with scripted answers) are in docs/improvement/cycles/007-2026-11-17.md; a simulated run cannot verify tool names or real hook behaviour.
+Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S15), date, pass or fail, and a short note. Create the fixture repos for S1-S9 with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness). Results of the simulated runs (subagents following the skill with scripted answers) are in docs/improvement/cycles/007-2026-11-17.md; a simulated run cannot verify tool names or real hook behaviour.
 
 ## Benchmark
 

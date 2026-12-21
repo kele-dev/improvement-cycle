@@ -88,6 +88,12 @@ A shown item the user never acts on is an effective false positive (idea from st
 
 Open = status `proposed`, `deferred`, `picked`, `in-progress` or `blocked`. The budget is spent when open P0 > 0 or the previous cycle reverted an item (a revert = a `Status: blocked` line in the previous report's Results per item whose reason contains `revert`). Like an SRE error budget, a spent budget means harden first: it never blocks, it only warns. Record it in the `- Budget:` header line of the cycle report as `open P0 n, open P1 n, reverts last cycle n`, or `n/a (cycle 001)`.
 
+## Anti-over-engineering gate
+
+Hard gate in Phase 2 triage: block and drop any finding that indicates over-engineering (speculative abstraction, premature optimization without measured impact, unnecessary churn/cosmetic rewrite, or disproportionate complexity), recording it in `Refuted findings` with reason `blocked: over-engineering (<signal>)` instead of adding it to `BACKLOG.md` or showing it in Phase 3.
+
+Constructive-fix rule: never drop a genuine bug or P0 override finding (exploitable security, secret leak, data loss, main-flow crash) because its suggested fix is heavy — keep the finding and simplify the suggested fix to the smallest safe change.
+
 ## Dedupe
 
 Dedupe key = dimension + location (file path, or file:function; use component or endpoint if no file) + normalized title (lowercase, no punctuation). Match against the main table and the Archive table of BACKLOG.md.
