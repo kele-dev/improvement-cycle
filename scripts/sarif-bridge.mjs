@@ -74,14 +74,14 @@ function readPluginVersion() {
 	}
 }
 
-export function parseBacklogRows(text) {
-	const main = String(text || '').split(/^## Archive\b/m)[0];
+function parseSectionRows(sectionText, sectionName) {
 	const rows = [];
-	for (const line of main.split(/\r?\n/)) {
+	for (const line of String(sectionText || '').split(/\r?\n/)) {
 		if (!/^\| IC-\d+ /.test(line)) continue;
 		const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
 		if (c.length < 9) continue;
 		rows.push({
+			section: sectionName,
 			id: c[0],
 			priority: c[1],
 			score: c[2],
@@ -94,6 +94,14 @@ export function parseBacklogRows(text) {
 		});
 	}
 	return rows;
+}
+
+export function parseBacklogRows(text, { includeArchive = false } = {}) {
+	const parts = String(text || '').split(/^## Archive\b/m);
+	const mainRows = parseSectionRows(parts[0] || '', 'main');
+	if (!includeArchive || parts.length < 2) return mainRows;
+	const archivePart = parts.slice(1).join('\n').split(/^## /m)[0] || '';
+	return [...mainRows, ...parseSectionRows(archivePart, 'archive')];
 }
 
 export function extractLocation(evidence) {
@@ -133,7 +141,12 @@ function makeFingerprint(row, loc) {
 }
 
 export function backlogToSarif(rows, { includeAll = false, includeRejected = true } = {}) {
-	const selected = rows.filter((r) => includeAll || OPEN_STATUSES.has(r.status) || (includeRejected && r.status === 'rejected'));
+	const selected = rows.filter((r) => {
+		if (includeAll) return true;
+		const inMain = !r.section || r.section === 'main';
+		if (inMain && OPEN_STATUSES.has(r.status)) return true;
+		return includeRejected && r.status === 'rejected';
+	});
 	const rulesMap = new Map();
 	const results = [];
 
@@ -261,12 +274,36 @@ function runSelftest() {
 		throw new Error(`ingest failed to sanitize control chars/pipes: ${cleanIngest.candidates[0].title}`);
 	}
 
+	// Verify Archive parsing preserves rejected suppressions by default and full history with --all (IC-293)
+	const archivedSample = [
+		sample,
+		'',
+		'## Archive',
+		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+		'| IC-005 | P2 | 2.0 | Performance | Archived rejection | src/perf.js:3; std: none: judgement; goal: none | S | rejected | 001 |',
+		'| IC-006 | P1 | 6.0 | Stability | Archived done | src/app.js:30; std: none: judgement; goal: none | S | done | 001 |',
+		'## Status legend',
+		'| IC-999 | P0 | 9.0 | Security | Ignored legend row | x.js:1 | S | proposed | 001 |',
+	].join('\n');
+	const archRows = parseBacklogRows(archivedSample, { includeArchive: true });
+	const defSarif = backlogToSarif(archRows);
+	const allSarif = backlogToSarif(archRows, { includeAll: true });
+	const defIds = defSarif.runs[0].results.map((r) => r.properties.id);
+	const allIds = allSarif.runs[0].results.map((r) => r.properties.id);
+	const archRej = defSarif.runs[0].results.find((r) => r.properties.id === 'IC-005');
+	if (!defIds.includes('IC-005') || defIds.includes('IC-006') || !archRej?.suppressions?.length || !allIds.includes('IC-006') || allIds.includes('IC-999')) {
+		throw new Error(`unexpected archived SARIF results: def=${JSON.stringify(defIds)} all=${JSON.stringify(allIds)}`);
+	}
+
 	// Verify real repo BACKLOG.md exports cleanly when present
 	const repoBacklog = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'improvement', 'BACKLOG.md');
 	if (fs.existsSync(repoBacklog)) {
-		const realRows = parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8'));
+		const realRows = parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8'), { includeArchive: true });
 		const realSarif = backlogToSarif(realRows, { includeAll: true });
-		if (realRows.length > 0 && realSarif.runs[0].results.length === 0) throw new Error('expected non-empty SARIF export for repo BACKLOG.md');
+		if (realRows.length > 0 && realSarif.runs[0].results.length !== realRows.length) {
+			throw new Error(`expected all ${realRows.length} archived+main rows under --all, got ${realSarif.runs[0].results.length}`);
+		}
 		for (const r of realSarif.runs[0].results) {
 			if (!r.ruleId || !r.partialFingerprints?.primaryLocationLineHash || !r.locations?.length) {
 				throw new Error(`malformed real SARIF result: ${JSON.stringify(r)}`);
@@ -359,7 +396,7 @@ function main() {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 		process.exit(1);
 	}
-	const sarif = backlogToSarif(parseBacklogRows(fs.readFileSync(backlogPath, 'utf8')), {
+	const sarif = backlogToSarif(parseBacklogRows(fs.readFileSync(backlogPath, 'utf8'), { includeArchive: true }), {
 		includeAll: opts.all,
 	});
 	const json = JSON.stringify(sarif, null, 2) + '\n';
