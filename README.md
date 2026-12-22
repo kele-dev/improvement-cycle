@@ -14,7 +14,7 @@ Version: 2.14.0 (plugin)
 /plugin install improvement-cycle@kele-dev
 ```
 
-The `kele-dev` marketplace lives in the `kele-dev/Claude-Orchestrator-Skill` repository and lists this plugin; this repository holds the plugin source. Both repositories are private, so git on the machine needs read access to them. If install fails with authentication, permission denied, or repository-not-found errors, check git/GitHub access (`gh auth status` or SSH keys) or clone this repository locally and run `node scripts/install.mjs auto --user`.
+The `kele-dev` marketplace lives in the `kele-dev/Claude-Orchestrator-Skill` repository and lists this plugin; this repository holds the plugin source. Both repositories are public. If install fails with network, authentication, or repository-not-found errors, check git/GitHub connectivity (`gh auth status` or SSH/HTTPS config) or clone this repository locally and run `node scripts/install.mjs auto --user`.
 
 ## Update
 
