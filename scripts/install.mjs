@@ -277,13 +277,20 @@ function isOurGuardEntry(entry) {
 function writeJsonAtomic(filePath, data) {
 	const tmp = `${filePath}.tmp.${process.pid}`;
 	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-	fs.renameSync(tmp, filePath);
+	try {
+		fs.renameSync(tmp, filePath);
+	} finally {
+		if (existsPath(tmp)) removeEntry(tmp);
+	}
 }
 
 function readGuardConfigOrExit(configPath) {
 	try {
 		const data = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 		if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('root must be object');
+		if (data.hooks !== undefined && (!data.hooks || typeof data.hooks !== 'object' || Array.isArray(data.hooks))) {
+			throw new Error('hooks must be object');
+		}
 		return data;
 	} catch (e) {
 		process.stderr.write(`error: cannot parse existing hook config ${configPath} (${e.message}); refusing to overwrite\n`);
@@ -301,7 +308,7 @@ function applyGuardConfig(spec, action) {
 		return;
 	}
 
-	if (!data.hooks || typeof data.hooks !== 'object') data.hooks = {};
+	if (!data.hooks || typeof data.hooks !== 'object' || Array.isArray(data.hooks)) data.hooks = {};
 	const existing = Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
 	const filtered = existing.filter((e) => !isOurGuardEntry(e));
 
@@ -387,6 +394,9 @@ function readLineSync() {
 
 if (remove) {
 	checkOwned('remove');
+	for (const gs of guardSpecs) {
+		if (fs.existsSync(gs.configPath)) readGuardConfigOrExit(gs.configPath);
+	}
 	let rmCount = 0;
 	for (const t of activeTargets) {
 		if (existsPath(t)) rmCount++;

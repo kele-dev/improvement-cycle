@@ -296,6 +296,20 @@ test('cross-harness-guard-installer', () => {
 		fs.writeFileSync(path.join(badDir, '.cursor', 'hooks.json'), '{not-json');
 		const badRes = spawnSync(process.execPath, [inst, 'cursor', '--project', badDir, '--with-guard'], { encoding: 'utf8' });
 		assert(badRes.status === 1 && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'invalid hook JSON must fail before writing skills');
+
+		// IC-283: array data.hooks must be rejected on install, and corrupt hook JSON must fail before deleting skills on --remove
+		const arrDir = path.join(tmp, 'arr-hooks');
+		fs.mkdirSync(path.join(arrDir, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(arrDir, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: [] }));
+		const arrRes = spawnSync(process.execPath, [inst, 'cursor', '--project', arrDir, '--with-guard'], { encoding: 'utf8' });
+		assert(arrRes.status === 1 && arrRes.stderr.includes('hooks must be object') && !fs.existsSync(path.join(arrDir, '.agents', 'skills', 'improvement-cycle')), `array data.hooks should fail cleanly, got ${arrRes.status}: ${arrRes.stderr}`);
+
+		const rmBadDir = path.join(tmp, 'rm-bad-json');
+		fs.mkdirSync(rmBadDir, { recursive: true });
+		assert(spawnSync(process.execPath, [inst, 'cursor', '--project', rmBadDir, '--with-guard'], { encoding: 'utf8' }).status === 0, 'setup for IC-283 --remove failed');
+		fs.writeFileSync(path.join(rmBadDir, '.cursor', 'hooks.json'), '{bad');
+		const rmBadRes = spawnSync(process.execPath, [inst, 'cursor', '--project', rmBadDir, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
+		assert(rmBadRes.status === 1 && fs.existsSync(path.join(rmBadDir, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), '--remove must validate guard JSON before deleting skills');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
