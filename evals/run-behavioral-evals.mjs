@@ -332,6 +332,46 @@ test('cross-harness-guard-installer', () => {
 		assert(plainRm.status === 0 && !fs.existsSync(path.join(orphanDir, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), '--remove without --with-guard must still remove installed guard script');
 		const orphanAfter = JSON.parse(fs.readFileSync(orphanHooks, 'utf8'));
 		assert(orphanAfter.hooks.beforeShellExecution.length === 1 && orphanAfter.hooks.beforeShellExecution[0].command === 'echo keep', '--remove must clean guard entry while preserving user hooks');
+
+		// IC-296: Nested guard hook format (gemini, codex, copilot --project and copilot --user)
+		const gemDir = path.join(tmp, 'gem-nested');
+		fs.mkdirSync(path.join(gemDir, '.gemini'), { recursive: true });
+		const gemCfg = path.join(gemDir, '.gemini', 'settings.json');
+		const gemUserEntry = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo user-gem' }] };
+		fs.writeFileSync(gemCfg, JSON.stringify({ theme: 'dark', hooks: { BeforeTool: [gemUserEntry] } }));
+		execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--with-guard'], { encoding: 'utf8' });
+		const gemMerged = JSON.parse(fs.readFileSync(gemCfg, 'utf8'));
+		assert(gemMerged.theme === 'dark' && gemMerged.hooks.BeforeTool.length === 2 && gemMerged.hooks.BeforeTool[1].matcher === '.*' && gemMerged.hooks.BeforeTool[1].hooks[0].command.includes('improvement-cycle-audit-guard.mjs'), 'gemini nested BeforeTool merge failed');
+		const gemSt = execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--status'], { encoding: 'utf8' });
+		assert(gemSt.includes('installed (+guard)'), `expected gemini --status (+guard), got: ${gemSt}`);
+		execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--remove', '--yes'], { encoding: 'utf8' });
+		const gemAfter = JSON.parse(fs.readFileSync(gemCfg, 'utf8'));
+		assert(gemAfter.hooks.BeforeTool.length === 1 && gemAfter.hooks.BeforeTool[0].hooks[0].command === 'echo user-gem', 'gemini --remove must preserve user hook');
+		assert(!fs.existsSync(path.join(gemDir, '.gemini', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'gemini guard script not removed');
+
+		const codexDir = path.join(tmp, 'codex-nested');
+		fs.mkdirSync(codexDir, { recursive: true });
+		execFileSync(process.execPath, [inst, 'codex', '--project', codexDir, '--with-guard'], { encoding: 'utf8' });
+		const codexMerged = JSON.parse(fs.readFileSync(path.join(codexDir, '.codex', 'hooks.json'), 'utf8'));
+		assert(codexMerged.hooks.PreToolUse.length === 1 && codexMerged.hooks.PreToolUse[0].hooks[0].command.includes('improvement-cycle-audit-guard.mjs'), 'codex PreToolUse guard missing');
+		assert(execFileSync(process.execPath, [inst, 'codex', '--project', codexDir, '--status'], { encoding: 'utf8' }).includes('installed (+guard)'), 'codex --status missing (+guard)');
+
+		const copProjDir = path.join(tmp, 'copilot-proj');
+		fs.mkdirSync(copProjDir, { recursive: true });
+		execFileSync(process.execPath, [inst, 'copilot', '--project', copProjDir, '--with-guard'], { encoding: 'utf8' });
+		const copProjCfg = JSON.parse(fs.readFileSync(path.join(copProjDir, '.github', 'hooks', 'improvement-cycle-guard.json'), 'utf8'));
+		assert(copProjCfg.hooks.preToolUse.length === 1 && fs.existsSync(path.join(copProjDir, '.github', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'copilot --project guard missing');
+
+		const copHome = path.join(tmp, 'copilot-home');
+		fs.mkdirSync(copHome, { recursive: true });
+		const copEnv = { ...process.env, HOME: copHome, USERPROFILE: copHome };
+		execFileSync(process.execPath, [inst, 'copilot', '--user', '--with-guard'], { encoding: 'utf8', env: copEnv });
+		const copUserCfgPath = path.join(copHome, '.copilot', 'hooks', 'improvement-cycle-guard.json');
+		const copUserScript = path.join(copHome, '.copilot', 'hooks', 'improvement-cycle-audit-guard.mjs');
+		const copUserCfg = JSON.parse(fs.readFileSync(copUserCfgPath, 'utf8'));
+		assert(copUserCfg.hooks.preToolUse.length === 1 && fs.existsSync(copUserScript), 'copilot --user guard missing');
+		execFileSync(process.execPath, [inst, 'copilot', '--user', '--remove', '--yes'], { encoding: 'utf8', env: copEnv });
+		assert(!fs.existsSync(copUserScript), 'copilot --user guard script not removed');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
