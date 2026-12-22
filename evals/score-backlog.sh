@@ -30,7 +30,8 @@ if [ -n "$EXTRAS" ] && [ ! -f "$EXTRAS" ]; then
 	exit 1
 fi
 
-tmp=$(mktemp -d)
+tmp=$(mktemp -d) || { echo "error: mktemp -d failed" >&2; exit 1; }
+[ -n "$tmp" ] && [ -d "$tmp" ] || { echo "error: mktemp -d returned invalid path" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 # Validate a key file: 4 tab-separated columns, file and keyword not empty.
 validate() { # validate <input> <output>
