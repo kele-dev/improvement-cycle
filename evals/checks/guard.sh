@@ -188,10 +188,10 @@ guard_cases_messages_and_logs() {
 	: > "$root/guard/docs/improvement/.audit-active"
 	msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 	case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
-	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null)
+	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 	case $fmsg in *"Remove-Item -Force '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
 	case $msg in *"in a file manager"*) ;; *) guard_ok=1; echo "  guard: block message lacks the file-manager alternative" ;; esac
-	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
+	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
 	[ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 		&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
 		&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
@@ -250,9 +250,24 @@ guard_cases
 # Exercise the POSIX shell fallback with node absent from PATH.
 guard_cases_nonode() {
 	guard_cases_core
+	guard_cases_messages_and_logs
+	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale"
 	touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
-	guard_expect 0 'npm install left-pad'
-	rm -f "$root/guard/docs/improvement/.audit-active"
+	stale_out1=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+	stale_rc1=$?
+	stale_out2=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+	stale_rc2=$?
+	[ "$stale_rc1" -eq 0 ] && [ "$stale_rc2" -eq 0 ] || { guard_ok=1; echo "  guard: no-node stale marker should allow calls ($stale_rc1, $stale_rc2)"; }
+	case $stale_out1 in
+	*'"systemMessage"'*'guard is OFF'*) ;;
+	*) guard_ok=1; echo "  guard: no-node stale notice missing systemMessage/guard is OFF: $stale_out1" ;;
+	esac
+	if command -v node >/dev/null 2>&1; then
+		node -e 'const j=JSON.parse(process.argv[1]); if (!j.systemMessage || !j.systemMessage.includes("guard is OFF")) process.exit(1)' "$stale_out1" || { guard_ok=1; echo "  guard: no-node stale notice is invalid JSON: $stale_out1"; }
+	fi
+	[ -z "$stale_out2" ] || { guard_ok=1; echo "  guard: no-node stale notice fired twice: $stale_out2"; }
+	[ -f "$root/guard/docs/improvement/.guard.stale" ] && grep -q 'open-stale' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: no-node stale call did not create .guard.stale or log open-stale"; }
+	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale" "$root/guard/docs/improvement/.audit-active"
 }
 
 mkdir -p "$root/nonode"
