@@ -202,7 +202,7 @@ const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
-const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +`;
+const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
 const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
@@ -263,7 +263,7 @@ const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<
 const RE_BR_LIST = new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)(?: |=|$)`);
 const RE_GH_API = new RegExp(`${CMDPOS}gh +api(?: |$)`);
 const RE_GIT_CONFIG = new RegExp(`${GITOPT}config(?: |$)`);
-const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.)`, 'i');
+const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:--exec-path(?:=[^ ;&|]+| +[^ ;&|]+)|(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.))`, 'i');
 
 const GITNAMES = 'GIT_(?:CONFIG_(?:PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND|EDITOR|SEQUENCE_EDITOR|INDEX_FILE|PAGER)';
 const RE_GIT_ENV = new RegExp(`(?:^|[;&|(\`{!])[ \\t]*${KW}${PRE}(?:(?:export|declare|typeset|readonly|local)(?: +-[a-zA-Z]+)*(?: +[^ ;&|]+)* +['"]?)?${GITNAMES}\\+?=`, 'i');
@@ -394,7 +394,7 @@ function checkCommand(tool, cmd, marker) {
 	}
 	// git -c / --config-env program execution
 	for (const c of both) {
-		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env')) {
+		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env') || c.includes('--exec-path')) {
 			const cleaned = c
 				.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
 				.replace(/ -C +[^ ]+/g, ' ');

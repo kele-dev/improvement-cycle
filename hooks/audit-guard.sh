@@ -176,7 +176,7 @@ pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
+gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -258,8 +258,8 @@ if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n
 	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
-gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.)"
-if [ "$deny" -eq 0 ] && { has -c || has -C; } && printf '%s\n' "$cmdboth" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
+gitexec="${gitopt}(--exec-path(=[^ ;&|]+| +[^ ;&|]+)|(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.))"
+if [ "$deny" -eq 0 ] && { has -c || has -C || has --config-env || has --exec-path; } && printf '%s\n' "$cmdboth" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
 # Git also reads config, programs and paths from the environment, which bypasses the -c check above.
