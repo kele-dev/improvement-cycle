@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
+export const MAX_ANCHOR_FILE_BYTES = 2 * 1024 * 1024;
 
 export function normalizeCodeLine(line) {
 	return String(line || '').trim().replace(/\s+/g, ' ');
@@ -73,32 +74,51 @@ export function parseOpenAnchors(backlogText) {
 function resolveSafeRepoFile(repoDir, relFile) {
 	const norm = String(relFile || '').replace(/\\/g, '/');
 	if (!norm || path.isAbsolute(norm) || norm.split('/').includes('..')) return null;
-	const realRepo = fs.existsSync(repoDir) ? fs.realpathSync(repoDir) : path.resolve(repoDir);
-	const full = path.resolve(realRepo, norm);
-	const prefix = realRepo.endsWith(path.sep) ? realRepo : realRepo + path.sep;
-	if (full !== realRepo && !full.startsWith(prefix)) return null;
-	if (fs.existsSync(full)) {
-		const realFull = fs.realpathSync(full);
-		if (realFull !== realRepo && !realFull.startsWith(prefix)) return null;
-		return realFull;
+	try {
+		const realRepo = fs.existsSync(repoDir) ? fs.realpathSync(repoDir) : path.resolve(repoDir);
+		const full = path.resolve(realRepo, norm);
+		const prefix = realRepo.endsWith(path.sep) ? realRepo : realRepo + path.sep;
+		if (full !== realRepo && !full.startsWith(prefix)) return null;
+		if (fs.existsSync(full)) {
+			const realFull = fs.realpathSync(full);
+			if (realFull !== realRepo && !realFull.startsWith(prefix)) return null;
+			return realFull;
+		}
+		return full;
+	} catch {
+		return null;
 	}
-	return full;
 }
 
-export function scanBacklogAnchors(repoDir, backlogPath) {
+export function readSafeRepoLines(repoDir, relFile, maxBytes = MAX_ANCHOR_FILE_BYTES) {
+	const full = resolveSafeRepoFile(repoDir, relFile);
+	if (!full) return { ok: false, status: 'outside-repo' };
+	let st;
+	try {
+		st = fs.statSync(full);
+	} catch (e) {
+		if (e && e.code === 'ENOENT') return { ok: false, status: 'missing-file' };
+		return { ok: false, status: 'unreadable-file' };
+	}
+	if (!st.isFile()) return { ok: false, status: 'not-a-file' };
+	if (st.size > maxBytes) return { ok: false, status: 'file-too-large' };
+	try {
+		return { ok: true, full, lines: fs.readFileSync(full, 'utf8').split(/\r?\n/) };
+	} catch {
+		return { ok: false, status: 'unreadable-file' };
+	}
+}
+
+export function scanBacklogAnchors(repoDir, backlogPath, { maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
 	const anchors = parseOpenAnchors(fs.readFileSync(backlogPath, 'utf8'));
 	const report = [];
 	for (const a of anchors) {
-		const full = resolveSafeRepoFile(repoDir, a.file);
-		if (!full) {
-			report.push({ ...a, status: 'outside-repo', fp: null });
+		const loaded = readSafeRepoLines(repoDir, a.file, maxBytes);
+		if (!loaded.ok) {
+			report.push({ ...a, status: loaded.status, fp: null });
 			continue;
 		}
-		if (!fs.existsSync(full)) {
-			report.push({ ...a, status: 'missing-file', fp: null });
-			continue;
-		}
-		const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
+		const { lines } = loaded;
 		if (a.recordedFp) {
 			const reloc = relocateLine(a.file, lines, a.recordedFp, a.line);
 			report.push({ ...a, ...reloc });
@@ -217,6 +237,22 @@ function runSelftest() {
 		}
 		if (findTouchedOpenItems(tmp, path.join(tmp, 'missing-backlog.md')).length !== 0) {
 			throw new Error('expected empty list when BACKLOG.md is missing');
+		}
+
+		// Directory / size-cap anchor guards (IC-285)
+		fs.mkdirSync(path.join(tmp, 'src', 'dir.js'), { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'src', 'huge.js'), 'x'.repeat(500));
+		const bpGuard = path.join(tmp, 'BACKLOG-GUARD.md');
+		fs.writeFileSync(bpGuard, [
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Stability | Dir anchor | src/dir.js:1; std: none: judgement; goal: none | S | proposed | 001 |',
+			'| IC-011 | P1 | 6.0 | Stability | Huge anchor | src/huge.js:1; std: none: judgement; goal: none | S | proposed | 001 |',
+			`| IC-012 | P1 | 6.0 | Stability | Valid anchor | src/auth.js:6; ${fp1.fp}; std: none: judgement; goal: none | S | proposed | 001 |`,
+		].join('\n'));
+		const guardScan = scanBacklogAnchors(tmp, bpGuard, { maxBytes: 300 });
+		if (guardScan.length !== 3 || guardScan[0].status !== 'not-a-file' || guardScan[1].status !== 'file-too-large' || guardScan[2].status !== 'anchored') {
+			throw new Error(`unexpected directory/size guard scan: ${JSON.stringify(guardScan)}`);
 		}
 		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter');
 	} finally {
