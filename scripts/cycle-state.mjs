@@ -208,9 +208,12 @@ export function archiveBacklogText(backlogText, currentCycleNum) {
 	if (archIdx === -1) return { text: norm, moved: 0 };
 	const mainPart = norm.slice(0, archIdx);
 	const restPart = norm.slice(archIdx);
-	const legendIdx = restPart.search(/^## Status legend\b/m);
-	const archPart = legendIdx === -1 ? restPart : restPart.slice(0, legendIdx);
-	const tailPart = legendIdx === -1 ? '' : restPart.slice(legendIdx);
+	const firstNl = restPart.indexOf('\n');
+	const afterArchHead = firstNl === -1 ? '' : restPart.slice(firstNl + 1);
+	const nextRel = afterArchHead.search(/^## /m);
+	const nextIdx = nextRel === -1 ? -1 : firstNl + 1 + nextRel;
+	const archPart = nextIdx === -1 ? restPart : restPart.slice(0, nextIdx);
+	const tailPart = nextIdx === -1 ? '' : restPart.slice(nextIdx);
 
 	const mainRows = mainPart.split('\n').filter((l) => /^\| IC-\d+ /.test(l));
 	if (mainRows.length <= 40) return { text: norm, moved: 0 };
@@ -222,7 +225,8 @@ export function archiveBacklogText(backlogText, currentCycleNum) {
 		if (/^\| IC-\d+ /.test(line)) {
 			const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
 			const st = c.length >= 9 ? c[c.length - 2].split(/\s*\(/)[0].trim() : '';
-			const cyc = c.length >= 9 ? Number(c[c.length - 1]) : 9999;
+			const rawCyc = c.length >= 9 ? c[c.length - 1] : '';
+			const cyc = /^\d+$/.test(rawCyc) ? Number(rawCyc) : Number.POSITIVE_INFINITY;
 			if (ARCHIVABLE_STATUSES.has(st) && cyc <= cutoff) {
 				movedLines.push(line);
 				continue;
@@ -467,17 +471,25 @@ function runSelftest() {
 		try { atomicWriteStateFile(tmp, 'BACKLOG.md', '| IC-010 | P1 | 6.0 | Security | Only one | a:1 | S | proposed | 002 |\n', { checkRowCount: true }); } catch { rowDropBlocked = true; }
 		if (!rowDropBlocked) throw new Error('expected row count drop protection');
 
-		// Archive test (>40 rows moves done <= cycle-2 preserving total count)
+		// Archive test (>40 rows moves done <= cycle-2 preserving total count, skips empty Cycle, splits generic ## heading)
 		const bigMain = ['# Improvement Backlog', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|'];
+		bigMain.push('| IC-009 | P2 | 2.0 | Stability | Empty cycle done | a.js:9 | S | done |  |');
 		for (let i = 10; i <= 52; i++) {
 			const st = i === 12 ? 'done' : 'proposed';
 			const cyc = i === 12 ? '001' : '003';
 			bigMain.push(`| IC-${String(i).padStart(3, '0')} | P2 | 2.0 | Security | Item ${i} | a.js:${i} | S | ${st} | ${cyc} |`);
 		}
 		bigMain.push('', '## Archive', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|', '| IC-001 | P1 | 6.0 | Security | Old | a.js:1 | S | done | 001 |');
-		const bigText = bigMain.join('\r\n') + '\r\n## Status legend\r\n- done\r\n';
+		const bigText = bigMain.join('\r\n') + '\r\n## Notes\r\n- keep after archive\r\n';
 		const arch = archiveBacklogText(bigText, 3);
-		if (arch.moved !== 1 || countBacklogRows(arch.text) !== countBacklogRows(bigText) || arch.text.includes('\r')) {
+		const archSec = (arch.text.split(/^## Archive\b/m)[1] || '').split(/^## /m)[0] || '';
+		if (
+			arch.moved !== 1
+			|| countBacklogRows(arch.text) !== countBacklogRows(bigText)
+			|| arch.text.includes('\r')
+			|| archSec.includes('IC-009')
+			|| !arch.text.endsWith('## Notes\n- keep after archive\n')
+		) {
 			throw new Error(`archive invariant failed: moved=${arch.moved}`);
 		}
 
