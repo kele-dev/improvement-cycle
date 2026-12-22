@@ -357,22 +357,67 @@ function runSelftest() {
 		) {
 			throw new Error(`unexpected scanMemoriesAnchors result: ${JSON.stringify(memScan)}`);
 		}
+		const cliOk = parseCliArgs(['--backlog', 'b.md', '--touched']);
+		const cliMem = parseCliArgs(['--memories']);
+		if (cliOk.backlogPath !== 'b.md' || !cliOk.touched || !cliMem.memories || cliMem.memoriesPath !== null) {
+			throw new Error(`unexpected parseCliArgs: ${JSON.stringify({ cliOk, cliMem })}`);
+		}
+		if (!parseCliArgs(['--help']).help) throw new Error('expected --help');
+		for (const bad of [['--bogus'], ['--backlog'], ['--anchor'], ['--anchor', '--touched'], ['extra']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
 		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter, memories/anchor');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
+const FP_USAGE = 'usage: node scripts/fingerprint-backlog.mjs [--backlog <path>] [--touched] [--memories [<path>]] [--anchor <file:line>] [--selftest] [--help]';
+
+export function parseCliArgs(args) {
+	const opts = { backlogPath: null, touched: false, memories: false, memoriesPath: null, anchor: null, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--touched') opts.touched = true;
+		else if (a === '--backlog') { opts.backlogPath = requireVal(a, i); i++; }
+		else if (a === '--anchor') { opts.anchor = requireVal(a, i); i++; }
+		else if (a === '--memories') {
+			opts.memories = true;
+			if (args[i + 1] && !args[i + 1].startsWith('-')) opts.memoriesPath = args[++i];
+		} else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${FP_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(FP_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
 	const repoDir = process.cwd();
-	const aIdx = args.indexOf('--anchor');
-	if (aIdx !== -1) {
-		const res = hashSingleAnchor(repoDir, args[aIdx + 1]);
+	if (opts.anchor !== null) {
+		const res = hashSingleAnchor(repoDir, opts.anchor);
 		if (!res.ok) {
 			process.stderr.write(`error: ${res.error}\n`);
 			process.exit(res.status === 'invalid-anchor' ? 2 : 1);
@@ -380,11 +425,9 @@ function main() {
 		console.log(JSON.stringify(res, null, 2));
 		return;
 	}
-	const mIdx = args.indexOf('--memories');
-	if (mIdx !== -1) {
-		const next = args[mIdx + 1];
-		const memPath = next && !next.startsWith('-')
-			? path.resolve(next)
+	if (opts.memories) {
+		const memPath = opts.memoriesPath
+			? path.resolve(opts.memoriesPath)
 			: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'MEMORIES.md');
 		if (!fs.existsSync(memPath)) {
 			process.stderr.write(`error: MEMORIES.md not found at ${memPath}\n`);
@@ -393,15 +436,14 @@ function main() {
 		console.log(JSON.stringify(scanMemoriesAnchors(repoDir, memPath), null, 2));
 		return;
 	}
-	const bIdx = args.indexOf('--backlog');
-	const backlogPath = bIdx !== -1 && args[bIdx + 1]
-		? path.resolve(args[bIdx + 1])
+	const backlogPath = opts.backlogPath
+		? path.resolve(opts.backlogPath)
 		: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 		process.exit(1);
 	}
-	if (args.includes('--touched')) {
+	if (opts.touched) {
 		const changed = gitChangedFiles(repoDir);
 		if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
 		const touched = findTouchedOpenItems(repoDir, backlogPath, changed);

@@ -508,21 +508,74 @@ function runSelftest() {
 		if (dueInputs.commits !== null || dueInputs.days !== 14) {
 			throw new Error(`unexpected due inputs: ${JSON.stringify(dueInputs)}`);
 		}
+
+		// CLI argument parsing tests (IC-286)
+		const cliOk = parseCliArgs(['--state', '/tmp/s', 'budget', '--json']);
+		if (cliOk.stateDir !== '/tmp/s' || cliOk.cmd !== 'budget' || !cliOk.json) {
+			throw new Error(`unexpected parseCliArgs result: ${JSON.stringify(cliOk)}`);
+		}
+		if (!parseCliArgs(['--help']).help) throw new Error('expected --help flag');
+		for (const bad of [['--bogus'], ['--state'], ['--state', '--write'], ['validate', 'extra'], ['--cycle', '0']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due');
 }
 
+const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
+
+export function parseCliArgs(args) {
+	const opts = { cmd: null, stateDir: null, cycle: null, write: false, dryRun: false, json: false, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--write') opts.write = true;
+		else if (a === '--dry-run') opts.dryRun = true;
+		else if (a === '--json') opts.json = true;
+		else if (a === '--state') { opts.stateDir = requireVal(a, i); i++; }
+		else if (a === '--cycle') { opts.cycle = requireVal(a, i); i++; }
+		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else if (!opts.cmd) opts.cmd = a;
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	if (opts.cycle !== null) {
+		const n = Number(opts.cycle);
+		if (!/^\d+$/.test(opts.cycle) || !Number.isInteger(n) || n < 1) {
+			throw new Error('--cycle must be a positive integer');
+		}
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${CYCLE_STATE_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(CYCLE_STATE_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	const cmd = args.find((a) => !a.startsWith('-')) || 'validate';
-	const stateDir = resolveStateDir(args);
-	const writeMode = args.includes('--write');
+	const cmd = opts.cmd || 'validate';
+	const stateDir = opts.stateDir ? path.resolve(opts.stateDir) : resolveStateDir([]);
+	const writeMode = opts.write;
 
 	if (cmd === 'validate') {
 		const res = validateState(stateDir);
@@ -556,7 +609,7 @@ function main() {
 
 	if (cmd === 'trend') {
 		const tr = computeTrend(stateDir);
-		if (args.includes('--json')) {
+		if (opts.json) {
 			console.log(JSON.stringify(tr, null, 2));
 			return;
 		}
@@ -574,7 +627,7 @@ function main() {
 	}
 
 	if (cmd === 'sync-dashboard') {
-		if (!writeMode && !args.includes('--dry-run')) {
+		if (!writeMode && !opts.dryRun) {
 			process.stderr.write('error: pass --dry-run or --write\n');
 			process.exit(2);
 		}
@@ -595,7 +648,7 @@ function main() {
 	}
 
 	if (cmd === 'archive') {
-		if (!writeMode && !args.includes('--dry-run')) {
+		if (!writeMode && !opts.dryRun) {
 			process.stderr.write('error: pass --dry-run or --write\n');
 			process.exit(2);
 		}
@@ -606,8 +659,7 @@ function main() {
 		}
 		const text = fs.readFileSync(backlogPath, 'utf8');
 		const latest = findLatestCycleReport(stateDir);
-		const cycIdx = args.indexOf('--cycle');
-		const cycleNum = cycIdx !== -1 && args[cycIdx + 1] ? Number(args[cycIdx + 1]) : Number(latest ? latest.cycleNum : 1);
+		const cycleNum = opts.cycle !== null ? Number(opts.cycle) : Number(latest ? latest.cycleNum : 1);
 		if (!Number.isInteger(cycleNum) || cycleNum < 1) {
 			process.stderr.write('error: --cycle must be a positive integer\n');
 			process.exit(2);

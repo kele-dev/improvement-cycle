@@ -193,36 +193,67 @@ function runSelftest() {
 			throw new Error(`expected exec-error classification, got ${JSON.stringify({ timedOut, missing })}`);
 		}
 
+		// 6. Strict CLI arg parsing (IC-286)
+		const cliOk = parseCliArgs(['--commit', 'abc1234', '--guard', 'node x.mjs', '--overlay', 'a.mjs']);
+		if (cliOk.commit !== 'abc1234' || cliOk.guardCmd !== 'node x.mjs' || cliOk.overlays[0] !== 'a.mjs') {
+			throw new Error(`unexpected parseCliArgs: ${JSON.stringify(cliOk)}`);
+		}
+		if (!parseCliArgs(['--help']).help) throw new Error('expected --help');
+		for (const bad of [['--bogus'], ['--commit'], ['--guard', '--selftest'], ['--overlay'], ['pos']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
+
 		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
+const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs --commit <hash> --guard "<cmd>" [--overlay <file>] | --selftest | --help';
+
+export function parseCliArgs(args) {
+	const opts = { commit: 'HEAD', guardCmd: '', overlays: [], selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--commit') { opts.commit = requireVal(a, i); i++; }
+		else if (a === '--guard') { opts.guardCmd = requireVal(a, i); i++; }
+		else if (a === '--overlay') { opts.overlays.push(requireVal(a, i)); i++; }
+		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${PROVE_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(PROVE_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	let commit = 'HEAD';
-	let guardCmd = '';
-	const overlays = [];
-	for (let i = 0; i < args.length; i++) {
-		const a = args[i];
-		if (a === '--commit' && args[i + 1]) commit = args[++i];
-		else if (a === '--guard' && args[i + 1]) guardCmd = args[++i];
-		else if (a === '--overlay' && args[i + 1]) overlays.push(args[++i]);
-		else if (a === '--help' || a === '-h') {
-			console.log('usage: node scripts/prove-guard.mjs --commit <hash> --guard "<cmd>" [--overlay <file>] | --selftest');
-			return;
-		}
-	}
-	if (!guardCmd) {
-		process.stderr.write('error: --guard "<cmd>" is required\n');
+	if (!opts.guardCmd) {
+		process.stderr.write(`error: --guard "<cmd>" is required\n${PROVE_USAGE}\n`);
 		process.exit(2);
 	}
-	const res = proveGuard({ repoDir: process.cwd(), commit, guardCmd, overlays });
+	const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays });
 	console.log(JSON.stringify(res, null, 2));
 	process.exit(res.ok ? 0 : 1);
 }
