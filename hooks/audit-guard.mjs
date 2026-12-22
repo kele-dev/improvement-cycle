@@ -223,8 +223,10 @@ const RE_PKG_BUILD_LIST = [
 	new RegExp(`${CMDPOS}pip3? +install(?: |$)`),
 	new RegExp(`${CMDPOS}(?:cargo|go) +(?:install|add|get)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:gem|composer|brew|apt|apt-get) +(?:install|require)(?: |$)`),
-	new RegExp(`${CMDPOS}(?:make|gmake|npx)(?: |$)`),
-	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|start)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:make|gmake|npx|bunx|uvx)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|dlx|start)(?: |$)`),
+	new RegExp(`${CMDPOS}uv +(?:run|tool +(?:run|install|upgrade|uninstall)|pip +(?:install|uninstall|sync)|add|remove|sync|init|venv|lock)(?: |$)`),
+	new RegExp(`${CMDPOS}pipx +(?:run|install|inject|upgrade|reinstall|uninstall)(?: |$)`),
 	new RegExp(`${CMDPOS}yarn *(?:$|[;&|)])`),
 ];
 
@@ -252,7 +254,7 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF]|--(?:request|data[a-z-]*|form[a-z-]*|upload-file|json)(?:[ =]|$))`),
 ];
 
-const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
+const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
 const RE_SHELL_WRAPPER_1 = new RegExp(`${CMDPOS}(?:cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(?:\\.exe)?(?:[ <]|$)`, 'i');
 const RE_SHELL_WRAPPER_2 = new RegExp(`${CMDPOS}(?:go|cargo|dotnet)(?:\\.exe)? +(?:run|test|generate|build|bench)(?:[ <]|$)`, 'i');
 const RE_NET_EXFIL_CMD = new RegExp(`${CMDPOS}(?:nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(?:\\.exe)?(?: |$)`, 'i');

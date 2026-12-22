@@ -201,8 +201,10 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${gitopt}archive( +[^;&|]*)? +(-o[^ ;&|]*|--output)( |=|\$)" \
 	-e "${gitopt}hash-object( +[^;&|]*)? +-w( |\$)" \
 	-e "${cmdpos}(sh|bash|zsh|dash|ksh) +-[a-z]*c( |\$)" \
-	-e "${cmdpos}(make|gmake|npx)( |\$)" \
-	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |\$)" \
+	-e "${cmdpos}(make|gmake|npx|bunx|uvx)( |\$)" \
+	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|dlx|start)( |\$)" \
+	-e "${cmdpos}uv +(run|tool +(run|install|upgrade|uninstall)|pip +(install|uninstall|sync)|add|remove|sync|init|venv|lock)( |\$)" \
+	-e "${cmdpos}pipx +(run|install|inject|upgrade|reinstall|uninstall)( |\$)" \
 	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
@@ -221,10 +223,10 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF]|--(request|data[a-z-]*|form[a-z-]*|upload-file|json)([ =]|$))"; then
 	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git(\.exe)? +"; then deny_by git-write
-	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
+	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|bunx|uvx|uv|pip3?|pipx|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
-if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
+if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # Shell wrappers and other runtimes at command position run arbitrary code.
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
 	deny_by shell-wrapper

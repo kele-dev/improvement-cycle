@@ -278,6 +278,17 @@ try {
 		[2, 'Bash', 'kubectl apply -f x'],
 		[2, 'Bash', 'yarn'],
 		[2, 'Bash', 'pnpm add x'],
+		[2, 'Bash', 'pnpm dlx prettier --write .', 'package-or-build'],
+		[2, 'Bash', 'yarn dlx create-react-app x', 'package-or-build'],
+		[2, 'Bash', 'bunx cowsay hi', 'package-or-build'],
+		[2, 'Bash', 'uvx ruff check .', 'package-or-build'],
+		[2, 'Bash', 'uv run pytest', 'package-or-build'],
+		[2, 'Bash', 'uv pip install requests', 'package-or-build'],
+		[2, 'Bash', 'pipx run black .', 'package-or-build'],
+		[2, 'Bash', 'pipx install ruff', 'package-or-build'],
+		[0, 'Bash', 'uv --version'],
+		[0, 'Bash', 'pipx list'],
+		[0, 'Bash', 'grep -rn uvx src'],
 		[0, 'Bash', 'yarn --version'],
 
 		// PowerShell tool
