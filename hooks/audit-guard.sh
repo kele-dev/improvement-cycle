@@ -244,18 +244,17 @@ brlist="${gitopt}branch( +[^;&|]*)? +(-a|-r|-l|-v|-vv|--all|--remotes|--list|--v
 if [ "$deny" -eq 0 ] && has branch && printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
 	deny_by git-branch-create
 fi
-# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
+# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET (checked per command part).
 if [ "$deny" -eq 0 ] && has gh && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}gh +api( |\$)"; then
-	if printf '%s\n' "$cmdboth" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
+	ghparts=$(printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}gh +api( |\$)")
+	if printf '%s\n' "$ghparts" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
 		deny_by gh-api-write
-	elif printf '%s\n' "$cmdboth" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
-		&& ! printf '%s\n' "$cmdboth" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
+	elif printf '%s\n' "$ghparts" | sed -E 's/ (-X|--method)[ =]*[Gg][Ee][Tt]( |$)/ /g' | grep -Eiq ' (-X|--method)[ =]*[A-Za-z]'; then
 		deny_by gh-api-write
 	fi
 fi
-# git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | grep -Eq "${gitopt}config( |\$)" \
-	&& ! printf '%s\n' "$cmdboth" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
+# git config mutates unless it only reads (--get, --get-all, --list, -l) (checked per command part).
+if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${gitopt}config( |\$)" | grep -Ev ' (--get|--get-all|--list|-l)( |$)' | grep -q .; then
 	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
@@ -284,21 +283,17 @@ if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | gr
 		deny_by interpreter-write
 	fi
 fi
-# Running a script file can write anywhere; allow only syntax checks.
+# Running a script file can write anywhere; allow only syntax checks (checked per command part).
 scriptrun="${cmdpos}$inam( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |\$)"
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | grep -Eq "$scriptrun" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "$scriptrun" | grep -Ev "$interp" | grep -Ev "$synok" | grep -q .; then
 	deny_by script-run
 fi
-# An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && ! printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" \
-	&& printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
+# An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere (checked per command part).
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" | grep -Ev "$interp" | grep -Ev "$synok" | grep -q .; then
 	deny_by interpreter-run
 fi
-# A shell at command position running a script file or reading stdin; sh -n only checks syntax.
-if [ "$deny" -eq 0 ] && has sh && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
+# A shell at command position running a script file or reading stdin; sh -n only checks syntax (checked per command part).
+if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)' | grep -q .; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.

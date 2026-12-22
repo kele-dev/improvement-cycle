@@ -373,16 +373,24 @@ function checkCommand(tool, cmd, marker) {
 			}
 		}
 	}
-	// gh api mutations
+	// gh api mutations (checked per command segment)
 	for (const c of both) {
-		if (c.includes('gh') && RE_GH_API.test(c)) {
-			if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(c)) return 'gh-api-write';
-			if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(c) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(c)) return 'gh-api-write';
+		if (!c.includes('gh')) continue;
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (!RE_GH_API.test(part)) continue;
+			if (/(?:^| )(?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(part)) return 'gh-api-write';
+			const stripped = part.replace(/(?:^| )(?:-X|--method)[ =]*GET(?= |$)/gi, ' ');
+			if (/(?:^| )(?:-X|--method)[ =]*[A-Za-z]/.test(stripped)) return 'gh-api-write';
 		}
 	}
-	// git config writes
-	if (both.some((c) => c.includes('config') && RE_GIT_CONFIG.test(c) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(c))) {
-		return 'git-config-write';
+	// git config writes (checked per command segment)
+	for (const c of both) {
+		if (!c.includes('config')) continue;
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_GIT_CONFIG.test(part) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(part)) {
+				return 'git-config-write';
+			}
+		}
 	}
 	// git -c / --config-env program execution
 	for (const c of both) {
@@ -409,17 +417,29 @@ function checkCommand(tool, cmd, marker) {
 	if (hasInterp && !isSafeInlineInterpreter(cmd)) {
 		return 'interpreter-write';
 	}
-	// Running script files via interpreter
-	if (both.some((c) => RE_SCRIPT_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
-		return 'script-run';
+	// Running script files via interpreter (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_SCRIPT_RUN.test(part) && !INTERP_RE.test(part) && !SYNOK_RE.test(part)) {
+				return 'script-run';
+			}
+		}
 	}
-	// Running module / stdin / file via interpreter
-	if (!hasInterp && both.some((c) => RE_INTERP_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
-		return 'interpreter-run';
+	// Running module / stdin / file via interpreter (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_INTERP_RUN.test(part) && !INTERP_RE.test(part) && !SYNOK_RE.test(part)) {
+				return 'interpreter-run';
+			}
+		}
 	}
-	// Running shell script file or stdin
-	if (both.some((c) => RE_SHELL_SCRIPT.test(c)) && !RE_SHELL_OK.test(cmd)) {
-		return 'shell-script';
+	// Running shell script file or stdin (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_SHELL_SCRIPT.test(part) && !RE_SHELL_OK.test(part)) {
+				return 'shell-script';
+			}
+		}
 	}
 	// Running file directly (./x, ../x, .\x, .sh/.ps1/.bat/.cmd, . / source)
 	if (both.some((c) => RE_DIRECT.test(c))) {
