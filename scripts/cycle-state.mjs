@@ -515,7 +515,8 @@ function runSelftest() {
 			throw new Error(`unexpected parseCliArgs result: ${JSON.stringify(cliOk)}`);
 		}
 		if (!parseCliArgs(['--help']).help) throw new Error('expected --help flag');
-		for (const bad of [['--bogus'], ['--state'], ['--state', '--write'], ['validate', 'extra'], ['--cycle', '0']]) {
+		if (parseCliArgs(['--validate']).cmd !== 'validate') throw new Error('expected --validate alias');
+		for (const bad of [['--bogus'], ['--state'], ['--state', '--write'], ['validate', 'extra'], ['budget', '--validate'], ['--cycle', '0']]) {
 			let threw = false;
 			try { parseCliArgs(bad); } catch { threw = true; }
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
@@ -526,7 +527,7 @@ function runSelftest() {
 	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due');
 }
 
-const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
+const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
 
 export function parseCliArgs(args) {
 	const opts = { cmd: null, stateDir: null, cycle: null, write: false, dryRun: false, json: false, selftest: false, help: false };
@@ -539,6 +540,10 @@ export function parseCliArgs(args) {
 		const a = args[i];
 		if (a === '--selftest') opts.selftest = true;
 		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--validate') {
+			if (opts.cmd && opts.cmd !== 'validate') throw new Error(`unexpected option: ${a}`);
+			opts.cmd = 'validate';
+		}
 		else if (a === '--write') opts.write = true;
 		else if (a === '--dry-run') opts.dryRun = true;
 		else if (a === '--json') opts.json = true;
@@ -689,7 +694,7 @@ function main() {
 		return;
 	}
 
-	process.stderr.write('usage: node scripts/cycle-state.mjs [validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>]\n');
+	process.stderr.write(`${CYCLE_STATE_USAGE}\n`);
 	process.exit(2);
 }
 
