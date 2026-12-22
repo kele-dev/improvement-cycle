@@ -348,9 +348,20 @@ function applyGuardConfig(spec, action) {
 	console.log(`${guardLinked ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
 }
 
+const activeTargetSet = new Set(activeTargets);
 const guardSpecs = names
-	.map(guardSpecFor)
-	.filter((spec) => spec && (withGuard || (updateOnly && existsPath(spec.scriptPath))));
+	.map((h) => {
+		const spec = guardSpecFor(h);
+		if (!spec) return null;
+		const skillTarget = path.join(baseFor(h), 'improvement-cycle');
+		const wanted = remove
+			? (withGuard || existsPath(spec.scriptPath))
+			: updateOnly
+				? ((withGuard && activeTargetSet.has(skillTarget)) || existsPath(spec.scriptPath))
+				: withGuard;
+		return wanted ? spec : null;
+	})
+	.filter(Boolean);
 
 if (dry) {
 	checkOwned(remove ? 'remove' : 'replace');
@@ -487,7 +498,7 @@ if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 
 	}
 }
 
-if (activeTargets.length === 0) {
+if (activeTargets.length === 0 && guardSpecs.length === 0) {
 	console.log('nothing updated (no existing installs found; run without --update to install)');
 } else {
 	console.log("next: restart your harness (if needed) and say 'improve this project' or 'show backlog'");

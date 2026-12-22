@@ -310,6 +310,22 @@ test('cross-harness-guard-installer', () => {
 		fs.writeFileSync(path.join(rmBadDir, '.cursor', 'hooks.json'), '{bad');
 		const rmBadRes = spawnSync(process.execPath, [inst, 'cursor', '--project', rmBadDir, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
 		assert(rmBadRes.status === 1 && fs.existsSync(path.join(rmBadDir, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), '--remove must validate guard JSON before deleting skills');
+
+		// IC-297: --update --with-guard must not write guards on uninstalled dir, and --remove without --with-guard cleans existing guard
+		const emptyUpd = path.join(tmp, 'empty-upd');
+		fs.mkdirSync(emptyUpd, { recursive: true });
+		const emptyRes = spawnSync(process.execPath, [inst, 'all', '--project', emptyUpd, '--update', '--with-guard'], { encoding: 'utf8' });
+		assert(emptyRes.status === 0 && !fs.existsSync(path.join(emptyUpd, '.cursor', 'hooks.json')) && !fs.existsSync(path.join(emptyUpd, '.codex', 'hooks.json')), '--update --with-guard must not create guards for uninstalled harnesses');
+
+		const orphanDir = path.join(tmp, 'orphan-rm');
+		fs.mkdirSync(path.join(orphanDir, '.cursor'), { recursive: true });
+		const orphanHooks = path.join(orphanDir, '.cursor', 'hooks.json');
+		fs.writeFileSync(orphanHooks, JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'echo keep' }] } }));
+		assert(spawnSync(process.execPath, [inst, 'cursor', '--project', orphanDir, '--with-guard'], { encoding: 'utf8' }).status === 0, 'setup for IC-297 --remove failed');
+		const plainRm = spawnSync(process.execPath, [inst, 'cursor', '--project', orphanDir, '--remove', '--yes'], { encoding: 'utf8' });
+		assert(plainRm.status === 0 && !fs.existsSync(path.join(orphanDir, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), '--remove without --with-guard must still remove installed guard script');
+		const orphanAfter = JSON.parse(fs.readFileSync(orphanHooks, 'utf8'));
+		assert(orphanAfter.hooks.beforeShellExecution.length === 1 && orphanAfter.hooks.beforeShellExecution[0].command === 'echo keep', '--remove must clean guard entry while preserving user hooks');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
