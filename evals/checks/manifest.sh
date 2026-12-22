@@ -113,7 +113,14 @@ if harnesses_md_has_id "$root/harnesses-decoy.md" amp || ! harnesses_md_has_id "
 	table_ok=1
 	table_why="$table_why substring-decoy"
 fi
-check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables or substring match leaked:${table_why:-}"
+mjs_harnesses=$(sed -n "s/^const ALL_HARNESSES = \[\(.*\)\];/\1/p" scripts/install.mjs | tr -d "',")
+sh_sorted=$(printf '%s\n' "$harness_ids" | tr ' ' '\n' | grep -v '^$' | sort)
+mjs_sorted=$(printf '%s\n' "$mjs_harnesses" | tr ' ' '\n' | grep -v '^$' | sort)
+if [ -z "$mjs_sorted" ] || [ "$sh_sorted" != "$mjs_sorted" ]; then
+	table_ok=1
+	table_why="$table_why install.mjs"
+fi
+check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables or install.mjs or substring match leaked:${table_why:-}"
 
 # Frontmatter name equals skill folder name
 if [ "$name_line" = "name: $(basename "$SKILLDIR")" ]; then pass "name-matches-folder"; else fail "name-matches-folder" "frontmatter name is '$name_line'"; fi
