@@ -278,12 +278,18 @@ test('cross-harness-guard-installer', () => {
 		const guardPath = path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs');
 		assert(fs.existsSync(guardPath), 'guard script not copied');
 
+		// IC-290: --status reports (+guard) while installed and clears it after --remove
+		const stWithGuard = execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--status'], { encoding: 'utf8' });
+		assert(stWithGuard.includes('installed (+guard)'), `expected installed (+guard) in --status, got: ${stWithGuard}`);
+
 		// IC-260: --update without --with-guard refreshes already-installed guard script
 		fs.writeFileSync(guardPath, '// stale guard\n');
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--update'], { encoding: 'utf8' });
 		assert(!fs.readFileSync(guardPath, 'utf8').startsWith('// stale guard'), '--update did not refresh installed guard script');
 
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
+		const stNoGuard = execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--status'], { encoding: 'utf8' });
+		assert(!stNoGuard.includes('+guard'), `expected +guard cleared after remove, got: ${stNoGuard}`);
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
 		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');

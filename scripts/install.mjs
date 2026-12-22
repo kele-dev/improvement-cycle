@@ -177,16 +177,68 @@ for (const h of names) {
 	if (!targets.includes(t)) targets.push(t);
 }
 
+const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
+
+function guardSpecFor(h) {
+	if (!GUARD_HARNESSES.has(h)) return null;
+	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
+	if (h === 'cursor') {
+		const dir = path.join(rootDir, '.cursor');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'beforeShellExecution', format: 'cursor' };
+	}
+	if (h === 'gemini') {
+		const dir = path.join(rootDir, '.gemini');
+		return { harness: h, configPath: path.join(dir, 'settings.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'BeforeTool', format: 'nested' };
+	}
+	if (h === 'codex') {
+		const dir = path.join(rootDir, '.codex');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'PreToolUse', format: 'nested' };
+	}
+	if (h === 'copilot') {
+		const dir = scope === 'user' ? path.join(rootDir, '.copilot', 'hooks') : path.join(rootDir, '.github', 'hooks');
+		return { harness: h, configPath: path.join(dir, 'improvement-cycle-guard.json'), scriptPath: path.join(dir, 'improvement-cycle-audit-guard.mjs'), eventKey: 'preToolUse', format: 'nested' };
+	}
+	return null;
+}
+
+function isOurGuardEntry(entry) {
+	if (!entry || typeof entry !== 'object') return false;
+	if (typeof entry.command === 'string' && entry.command.includes(GUARD_TAG)) return true;
+	if (Array.isArray(entry.hooks) && entry.hooks.some((x) => typeof x?.command === 'string' && x.command.includes(GUARD_TAG))) return true;
+	return false;
+}
+
+function guardStatusTag(h) {
+	const spec = guardSpecFor(h);
+	if (!spec) return '';
+	const hasScript = existsPath(spec.scriptPath);
+	let hasConfig = false;
+	if (fs.existsSync(spec.configPath)) {
+		try {
+			const data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+			const list = data && data.hooks && Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
+			hasConfig = list.some(isOurGuardEntry);
+		} catch {}
+	}
+	if (hasScript && hasConfig) return '+guard';
+	if (hasScript || hasConfig) return '+guard?';
+	return '';
+}
+
 if (status) {
 	for (const h of names) {
 		const base = baseFor(h);
 		const t = path.join(base, 'improvement-cycle');
 		const cg = path.join(base, 'cyclegoal');
+		const gTag = guardStatusTag(h);
 		let st = 'not installed';
+		const extras = [];
 		if (existsPath(t)) {
 			if (isOwned(t, 'improvement-cycle')) {
 				const mode = isLink(t) ? 'linked' : 'installed';
-				st = existsPath(path.join(cg, 'SKILL.md')) ? `${mode} (+cyclegoal)` : mode;
+				if (existsPath(path.join(cg, 'SKILL.md'))) extras.push('+cyclegoal');
+				if (gTag) extras.push(gTag);
+				st = extras.length ? `${mode} (${extras.join(', ')})` : mode;
 			} else if (isLink(t) && !fs.existsSync(t)) {
 				let target = '';
 				try { target = fs.readlinkSync(t); } catch {}
@@ -194,6 +246,8 @@ if (status) {
 			} else {
 				st = 'foreign (not improvement-cycle)';
 			}
+		} else if (gTag) {
+			st = `not installed (${gTag})`;
 		}
 		console.log(`${h.padEnd(12)} ${st.padEnd(28)} ${t}`);
 	}
@@ -237,41 +291,10 @@ function checkOwned(verb) {
 	}
 }
 
-function guardSpecFor(h) {
-	if (!GUARD_HARNESSES.has(h)) return null;
-	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
-	if (h === 'cursor') {
-		const dir = path.join(rootDir, '.cursor');
-		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'beforeShellExecution', format: 'cursor' };
-	}
-	if (h === 'gemini') {
-		const dir = path.join(rootDir, '.gemini');
-		return { harness: h, configPath: path.join(dir, 'settings.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'BeforeTool', format: 'nested' };
-	}
-	if (h === 'codex') {
-		const dir = path.join(rootDir, '.codex');
-		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'PreToolUse', format: 'nested' };
-	}
-	if (h === 'copilot') {
-		const dir = scope === 'user' ? path.join(rootDir, '.copilot', 'hooks') : path.join(rootDir, '.github', 'hooks');
-		return { harness: h, configPath: path.join(dir, 'improvement-cycle-guard.json'), scriptPath: path.join(dir, 'improvement-cycle-audit-guard.mjs'), eventKey: 'preToolUse', format: 'nested' };
-	}
-	return null;
-}
-
-const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
-
 function buildGuardEntry(spec) {
 	const cmd = `node "${spec.scriptPath}"`;
 	if (spec.format === 'cursor') return { command: cmd };
 	return { matcher: '.*', hooks: [{ type: 'command', command: cmd }] };
-}
-
-function isOurGuardEntry(entry) {
-	if (!entry || typeof entry !== 'object') return false;
-	if (typeof entry.command === 'string' && entry.command.includes(GUARD_TAG)) return true;
-	if (Array.isArray(entry.hooks) && entry.hooks.some((x) => typeof x?.command === 'string' && x.command.includes(GUARD_TAG))) return true;
-	return false;
 }
 
 function writeJsonAtomic(filePath, data) {
