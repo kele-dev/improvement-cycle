@@ -34,7 +34,8 @@ harness_ids=$(sed -n 's/^all_harnesses="\(.*\)"$/\1/p' install.sh)
 # shellcheck disable=SC2034,SC2086
 harness_count=$(printf '%s\n' $harness_ids | wc -l | tr -d ' ')
 phase_text() { awk -v h="## Phase $1 " 'index($0, h) == 1 { on = 1; next } /^## / { on = 0 } on' "$SKILL"; }
-root=$(mktemp -d)
+root=$(mktemp -d) || { echo "error: mktemp -d failed" >&2; exit 1; }
+[ -n "$root" ] && [ -d "$root" ] || { echo "error: mktemp -d returned invalid path" >&2; exit 1; }
 trap 'rm -rf "$root"' EXIT
 
 # shellcheck source-path=SCRIPTDIR

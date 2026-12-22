@@ -6,6 +6,8 @@ Run evidence commands with a POSIX shell (Git Bash on Windows) or the harness's 
 
 Paths like `src` in the commands are examples: replace them with the project's real source directories (or each package's directory in a monorepo).
 
+**Anti-over-engineering gate (constructive findings only):** Strictly block and do NOT report findings that indicate over-engineering: speculative abstractions, wrappers, or interfaces for a single current caller ("for future extensibility"); premature optimization on unmeasured, cold, or tiny paths; cosmetic or pattern-driven rewrites of working readable code; heavyweight dependencies or extra layers where a minimal built-in fix suffices; or suggested fixes whose added complexity and failure modes outweigh the proven problem. Report only constructive findings grounded in a concrete bug, security/stability/data risk, measured bottleneck, verified UX/a11y break, missing test/guard for a real failure mode, or a real gap that materially hurts users or maintainability — always proposing the smallest, simplest fix.
+
 ## Stack detection
 
 | Manifest | Stack | Test | Build | Lint / typecheck | Smoke check |

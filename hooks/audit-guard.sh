@@ -29,15 +29,19 @@ if command -v node >/dev/null 2>&1; then
 	esac
 	if [ -f "$here/audit-guard.mjs" ]; then
 		fs_marker=$marker
+		fs_proj_dir=$proj_dir
 		case $marker in
 			[A-Za-z]:/* | [A-Za-z]:\\*) ;;
 			*)
 				if command -v cygpath >/dev/null 2>&1; then
 					fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
+					case $fs_marker in
+						*/docs/improvement/.audit-active) fs_proj_dir=${fs_marker%/docs/improvement/.audit-active} ;;
+					esac
 				fi
 				;;
 		esac
-		GUARD_PROJ_DIR="$proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
+		GUARD_PROJ_DIR="$proj_dir" GUARD_FS_PROJ_DIR="$fs_proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
 	fi
 fi
 input=$(cat)
@@ -168,11 +172,17 @@ if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
 # Syntax-only runs that never execute the file.
 synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
-pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
+pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
-gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +'
+gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
+if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
+	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
+FEXEC:/g' | sed -n -E 's/^FEXEC://p' | sed -E -e 's/[[:space:]]+(\\;|[+])([[:space:]]|$).*//' -e 's/[[:space:]]*(;|&&|\|\|).*//')
+	[ -z "$fexec" ] || cmdboth="$cmdboth
+$fexec"
+fi
 if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -191,8 +201,10 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${gitopt}archive( +[^;&|]*)? +(-o[^ ;&|]*|--output)( |=|\$)" \
 	-e "${gitopt}hash-object( +[^;&|]*)? +-w( |\$)" \
 	-e "${cmdpos}(sh|bash|zsh|dash|ksh) +-[a-z]*c( |\$)" \
-	-e "${cmdpos}(make|gmake|npx)( |\$)" \
-	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|start)( |\$)" \
+	-e "${cmdpos}(make|gmake|npx|bunx|uvx)( |\$)" \
+	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|dlx|start)( |\$)" \
+	-e "${cmdpos}uv +(run|tool +(run|install|upgrade|uninstall)|pip +(install|uninstall|sync)|add|remove|sync|init|venv|lock)( |\$)" \
+	-e "${cmdpos}pipx +(run|install|inject|upgrade|reinstall|uninstall)( |\$)" \
 	-e "${gitopt}(diff|log|show|format-patch)( +[^;&|]*)? +--output(=| |\$)" \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
@@ -211,10 +223,10 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
 	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF]|--(request|data[a-z-]*|form[a-z-]*|upload-file|json)([ =]|$))"; then
 	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git(\.exe)? +"; then deny_by git-write
-	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|pip3?|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
+	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|bunx|uvx|uv|pip3?|pipx|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi
 fi
-if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
+if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # Shell wrappers and other runtimes at command position run arbitrary code.
 if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
 	deny_by shell-wrapper
@@ -240,23 +252,22 @@ brlist="${gitopt}branch( +[^;&|]*)? +(-a|-r|-l|-v|-vv|--all|--remotes|--list|--v
 if [ "$deny" -eq 0 ] && has branch && printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -E "$brnew" | grep -Ev "$brlist" | grep -q .; then
 	deny_by git-branch-create
 fi
-# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET.
+# gh api mutates with -f/-F/--field/--raw-field/--input or any -X/--method other than GET (checked per command part).
 if [ "$deny" -eq 0 ] && has gh && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}gh +api( |\$)"; then
-	if printf '%s\n' "$cmdboth" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
+	ghparts=$(printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}gh +api( |\$)")
+	if printf '%s\n' "$ghparts" | grep -Eq ' (-[fF]|--field|--raw-field|--input)([ =]|$)'; then
 		deny_by gh-api-write
-	elif printf '%s\n' "$cmdboth" | grep -Eq ' (-X|--method)[ =]*[A-Za-z]' \
-		&& ! printf '%s\n' "$cmdboth" | grep -Eiq ' (-X|--method)[ =]*GET( |$)'; then
+	elif printf '%s\n' "$ghparts" | sed -E 's/ (-X|--method)[ =]*[Gg][Ee][Tt]( |$)/ /g' | grep -Eiq ' (-X|--method)[ =]*[A-Za-z]'; then
 		deny_by gh-api-write
 	fi
 fi
-# git config mutates unless it only reads (--get, --get-all, --list, -l).
-if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | grep -Eq "${gitopt}config( |\$)" \
-	&& ! printf '%s\n' "$cmdboth" | grep -Eq ' (--get|--get-all|--list|-l)( |$)'; then
+# git config mutates unless it only reads (--get, --get-all, --list, -l) (checked per command part).
+if [ "$deny" -eq 0 ] && has config && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${gitopt}config( |\$)" | grep -Ev ' (--get|--get-all|--list|-l)( |$)' | grep -q .; then
 	deny_by git-config-write
 fi
 # git -c / --config-env with a key whose value runs a program (alias, fsmonitor, pager, editor, hooks, helpers).
-gitexec="${gitopt}(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.)"
-if [ "$deny" -eq 0 ] && { has -c || has -C; } && printf '%s\n' "$cmdboth" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
+gitexec="${gitopt}(--exec-path(=[^ ;&|]+| +[^ ;&|]+)|(-c +|--config-env[= ])['\"]?(alias\\.|core\\.(fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(diff|merge)\\.[^ =]+\\.(command|textconv|driver)|filter\\.[^ =]+\\.(clean|smudge|process)|credential\\.|gpg\\.|include(if)?\\.|uploadpack\\.))"
+if [ "$deny" -eq 0 ] && { has -c || has -C || has --config-env || has --exec-path; } && printf '%s\n' "$cmdboth" | sed -E -e "s/ -c +['\"]?core\\.pager=(cat|less)['\"]?( |\$)/ /g" -e 's/ -C +[^ ]+/ /g' | grep -Eiq "$gitexec"; then
 	deny_by git-config-exec
 fi
 # Git also reads config, programs and paths from the environment, which bypasses the -c check above.
@@ -275,31 +286,27 @@ pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:sp
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
 # Inline interpreter evals are denied by default unless on the narrow read-only allowlist (JSON/YAML parse, simple print, read-only perl open).
 safe_inline='^(python|pypy)[0-9.]* +-c +("import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|'"'"'[^'"'"'`$&;|]+'"'"')\)\)"|'"'"'import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|"[^"`$&;|]+")\)\)'"'"')( +[^;&|><`$]+)?$|^(python|pypy)[0-9.]* +-c +("(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.,'"'"' ]+\)"|'"'"'(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.," ]+\)'"'"')$|^perl[0-9.]* +-e +('"'"'open +[A-Z][A-Za-z0-9_]*, *"<[^'"'"'`$&;|>|]+"'"'"'|"open +[A-Z][A-Za-z0-9_]*, *'"'"'<[^'"'"'`$&;|>|]+'"'"'")$'
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp"; then
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | grep -Eq "$interp"; then
 	if ! printf '%s\n' "$cmd" | grep -Eq "$safe_inline"; then
 		deny_by interpreter-write
 	fi
 fi
-# Running a script file can write anywhere; allow only syntax checks.
+# Running a script file can write anywhere; allow only syntax checks (checked per command part).
 scriptrun="${cmdpos}$inam( +-[^ ]+)* +[^ -][^ ]*\.(js|mjs|cjs|ts|py|pl|rb|php)( |\$)"
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | grep -Eq "$scriptrun" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "$scriptrun" | grep -Ev "$interp" | grep -Ev "$synok" | grep -q .; then
 	deny_by script-run
 fi
-# An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere.
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && ! printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp" \
-	&& printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq "$synok"; then
+# An interpreter at command position running a file, stdin (-) or a module (-m) can write anywhere (checked per command part).
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}$inam( +-[^ ]+)* +([^ -][^ ]*|-)( |\$)" | grep -Ev "$interp" | grep -Ev "$synok" | grep -q .; then
 	deny_by interpreter-run
 fi
-# A shell at command position running a script file or reading stdin; sh -n only checks syntax.
-if [ "$deny" -eq 0 ] && has sh && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" \
-	&& ! printf '%s\n' "$cmd" | grep -Eq '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)'; then
+# A shell at command position running a script file or reading stdin; sh -n only checks syntax (checked per command part).
+if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)' | grep -q .; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.
 direct="${cmdpos}((\.|source)[[:space:]]+)?(\.\.?[/\\]|[^ ;&|()<>=]*\.(sh|ps1|bat|cmd)([ ;&|)]|\$))"
-if [ "$deny" -eq 0 ] && has . && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "$direct"; then deny_by direct-run; fi
+if [ "$deny" -eq 0 ] && has . && printf '%s\n' "$cmdboth" | grep -Eiq "$direct"; then deny_by direct-run; fi
 nul='/dev/null|&[0-9-]+'
 [ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
 # Without > there is no redirect, so the redirect checks below are skipped.

@@ -74,14 +74,14 @@ function readPluginVersion() {
 	}
 }
 
-export function parseBacklogRows(text) {
-	const main = String(text || '').split(/^## Archive\b/m)[0];
+function parseSectionRows(sectionText, sectionName) {
 	const rows = [];
-	for (const line of main.split(/\r?\n/)) {
+	for (const line of String(sectionText || '').split(/\r?\n/)) {
 		if (!/^\| IC-\d+ /.test(line)) continue;
 		const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
 		if (c.length < 9) continue;
 		rows.push({
+			section: sectionName,
 			id: c[0],
 			priority: c[1],
 			score: c[2],
@@ -94,6 +94,14 @@ export function parseBacklogRows(text) {
 		});
 	}
 	return rows;
+}
+
+export function parseBacklogRows(text, { includeArchive = false } = {}) {
+	const parts = String(text || '').split(/^## Archive\b/m);
+	const mainRows = parseSectionRows(parts[0] || '', 'main');
+	if (!includeArchive || parts.length < 2) return mainRows;
+	const archivePart = parts.slice(1).join('\n').split(/^## /m)[0] || '';
+	return [...mainRows, ...parseSectionRows(archivePart, 'archive')];
 }
 
 export function extractLocation(evidence) {
@@ -133,7 +141,12 @@ function makeFingerprint(row, loc) {
 }
 
 export function backlogToSarif(rows, { includeAll = false, includeRejected = true } = {}) {
-	const selected = rows.filter((r) => includeAll || OPEN_STATUSES.has(r.status) || (includeRejected && r.status === 'rejected'));
+	const selected = rows.filter((r) => {
+		if (includeAll) return true;
+		const inMain = !r.section || r.section === 'main';
+		if (inMain && OPEN_STATUSES.has(r.status)) return true;
+		return includeRejected && r.status === 'rejected';
+	});
 	const rulesMap = new Map();
 	const results = [];
 
@@ -261,31 +274,98 @@ function runSelftest() {
 		throw new Error(`ingest failed to sanitize control chars/pipes: ${cleanIngest.candidates[0].title}`);
 	}
 
+	// Verify Archive parsing preserves rejected suppressions by default and full history with --all (IC-293)
+	const archivedSample = [
+		sample,
+		'',
+		'## Archive',
+		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+		'| IC-005 | P2 | 2.0 | Performance | Archived rejection | src/perf.js:3; std: none: judgement; goal: none | S | rejected | 001 |',
+		'| IC-006 | P1 | 6.0 | Stability | Archived done | src/app.js:30; std: none: judgement; goal: none | S | done | 001 |',
+		'## Status legend',
+		'| IC-999 | P0 | 9.0 | Security | Ignored legend row | x.js:1 | S | proposed | 001 |',
+	].join('\n');
+	const archRows = parseBacklogRows(archivedSample, { includeArchive: true });
+	const defSarif = backlogToSarif(archRows);
+	const allSarif = backlogToSarif(archRows, { includeAll: true });
+	const defIds = defSarif.runs[0].results.map((r) => r.properties.id);
+	const allIds = allSarif.runs[0].results.map((r) => r.properties.id);
+	const archRej = defSarif.runs[0].results.find((r) => r.properties.id === 'IC-005');
+	if (!defIds.includes('IC-005') || defIds.includes('IC-006') || !archRej?.suppressions?.length || !allIds.includes('IC-006') || allIds.includes('IC-999')) {
+		throw new Error(`unexpected archived SARIF results: def=${JSON.stringify(defIds)} all=${JSON.stringify(allIds)}`);
+	}
+
 	// Verify real repo BACKLOG.md exports cleanly when present
 	const repoBacklog = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'improvement', 'BACKLOG.md');
 	if (fs.existsSync(repoBacklog)) {
-		const realRows = parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8'));
+		const realRows = parseBacklogRows(fs.readFileSync(repoBacklog, 'utf8'), { includeArchive: true });
 		const realSarif = backlogToSarif(realRows, { includeAll: true });
-		if (realRows.length > 0 && realSarif.runs[0].results.length === 0) throw new Error('expected non-empty SARIF export for repo BACKLOG.md');
+		if (realRows.length > 0 && realSarif.runs[0].results.length !== realRows.length) {
+			throw new Error(`expected all ${realRows.length} archived+main rows under --all, got ${realSarif.runs[0].results.length}`);
+		}
 		for (const r of realSarif.runs[0].results) {
 			if (!r.ruleId || !r.partialFingerprints?.primaryLocationLineHash || !r.locations?.length) {
 				throw new Error(`malformed real SARIF result: ${JSON.stringify(r)}`);
 			}
 		}
 	}
+	const cliOk = parseCliArgs(['--backlog', 'b.md', '--all', '--out', 'o.sarif']);
+	if (cliOk.cmd !== null || cliOk.backlogPath !== 'b.md' || !cliOk.all || cliOk.outPath !== 'o.sarif') {
+		throw new Error(`unexpected parseCliArgs: ${JSON.stringify(cliOk)}`);
+	}
+	if (!parseCliArgs(['--help']).help) throw new Error('expected --help');
+	for (const bad of [['--bogus'], ['--in'], ['--out', '--all'], ['export', 'extra']]) {
+		let threw = false;
+		try { parseCliArgs(bad); } catch { threw = true; }
+		if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+	}
 	console.log('sarif-bridge selftest OK: SARIF 2.1.0 export, ingest round-trip, suppression filter, sanitization, real BACKLOG');
 }
 
+const SARIF_USAGE = 'usage: node scripts/sarif-bridge.mjs [export [--backlog <path>] [--out <path>] [--all] | ingest --in <file.sarif> | --selftest] [--help]';
+
+export function parseCliArgs(args) {
+	const opts = { cmd: null, inPath: null, backlogPath: null, outPath: null, all: false, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--all') opts.all = true;
+		else if (a === '--in') { opts.inPath = requireVal(a, i); i++; }
+		else if (a === '--backlog') { opts.backlogPath = requireVal(a, i); i++; }
+		else if (a === '--out') { opts.outPath = requireVal(a, i); i++; }
+		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else if (!opts.cmd) opts.cmd = a;
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${SARIF_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(SARIF_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	const cmd = args.find((a) => !a.startsWith('-')) || 'export';
+	const cmd = opts.cmd || 'export';
 	if (cmd === 'ingest') {
-		const inIdx = args.indexOf('--in');
-		const inPath = inIdx !== -1 && args[inIdx + 1] ? path.resolve(args[inIdx + 1]) : null;
+		const inPath = opts.inPath ? path.resolve(opts.inPath) : null;
 		if (!inPath || !fs.existsSync(inPath)) {
 			process.stderr.write('error: ingest requires --in <path.sarif>\n');
 			process.exit(2);
@@ -306,24 +386,22 @@ function main() {
 		return;
 	}
 	if (cmd !== 'export') {
-		process.stderr.write('usage: node scripts/sarif-bridge.mjs [export [--backlog <path>] [--out <path>] [--all] | ingest --in <file.sarif> | --selftest]\n');
+		process.stderr.write(`${SARIF_USAGE}\n`);
 		process.exit(2);
 	}
-	const bIdx = args.indexOf('--backlog');
-	const oIdx = args.indexOf('--out');
-	const backlogPath = bIdx !== -1 && args[bIdx + 1]
-		? path.resolve(args[bIdx + 1])
+	const backlogPath = opts.backlogPath
+		? path.resolve(opts.backlogPath)
 		: path.resolve(process.env.IC_STATE_DIR || path.join(process.cwd(), 'docs', 'improvement'), 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 		process.exit(1);
 	}
-	const sarif = backlogToSarif(parseBacklogRows(fs.readFileSync(backlogPath, 'utf8')), {
-		includeAll: args.includes('--all'),
+	const sarif = backlogToSarif(parseBacklogRows(fs.readFileSync(backlogPath, 'utf8'), { includeArchive: true }), {
+		includeAll: opts.all,
 	});
 	const json = JSON.stringify(sarif, null, 2) + '\n';
-	if (oIdx !== -1 && args[oIdx + 1]) {
-		fs.writeFileSync(path.resolve(args[oIdx + 1]), json, 'utf8');
+	if (opts.outPath) {
+		fs.writeFileSync(path.resolve(opts.outPath), json, 'utf8');
 	} else {
 		process.stdout.write(json);
 	}

@@ -207,10 +207,12 @@ test('node-installer-lifecycle', () => {
 	}
 });
 
-// 5. Backlog MCP server behavioral contract (list_open_items + get_item + dimension filter)
+// 5. Backlog MCP server behavioral contract (list_open_items + get_item + next_steps + dimension filter)
 test('backlog-mcp-tools-contract', () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-mcp-'));
 	try {
+		const stateDir = path.join(tmp, 'docs', 'improvement');
+		fs.mkdirSync(path.join(stateDir, 'cycles'), { recursive: true });
 		const backlog = [
 			'# Improvement Backlog',
 			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
@@ -219,9 +221,10 @@ test('backlog-mcp-tools-contract', () => {
 			'| IC-011 | P2 | 3.0 | Performance | Slow query | db.js:44; std: none: judgement; goal: none | M | picked | 001 |',
 			'| IC-012 | P1 | 6.0 | Security | Already fixed | app.js:99 | S | done | 001 |',
 		].join('\n');
-		fs.writeFileSync(path.join(tmp, 'BACKLOG.md'), backlog);
-		fs.writeFileSync(path.join(tmp, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
-		fs.writeFileSync(path.join(tmp, 'DASHBOARD.md'), '# Improvement Dashboard\n- [ ] IC-010 P1 Security: Fix injection\n');
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), backlog);
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
+		fs.writeFileSync(path.join(stateDir, 'DASHBOARD.md'), '# Improvement Dashboard\n- [ ] IC-010 P1 Security: Fix injection\n');
+		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2020-01-01.md'), '# Improvement Cycle 001\n');
 
 		const feed = [
 			JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
@@ -229,15 +232,16 @@ test('backlog-mcp-tools-contract', () => {
 			JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_item', arguments: { id: 'IC-011' } } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/list' }),
 			JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'improvement://dashboard' } }),
+			JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }),
 		].join('\n') + '\n';
 
 		const out = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'backlog-mcp.mjs')], {
 			input: feed,
-			env: { ...process.env, IC_STATE_DIR: tmp },
+			env: { ...process.env, IC_STATE_DIR: stateDir },
 			encoding: 'utf8',
 		}).trim().split('\n').map((l) => JSON.parse(l));
 
-		assert(out.length === 5, `expected 5 RPC responses, got ${out.length}`);
+		assert(out.length === 6, `expected 6 RPC responses, got ${out.length}`);
 		assert(out[0].result.serverInfo.version !== '0.1.0', 'IC-183: serverInfo version should come from plugin.json');
 		assert(Boolean(out[0].result.capabilities?.resources), 'IC-240: initialize should advertise resources capability');
 		const secItems = JSON.parse(out[1].result.content[0].text);
@@ -248,6 +252,9 @@ test('backlog-mcp-tools-contract', () => {
 		assert(out[2].result.structuredContent?.untrustedData === true && out[2].result.structuredContent.item.id === 'IC-011', 'IC-240: get_item structuredContent missing');
 		assert(out[3].result.resources.length === 2, 'IC-240: expected 2 read-only MCP resources');
 		assert(out[4].result.contents[0].text.includes('IC-010'), 'IC-240: resources/read dashboard failed');
+		const nextSc = out[5].result.structuredContent;
+		assert(nextSc?.untrustedData === true && nextSc.due === true && nextSc.items.length === 2, `IC-295: unexpected next_steps response: ${JSON.stringify(nextSc)}`);
+		assert(nextSc.touched?.some((t) => t.id === 'IC-010' && t.reasons.includes('anchor file missing')), `IC-295: expected touched IC-010 in next_steps, got ${JSON.stringify(nextSc.touched)}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -278,12 +285,18 @@ test('cross-harness-guard-installer', () => {
 		const guardPath = path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs');
 		assert(fs.existsSync(guardPath), 'guard script not copied');
 
+		// IC-290: --status reports (+guard) while installed and clears it after --remove
+		const stWithGuard = execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--status'], { encoding: 'utf8' });
+		assert(stWithGuard.includes('installed (+guard)'), `expected installed (+guard) in --status, got: ${stWithGuard}`);
+
 		// IC-260: --update without --with-guard refreshes already-installed guard script
 		fs.writeFileSync(guardPath, '// stale guard\n');
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--update'], { encoding: 'utf8' });
 		assert(!fs.readFileSync(guardPath, 'utf8').startsWith('// stale guard'), '--update did not refresh installed guard script');
 
 		execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
+		const stNoGuard = execFileSync(process.execPath, [inst, 'cursor', '--project', tmp, '--status'], { encoding: 'utf8' });
+		assert(!stNoGuard.includes('+guard'), `expected +guard cleared after remove, got: ${stNoGuard}`);
 		const cleaned = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
 		assert(cleaned.hooks.beforeShellExecution.length === 1 && cleaned.hooks.beforeShellExecution[0].command === 'echo user-hook', 'remove --with-guard must preserve user hooks');
 		assert(!fs.existsSync(path.join(tmp, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'guard script not removed');
@@ -296,6 +309,76 @@ test('cross-harness-guard-installer', () => {
 		fs.writeFileSync(path.join(badDir, '.cursor', 'hooks.json'), '{not-json');
 		const badRes = spawnSync(process.execPath, [inst, 'cursor', '--project', badDir, '--with-guard'], { encoding: 'utf8' });
 		assert(badRes.status === 1 && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'invalid hook JSON must fail before writing skills');
+
+		// IC-283: array data.hooks must be rejected on install, and corrupt hook JSON must fail before deleting skills on --remove
+		const arrDir = path.join(tmp, 'arr-hooks');
+		fs.mkdirSync(path.join(arrDir, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(arrDir, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: [] }));
+		const arrRes = spawnSync(process.execPath, [inst, 'cursor', '--project', arrDir, '--with-guard'], { encoding: 'utf8' });
+		assert(arrRes.status === 1 && arrRes.stderr.includes('hooks must be object') && !fs.existsSync(path.join(arrDir, '.agents', 'skills', 'improvement-cycle')), `array data.hooks should fail cleanly, got ${arrRes.status}: ${arrRes.stderr}`);
+
+		const rmBadDir = path.join(tmp, 'rm-bad-json');
+		fs.mkdirSync(rmBadDir, { recursive: true });
+		assert(spawnSync(process.execPath, [inst, 'cursor', '--project', rmBadDir, '--with-guard'], { encoding: 'utf8' }).status === 0, 'setup for IC-283 --remove failed');
+		fs.writeFileSync(path.join(rmBadDir, '.cursor', 'hooks.json'), '{bad');
+		const rmBadRes = spawnSync(process.execPath, [inst, 'cursor', '--project', rmBadDir, '--remove', '--yes', '--with-guard'], { encoding: 'utf8' });
+		assert(rmBadRes.status === 1 && fs.existsSync(path.join(rmBadDir, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), '--remove must validate guard JSON before deleting skills');
+
+		// IC-297: --update --with-guard must not write guards on uninstalled dir, and --remove without --with-guard cleans existing guard
+		const emptyUpd = path.join(tmp, 'empty-upd');
+		fs.mkdirSync(emptyUpd, { recursive: true });
+		const emptyRes = spawnSync(process.execPath, [inst, 'all', '--project', emptyUpd, '--update', '--with-guard'], { encoding: 'utf8' });
+		assert(emptyRes.status === 0 && !fs.existsSync(path.join(emptyUpd, '.cursor', 'hooks.json')) && !fs.existsSync(path.join(emptyUpd, '.codex', 'hooks.json')), '--update --with-guard must not create guards for uninstalled harnesses');
+
+		const orphanDir = path.join(tmp, 'orphan-rm');
+		fs.mkdirSync(path.join(orphanDir, '.cursor'), { recursive: true });
+		const orphanHooks = path.join(orphanDir, '.cursor', 'hooks.json');
+		fs.writeFileSync(orphanHooks, JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'echo keep' }] } }));
+		assert(spawnSync(process.execPath, [inst, 'cursor', '--project', orphanDir, '--with-guard'], { encoding: 'utf8' }).status === 0, 'setup for IC-297 --remove failed');
+		const plainRm = spawnSync(process.execPath, [inst, 'cursor', '--project', orphanDir, '--remove', '--yes'], { encoding: 'utf8' });
+		assert(plainRm.status === 0 && !fs.existsSync(path.join(orphanDir, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs')), '--remove without --with-guard must still remove installed guard script');
+		const orphanAfter = JSON.parse(fs.readFileSync(orphanHooks, 'utf8'));
+		assert(orphanAfter.hooks.beforeShellExecution.length === 1 && orphanAfter.hooks.beforeShellExecution[0].command === 'echo keep', '--remove must clean guard entry while preserving user hooks');
+
+		// IC-296: Nested guard hook format (gemini, codex, copilot --project and copilot --user)
+		const gemDir = path.join(tmp, 'gem-nested');
+		fs.mkdirSync(path.join(gemDir, '.gemini'), { recursive: true });
+		const gemCfg = path.join(gemDir, '.gemini', 'settings.json');
+		const gemUserEntry = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo user-gem' }] };
+		fs.writeFileSync(gemCfg, JSON.stringify({ theme: 'dark', hooks: { BeforeTool: [gemUserEntry] } }));
+		execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--with-guard'], { encoding: 'utf8' });
+		const gemMerged = JSON.parse(fs.readFileSync(gemCfg, 'utf8'));
+		assert(gemMerged.theme === 'dark' && gemMerged.hooks.BeforeTool.length === 2 && gemMerged.hooks.BeforeTool[1].matcher === '.*' && gemMerged.hooks.BeforeTool[1].hooks[0].command.includes('improvement-cycle-audit-guard.mjs'), 'gemini nested BeforeTool merge failed');
+		const gemSt = execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--status'], { encoding: 'utf8' });
+		assert(gemSt.includes('installed (+guard)'), `expected gemini --status (+guard), got: ${gemSt}`);
+		execFileSync(process.execPath, [inst, 'gemini', '--project', gemDir, '--remove', '--yes'], { encoding: 'utf8' });
+		const gemAfter = JSON.parse(fs.readFileSync(gemCfg, 'utf8'));
+		assert(gemAfter.hooks.BeforeTool.length === 1 && gemAfter.hooks.BeforeTool[0].hooks[0].command === 'echo user-gem', 'gemini --remove must preserve user hook');
+		assert(!fs.existsSync(path.join(gemDir, '.gemini', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'gemini guard script not removed');
+
+		const codexDir = path.join(tmp, 'codex-nested');
+		fs.mkdirSync(codexDir, { recursive: true });
+		execFileSync(process.execPath, [inst, 'codex', '--project', codexDir, '--with-guard'], { encoding: 'utf8' });
+		const codexMerged = JSON.parse(fs.readFileSync(path.join(codexDir, '.codex', 'hooks.json'), 'utf8'));
+		assert(codexMerged.hooks.PreToolUse.length === 1 && codexMerged.hooks.PreToolUse[0].hooks[0].command.includes('improvement-cycle-audit-guard.mjs'), 'codex PreToolUse guard missing');
+		assert(execFileSync(process.execPath, [inst, 'codex', '--project', codexDir, '--status'], { encoding: 'utf8' }).includes('installed (+guard)'), 'codex --status missing (+guard)');
+
+		const copProjDir = path.join(tmp, 'copilot-proj');
+		fs.mkdirSync(copProjDir, { recursive: true });
+		execFileSync(process.execPath, [inst, 'copilot', '--project', copProjDir, '--with-guard'], { encoding: 'utf8' });
+		const copProjCfg = JSON.parse(fs.readFileSync(path.join(copProjDir, '.github', 'hooks', 'improvement-cycle-guard.json'), 'utf8'));
+		assert(copProjCfg.hooks.preToolUse.length === 1 && fs.existsSync(path.join(copProjDir, '.github', 'hooks', 'improvement-cycle-audit-guard.mjs')), 'copilot --project guard missing');
+
+		const copHome = path.join(tmp, 'copilot-home');
+		fs.mkdirSync(copHome, { recursive: true });
+		const copEnv = { ...process.env, HOME: copHome, USERPROFILE: copHome };
+		execFileSync(process.execPath, [inst, 'copilot', '--user', '--with-guard'], { encoding: 'utf8', env: copEnv });
+		const copUserCfgPath = path.join(copHome, '.copilot', 'hooks', 'improvement-cycle-guard.json');
+		const copUserScript = path.join(copHome, '.copilot', 'hooks', 'improvement-cycle-audit-guard.mjs');
+		const copUserCfg = JSON.parse(fs.readFileSync(copUserCfgPath, 'utf8'));
+		assert(copUserCfg.hooks.preToolUse.length === 1 && fs.existsSync(copUserScript), 'copilot --user guard missing');
+		execFileSync(process.execPath, [inst, 'copilot', '--user', '--remove', '--yes'], { encoding: 'utf8', env: copEnv });
+		assert(!fs.existsSync(copUserScript), 'copilot --user guard script not removed');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

@@ -47,12 +47,29 @@ function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {
 	return t;
 }
 
+function toNativeFsPath(p) {
+	if (process.platform === 'win32') {
+		const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(p || ''));
+		if (m && !fs.existsSync(p)) return `${m[1].toUpperCase()}:${m[2] || '/'}`;
+	}
+	return p;
+}
+
 function isInsideRealStateDir(baseDir, rel) {
+	const cmp = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 	const stateDir = path.resolve(baseDir, 'docs', 'improvement');
-	if (!fs.existsSync(stateDir)) return true;
+	if (!fs.existsSync(baseDir) || !fs.existsSync(stateDir)) return false;
+	let realBase;
 	let realState;
-	try { realState = normPath(fs.realpathSync(stateDir)).replace(/\/$/, ''); } catch { return true; }
-	const fullTarget = path.resolve(baseDir, rel);
+	try {
+		realBase = normPath(fs.realpathSync(baseDir)).replace(/\/$/, '');
+		realState = normPath(fs.realpathSync(stateDir)).replace(/\/$/, '');
+	} catch {
+		return false;
+	}
+	if (cmp(realState) !== cmp(`${realBase}/docs/improvement`)) return false;
+	const subRel = rel.replace(/^docs\/improvement\/?/, '');
+	const fullTarget = path.resolve(stateDir, subRel);
 	// Walk up to nearest existing path to resolve symlinks on existing files or parent dirs.
 	let probe = fullTarget;
 	const tail = [];
@@ -62,11 +79,11 @@ function isInsideRealStateDir(baseDir, rel) {
 		tail.unshift(path.basename(probe));
 		probe = parent;
 	}
-	if (!fs.existsSync(probe)) return true;
+	if (!fs.existsSync(probe)) return false;
 	let realProbe;
 	try { realProbe = fs.realpathSync(probe); } catch { return false; }
 	const resolved = normPath(tail.length ? path.join(realProbe, ...tail) : realProbe);
-	return resolved === realState || resolved.startsWith(`${realState}/`);
+	return cmp(resolved) === cmp(realState) || cmp(resolved).startsWith(`${cmp(realState)}/`);
 }
 
 function extractPayload(j) {
@@ -181,11 +198,11 @@ function stripQuotedForRedirect(cmd, keepDouble = false) {
 const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
 const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
 const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
-const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
+const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
-const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ]+| +--[a-z-]+(?:=[^ ]+)?)* +`;
+const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
 const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
@@ -206,8 +223,10 @@ const RE_PKG_BUILD_LIST = [
 	new RegExp(`${CMDPOS}pip3? +install(?: |$)`),
 	new RegExp(`${CMDPOS}(?:cargo|go) +(?:install|add|get)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:gem|composer|brew|apt|apt-get) +(?:install|require)(?: |$)`),
-	new RegExp(`${CMDPOS}(?:make|gmake|npx)(?: |$)`),
-	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|start)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:make|gmake|npx|bunx|uvx)(?: |$)`),
+	new RegExp(`${CMDPOS}(?:npm|pnpm|yarn|bun) +(?:run|run-script|test|t|exec|x|dlx|start)(?: |$)`),
+	new RegExp(`${CMDPOS}uv +(?:run|tool +(?:run|install|upgrade|uninstall)|pip +(?:install|uninstall|sync)|add|remove|sync|init|venv|lock)(?: |$)`),
+	new RegExp(`${CMDPOS}pipx +(?:run|install|inject|upgrade|reinstall|uninstall)(?: |$)`),
 	new RegExp(`${CMDPOS}yarn *(?:$|[;&|)])`),
 ];
 
@@ -235,18 +254,33 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[XdTF]|--(?:request|data[a-z-]*|form[a-z-]*|upload-file|json)(?:[ =]|$))`),
 ];
 
-const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
+const RE_UNQUOTED_WRITE = new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)(?: |$)`);
 const RE_SHELL_WRAPPER_1 = new RegExp(`${CMDPOS}(?:cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(?:\\.exe)?(?:[ <]|$)`, 'i');
 const RE_SHELL_WRAPPER_2 = new RegExp(`${CMDPOS}(?:go|cargo|dotnet)(?:\\.exe)? +(?:run|test|generate|build|bench)(?:[ <]|$)`, 'i');
 const RE_NET_EXFIL_CMD = new RegExp(`${CMDPOS}(?:nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(?:\\.exe)?(?: |$)`, 'i');
 const RE_CURL_CMD = new RegExp(`${CMDPOS}curl(?:\\.exe)?(?: |$)`, 'i');
+const RE_FIND_CMD = new RegExp(`${CMDPOS}find(?: |$)`);
+
+function extractFindExecCommands(c) {
+	if (!RE_FIND_CMD.test(c)) return [];
+	const sub = [];
+	const execRe = /[ \t]-(?:exec|execdir|ok|okdir)[ \t]+/g;
+	let m;
+	while ((m = execRe.exec(c)) !== null) {
+		const tail = c.slice(m.index + m[0].length);
+		const endMatch = /\\;|[ \t]+\+(?:[ \t]|$)|;|&&|\|\|/.exec(tail);
+		const part = (endMatch ? tail.slice(0, endMatch.index) : tail).trim();
+		if (part) sub.push(part);
+	}
+	return sub;
+}
 
 const RE_FORMAT_PATCH = new RegExp(`${GITOPT}format-patch(?: |$)`);
 const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*(?: |$)`);
 const RE_BR_LIST = new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--contains|--no-contains|--merged|--no-merged|--points-at|--format|--sort)(?: |=|$)`);
 const RE_GH_API = new RegExp(`${CMDPOS}gh +api(?: |$)`);
 const RE_GIT_CONFIG = new RegExp(`${GITOPT}config(?: |$)`);
-const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.)`, 'i');
+const RE_GIT_EXEC = new RegExp(`${GITOPT}(?:--exec-path(?:=[^ ;&|]+| +[^ ;&|]+)|(?:-c +|--config-env[= ])['"]?(?:alias\\.|core\\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy)|pager\\.|sequence\\.editor|diff\\.external|(?:diff|merge)\\.[^ =]+\\.(?:command|textconv|driver)|filter\\.[^ =]+\\.(?:clean|smudge|process)|credential\\.|gpg\\.|include(?:if)?\\.|uploadpack\\.))`, 'i');
 
 const GITNAMES = 'GIT_(?:CONFIG_(?:PARAMETERS|COUNT|KEY_[0-9]+|GLOBAL|SYSTEM)|EXTERNAL_DIFF|EXEC_PATH|SSH|SSH_COMMAND|ASKPASS|PROXY_COMMAND|EDITOR|SEQUENCE_EDITOR|INDEX_FILE|PAGER)';
 const RE_GIT_ENV = new RegExp(`(?:^|[;&|(\`{!])[ \\t]*${KW}${PRE}(?:(?:export|declare|typeset|readonly|local)(?: +-[a-zA-Z]+)*(?: +[^ ;&|]+)* +['"]?)?${GITNAMES}\\+?=`, 'i');
@@ -307,6 +341,9 @@ function checkCommand(tool, cmd, marker) {
 
 	const cmdu = stripCommandQuotes(cmd);
 	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
+	for (const c of [...both]) {
+		for (const sub of extractFindExecCommands(c)) both.push(sub);
+	}
 
 	if (tool === 'PowerShell' && both.some((c) => RE_PS_CMD.test(c) || RE_PS_NET.test(c))) {
 		return 'powershell-write';
@@ -356,20 +393,28 @@ function checkCommand(tool, cmd, marker) {
 			}
 		}
 	}
-	// gh api mutations
+	// gh api mutations (checked per command segment)
 	for (const c of both) {
-		if (c.includes('gh') && RE_GH_API.test(c)) {
-			if (/ (?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(c)) return 'gh-api-write';
-			if (/ (?:-X|--method)[ =]*[A-Za-z]/.test(c) && !/ (?:-X|--method)[ =]*GET(?: |$)/i.test(c)) return 'gh-api-write';
+		if (!c.includes('gh')) continue;
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (!RE_GH_API.test(part)) continue;
+			if (/(?:^| )(?:-[fF]|--field|--raw-field|--input)(?:[ =]|$)/.test(part)) return 'gh-api-write';
+			const stripped = part.replace(/(?:^| )(?:-X|--method)[ =]*GET(?= |$)/gi, ' ');
+			if (/(?:^| )(?:-X|--method)[ =]*[A-Za-z]/.test(stripped)) return 'gh-api-write';
 		}
 	}
-	// git config writes
-	if (both.some((c) => c.includes('config') && RE_GIT_CONFIG.test(c) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(c))) {
-		return 'git-config-write';
+	// git config writes (checked per command segment)
+	for (const c of both) {
+		if (!c.includes('config')) continue;
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_GIT_CONFIG.test(part) && !/ (?:--get|--get-all|--list|-l)(?: |$)/.test(part)) {
+				return 'git-config-write';
+			}
+		}
 	}
 	// git -c / --config-env program execution
 	for (const c of both) {
-		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env')) {
+		if (c.includes('-c') || c.includes('-C') || c.includes('--config-env') || c.includes('--exec-path')) {
 			const cleaned = c
 				.replace(/ -c +['"]?core\.pager=(?:cat|less)['"]?(?: |$)/g, ' ')
 				.replace(/ -C +[^ ]+/g, ' ');
@@ -392,17 +437,29 @@ function checkCommand(tool, cmd, marker) {
 	if (hasInterp && !isSafeInlineInterpreter(cmd)) {
 		return 'interpreter-write';
 	}
-	// Running script files via interpreter
-	if (both.some((c) => RE_SCRIPT_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
-		return 'script-run';
+	// Running script files via interpreter (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_SCRIPT_RUN.test(part) && !INTERP_RE.test(part) && !SYNOK_RE.test(part)) {
+				return 'script-run';
+			}
+		}
 	}
-	// Running module / stdin / file via interpreter
-	if (!hasInterp && both.some((c) => RE_INTERP_RUN.test(c)) && !SYNOK_RE.test(cmd)) {
-		return 'interpreter-run';
+	// Running module / stdin / file via interpreter (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_INTERP_RUN.test(part) && !INTERP_RE.test(part) && !SYNOK_RE.test(part)) {
+				return 'interpreter-run';
+			}
+		}
 	}
-	// Running shell script file or stdin
-	if (both.some((c) => RE_SHELL_SCRIPT.test(c)) && !RE_SHELL_OK.test(cmd)) {
-		return 'shell-script';
+	// Running shell script file or stdin (checked per command segment)
+	for (const c of both) {
+		for (const part of c.split(/[;&|(`{]/)) {
+			if (RE_SHELL_SCRIPT.test(part) && !RE_SHELL_OK.test(part)) {
+				return 'shell-script';
+			}
+		}
 	}
 	// Running file directly (./x, ../x, .\x, .sh/.ps1/.bat/.cmd, . / source)
 	if (both.some((c) => RE_DIRECT.test(c))) {
@@ -434,12 +491,13 @@ function findProjectDirWithMarker(startDir) {
 	return null;
 }
 
-function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
+function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsProjOverride) {
 	const baseDir = projDir || process.cwd();
 	const cleanBase = baseDir.replace(/\/+$/, '');
 	const marker = markerDisplayOverride || `${cleanBase}/docs/improvement/.audit-active`;
-	const fsMarker = markerFsOverride || path.join(baseDir, 'docs', 'improvement', '.audit-active');
+	const fsMarker = markerFsOverride || path.join(toNativeFsPath(baseDir), 'docs', 'improvement', '.audit-active');
 	const markerDir = path.dirname(fsMarker);
+	const fsBaseDir = fsProjOverride || (markerFsOverride ? path.resolve(markerDir, '..', '..') : toNativeFsPath(baseDir));
 
 	let stat;
 	try {
@@ -511,14 +569,16 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 	}
 	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
 		const normBase = normPath(baseDir).replace(/\/$/, '');
+		const normFsBase = normPath(fsBaseDir).replace(/\/$/, '');
 		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
 		const normP = normPath(filePath);
 		let rel = normP;
 		if (normBase && normP.startsWith(normBase + '/')) rel = normP.slice(normBase.length + 1);
+		else if (normFsBase && normP.startsWith(normFsBase + '/')) rel = normP.slice(normFsBase.length + 1);
 		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
 		if (`/${rel}/`.includes('/../')) rel = '';
 		if (/^docs\/improvement\/.+/.test(rel)) {
-			if (isInsideRealStateDir(baseDir, rel)) {
+			if (isInsideRealStateDir(fsBaseDir, rel)) {
 				return { code: 0, stdout, stderr: '' };
 			}
 			guardLog(markerDir, tool, 'file-write-symlink');
@@ -583,6 +643,7 @@ function main() {
 				effectiveProj,
 				req.marker || undefined,
 				req.fsMarker || undefined,
+				req.fsProjDir || undefined,
 			)));
 		}
 		process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
@@ -601,6 +662,7 @@ function main() {
 		resolvedProj,
 		markerEnv,
 		process.env.GUARD_FS_MARKER || undefined,
+		process.env.GUARD_FS_PROJ_DIR || undefined,
 	);
 	if (res.stdout) process.stdout.write(res.stdout);
 	if (res.stderr) process.stderr.write(res.stderr);

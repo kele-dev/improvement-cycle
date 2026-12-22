@@ -65,6 +65,17 @@ try {
 		[2, 'Bash', 'curl -sOL https://example.com/f'],
 		[2, 'Bash', 'wget https://example.com'],
 		[2, 'Bash', 'find . -name x -delete'],
+		[2, 'Bash', "find . -name '*.js' -exec rm -rf {} \\;", 'write-command'],
+		[2, 'Bash', 'find . -execdir mv {} {}.bak +', 'write-command'],
+		[2, 'Bash', 'find . -ok touch {} \\;', 'write-command'],
+		[2, 'Bash', 'find . -exec echo hi \\; -exec rm -f {} \\;', 'write-command'],
+		[2, 'Bash', 'find . -exec ./evil.sh {} \\;', 'direct-run'],
+		[2, 'Bash', 'xargs -I {} rm -f {}', 'write-command'],
+		[2, 'Bash', 'xargs -L 1 touch', 'write-command'],
+		[2, 'Bash', "xargs -d '\\n' rm -f", 'write-command'],
+		[2, 'Bash', 'xargs -E EOF mv a b', 'write-command'],
+		[0, 'Bash', "find . -name '*.js' -exec wc -l {} +"],
+		[0, 'Bash', 'xargs -I {} echo {}'],
 		[2, 'Bash', 'perl -pi -e s/a/b/ f'],
 
 		// IC-216: Inline interpreters (allowlist read-only only; block split/obfuscated/arbitrary eval)
@@ -216,10 +227,27 @@ try {
 		[2, 'Bash', 'gh api repos/o/r/issues -f title=x'],
 		[0, 'Bash', 'gh pr view 5'],
 		[0, 'Bash', 'gh api -X GET repos/o/r/pulls'],
+		[2, 'Bash', 'sh -n x.sh; sh', 'shell-script'],
+		[2, 'Bash', 'sh -n x.sh; sh evil.sh', 'shell-script'],
+		[2, 'Bash', 'node --check x.js; node evil.js', 'script-run'],
+		[2, 'Bash', 'node --check x.js; node tools/run', 'interpreter-run'],
+		[2, 'Bash', 'git config --list; git config user.name evil', 'git-config-write'],
+		[2, 'Bash', 'gh api -X GET repos/o/r; gh api -X DELETE repos/o/r', 'gh-api-write'],
+		[2, 'Bash', 'gh api -X GET -X DELETE repos/o/r', 'gh-api-write'],
+		[0, 'Bash', 'sh -n a.sh && sh -n b.sh'],
+		[0, 'Bash', 'node --check a.js && node --check b.js'],
+		[0, 'Bash', 'git config --get user.name && git config --list'],
 		[2, 'Bash', 'git add x'],
 		[2, 'Bash', 'git branch feature'],
 		[2, 'Bash', 'git branch -D x'],
 		[2, 'Bash', 'git config core.hooksPath x'],
+		[2, 'Bash', 'git --git-dir /tmp/r commit -m x', 'git-write'],
+		[2, 'Bash', 'git --work-tree /tmp/w checkout -- .', 'git-write'],
+		[2, 'Bash', 'git --git-dir /tmp/r config user.name evil', 'git-config-write'],
+		[2, 'Bash', 'git --exec-path=/tmp/evil status', 'git-config-exec'],
+		[2, 'Bash', 'git --exec-path /tmp/evil status', 'git-config-exec'],
+		[0, 'Bash', 'git --git-dir /tmp/r status'],
+		[0, 'Bash', 'git --exec-path'],
 		[2, 'Bash', "git -c core.fsmonitor='touch f' status"],
 		[2, 'Bash', 'GIT_CONFIG_PARAMETERS=x git status'],
 		[2, 'Bash', 'GIT_EXEC_PATH=x git status'],
@@ -250,6 +278,17 @@ try {
 		[2, 'Bash', 'kubectl apply -f x'],
 		[2, 'Bash', 'yarn'],
 		[2, 'Bash', 'pnpm add x'],
+		[2, 'Bash', 'pnpm dlx prettier --write .', 'package-or-build'],
+		[2, 'Bash', 'yarn dlx create-react-app x', 'package-or-build'],
+		[2, 'Bash', 'bunx cowsay hi', 'package-or-build'],
+		[2, 'Bash', 'uvx ruff check .', 'package-or-build'],
+		[2, 'Bash', 'uv run pytest', 'package-or-build'],
+		[2, 'Bash', 'uv pip install requests', 'package-or-build'],
+		[2, 'Bash', 'pipx run black .', 'package-or-build'],
+		[2, 'Bash', 'pipx install ruff', 'package-or-build'],
+		[0, 'Bash', 'uv --version'],
+		[0, 'Bash', 'pipx list'],
+		[0, 'Bash', 'grep -rn uvx src'],
 		[0, 'Bash', 'yarn --version'],
 
 		// PowerShell tool
@@ -415,22 +454,54 @@ try {
 		fails++;
 	}
 
-	// IC-235: Symlink inside docs/improvement/ pointing outside must be blocked (file-write-symlink)
+	// IC-235 + IC-276: Symlink inside docs/improvement/ (and POSIX projDir or symlinked docs/improvement) must be blocked
 	const outsideDir = path.join(proj, 'src');
 	fs.mkdirSync(outsideDir, { recursive: true });
 	const escapeLink = path.join(stateDir, 'escape-link');
 	let symlinkChecked = 0;
 	try {
 		fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
-		const [symRes] = runBatch([{
-			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
-			projDir: proj,
-		}]);
+		const [symRes, posixSymRes] = runBatch([
+			{
+				payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
+				projDir: proj,
+			},
+			{
+				payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
+				projDir: '/c/fake/proj',
+				marker: '/c/fake/proj/docs/improvement/.audit-active',
+				fsMarker: marker,
+			},
+		]);
 		if (symRes.code !== 2 || !symRes.stderr.includes('file-write-symlink')) {
 			console.error(`  guard-batch FAIL [IC-235 symlink]: expected (2, file-write-symlink) got (${symRes.code}, ${symRes.stderr})`);
 			fails++;
 		}
-		symlinkChecked = 1;
+		if (posixSymRes.code !== 2 || !posixSymRes.stderr.includes('file-write-symlink')) {
+			console.error(`  guard-batch FAIL [IC-276 posix-proj symlink]: expected (2, file-write-symlink) got (${posixSymRes.code}, ${posixSymRes.stderr})`);
+			fails++;
+		}
+		symlinkChecked += 2;
+	} catch {}
+
+	// IC-276: Symlinked docs/improvement directory itself pointing outside must be blocked
+	const symProj = path.join(root, 'sym-state-proj');
+	const symDocs = path.join(symProj, 'docs');
+	const symSrc = path.join(symProj, 'src');
+	fs.mkdirSync(symDocs, { recursive: true });
+	fs.mkdirSync(symSrc, { recursive: true });
+	fs.writeFileSync(path.join(symSrc, '.audit-active'), '');
+	try {
+		fs.symlinkSync(symSrc, path.join(symDocs, 'improvement'), process.platform === 'win32' ? 'junction' : 'dir');
+		const [stateSymRes] = runBatch([{
+			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/app.js' } }),
+			projDir: symProj,
+		}]);
+		if (stateSymRes.code !== 2 || !stateSymRes.stderr.includes('file-write-symlink')) {
+			console.error(`  guard-batch FAIL [IC-276 state-dir symlink]: expected (2, file-write-symlink) got (${stateSymRes.code}, ${stateSymRes.stderr})`);
+			fails++;
+		}
+		symlinkChecked++;
 	} catch {}
 
 	// IC-210: Running from a nested subdirectory with CLAUDE_PROJECT_DIR unset walks up and finds the marker

@@ -55,13 +55,27 @@ for a in $agents; do
 done
 if [ -z "$missing" ]; then pass "agent-files"; else fail "agent-files" "no agents/<name>.md for:$missing"; fi
 
-# Agent tool lists stay read-only: a tools line is required and may not grant a shell or file writes
+# Agent tool lists stay read-only: require a single frontmatter tools line and block write/shell/subagent tools.
+agent_tools_ok() {
+	afm=$(awk 'NR==1{if($0!="---")exit 1; next} $0=="---"{f=1; exit} {print} END{if(!f)exit 1}' "$1") || return 1
+	acount=$(printf '%s\n' "$afm" | grep -cE '^tools:[[:space:]]*')
+	[ "$acount" -eq 1 ] || return 1
+	atools=$(printf '%s\n' "$afm" | grep -E '^tools:[[:space:]]*')
+	[ -n "$(printf '%s' "${atools#tools:}" | tr -d ' \t')" ] || return 1
+	! printf '%s\n' "$atools" | grep -iqE '(^|[^A-Za-z0-9_])(Bash|PowerShell|Shell|Edit|MultiEdit|Write|NotebookEdit|Patch|ApplyPatch|CreateFile|DeleteFile|Agent|Task|Subagent)([^A-Za-z0-9_]|$)'
+}
 bad=""
 for f in agents/*.md; do
-	t=$(grep -m 1 -E '^tools:' "$f")
-	if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'Bash|Edit|Write|NotebookEdit'; then bad="$bad $f"; fi
+	agent_tools_ok "$f" || bad="$bad $f"
 done
-if [ -z "$bad" ]; then pass "agent-tools-read-only"; else fail "agent-tools-read-only" "agents without a tools line or with shell/write tools:$bad"; fi
+printf '%s\n' '---' 'name: decoy' '---' 'tools: Read' > "$root/agent-body-only.md"
+printf '%s\n' '---' 'tools: Read, ApplyPatch' '---' > "$root/agent-applypatch.md"
+printf '%s\n' '---' 'tools: Read, Agent' '---' > "$root/agent-subagent.md"
+printf '%s\n' '---' 'tools: Read, Grep, Glob' '---' > "$root/agent-clean.md"
+if agent_tools_ok "$root/agent-body-only.md" || agent_tools_ok "$root/agent-applypatch.md" || agent_tools_ok "$root/agent-subagent.md" || ! agent_tools_ok "$root/agent-clean.md"; then
+	bad="$bad decoy"
+fi
+if [ -z "$bad" ]; then pass "agent-tools-read-only"; else fail "agent-tools-read-only" "agents without frontmatter tools line or with shell/write/subagent tools:$bad"; fi
 
 # Phase headings
 for n in 0 1 2 3 4 5 6; do
@@ -99,7 +113,14 @@ if harnesses_md_has_id "$root/harnesses-decoy.md" amp || ! harnesses_md_has_id "
 	table_ok=1
 	table_why="$table_why substring-decoy"
 fi
-check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables or substring match leaked:${table_why:-}"
+mjs_harnesses=$(sed -n "s/^const ALL_HARNESSES = \[\(.*\)\];/\1/p" scripts/install.mjs | tr -d "',")
+sh_sorted=$(printf '%s\n' "$harness_ids" | tr ' ' '\n' | grep -v '^$' | sort)
+mjs_sorted=$(printf '%s\n' "$mjs_harnesses" | tr ' ' '\n' | grep -v '^$' | sort)
+if [ -z "$mjs_sorted" ] || [ "$sh_sorted" != "$mjs_sorted" ]; then
+	table_ok=1
+	table_why="$table_why install.mjs"
+fi
+check "harness-table" "$table_ok" "install.sh harnesses missing from the docs tables or install.mjs or substring match leaked:${table_why:-}"
 
 # Frontmatter name equals skill folder name
 if [ "$name_line" = "name: $(basename "$SKILLDIR")" ]; then pass "name-matches-folder"; else fail "name-matches-folder" "frontmatter name is '$name_line'"; fi

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the latest release on `main` (`2.10.x`) receives security fixes.
+Only the latest release on `main` (`2.13.x`; see `.claude-plugin/plugin.json`) receives security fixes.
 
 ## Reporting a Vulnerability
 

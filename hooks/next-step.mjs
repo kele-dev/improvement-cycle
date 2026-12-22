@@ -3,6 +3,7 @@
 // IC-269 cycle-due signal fires. Reads cycle state as data only; never blocks,
 // never writes to the project, never fails the turn. Kill switch: IC_NEXT_STEP=0.
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -90,6 +91,7 @@ async function selftest() {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-next-step-'));
 	const seen = path.join(tmp, 'seen.txt');
 	const stateDir = path.join(tmp, 'docs', 'improvement');
+	const defaultSeen = path.join(os.tmpdir(), `ic-next-step-${sha256(stateDir).slice(0, 12)}.txt`);
 	const backlog = [
 		'# Improvement Backlog',
 		'',
@@ -109,7 +111,7 @@ async function selftest() {
 		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2026-12-01.md'), '# Improvement Cycle 001\n');
 		const due = new Date('2026-12-24T12:00:00Z');
 		const notDue = new Date('2026-12-02T12:00:00Z');
-		const { IC_NEXT_STEP: _ignored, ...baseEnv } = process.env;
+		const { CLAUDE_PROJECT_DIR: _cp, IC_STATE_DIR: _isd, IC_NEXT_STEP: _ignored, ...baseEnv } = process.env;
 		const run = (opts) => nextStepMessage(tmp, opts);
 
 		const first = await run({ env: baseEnv, now: due, seenFile: seen });
@@ -152,10 +154,28 @@ async function selftest() {
 		if (touchedRepeat !== null) fail('expected dedupe to suppress repeat touched note');
 		const touchedInj = await run({ env: baseEnv, now: notDue, seenFile: fresh(), touchedFn: () => [{ id: 'IC-099', file: 'x.js', line: 5, reasons: ['edited'] }] });
 		if (!touchedInj || !touchedInj.includes('IC-099 (edited)')) fail(`expected injected touched note, got ${touchedInj}`);
+
+		// CLI stdin entrypoint (payload.cwd, stdout JSON, CLI dedupe, 64 KiB cap, malformed JSON; IC-294)
+		const selfPath = fileURLToPath(import.meta.url);
+		const runCli = (stdinStr) => spawnSync(process.execPath, [selfPath], { input: stdinStr, env: baseEnv, encoding: 'utf8', timeout: 10000 });
+		const cli1 = runCli(JSON.stringify({ cwd: tmp }));
+		if (cli1.status !== 0) fail(`CLI first run failed: ${cli1.status} ${cli1.stderr}`);
+		let parsedCli = null;
+		try { parsedCli = JSON.parse((cli1.stdout || '').trim()); } catch {}
+		if (!parsedCli || typeof parsedCli.systemMessage !== 'string' || !parsedCli.systemMessage.startsWith('improvement-cycle: ')) {
+			fail(`expected systemMessage JSON on CLI stdout, got ${cli1.stdout}`);
+		}
+		const cli2 = runCli(JSON.stringify({ cwd: tmp }));
+		if (cli2.status !== 0 || cli2.stdout !== '') fail(`expected CLI dedupe empty stdout, got ${cli2.stdout}`);
+		const cliBig = runCli('x'.repeat(MAX_STDIN_BYTES + 4096));
+		if (cliBig.status !== 0 || cliBig.stderr !== '') fail(`expected clean exit 0 on >64KiB stdin, got ${cliBig.status} ${cliBig.stderr}`);
+		const cliBad = runCli('{bad json');
+		if (cliBad.status !== 0 || cliBad.stderr !== '') fail(`expected clean exit 0 on invalid JSON stdin, got ${cliBad.status} ${cliBad.stderr}`);
 	} finally {
+		fs.rmSync(defaultSeen, { force: true });
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
-	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip, symlink guard, touched note');
+	console.log('next-step selftest OK: due note, dedupe, kill switch, not due, audit-active skip, symlink guard, touched note, CLI stdin');
 }
 
 async function readStdin() {

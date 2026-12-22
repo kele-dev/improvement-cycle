@@ -196,6 +196,11 @@ if phase_text 0 | grep -qF 'MEMORIES.md' && phase_text 1 | grep -qF 'Scoped memo
 else
 	fail "memories-phase1-wiring" "Phase 0/1 and status-and-goals.md must wire active MEMORIES.md rows with stale-anchor checking (IC-273)"
 fi
+if grep -qF 'Block over-engineering:' "$SKILL" && grep -qF 'blocked: over-engineering' "$SKILL" && grep -qF 'Anti-over-engineering gate' "$dims" && grep -qF '## Anti-over-engineering gate' "$SKILLDIR/references/scoring.md" && grep -qF 'simplify the suggested fix' "$SKILLDIR/references/scoring.md" && grep -qF 'Constructive (not over-engineered)' "$SKILLDIR/references/new-idea.md"; then
+	pass "anti-over-engineering-gate"
+else
+	fail "anti-over-engineering-gate" "SKILL.md and references (dimensions.md, scoring.md, new-idea.md) must block over-engineering and enforce constructive minimal fixes"
+fi
 if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
 	pass "ci-shellcheck-pinned"
 else

@@ -123,9 +123,12 @@ fi
 
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then
-	if claude plugin validate . >/dev/null 2>&1; then
+	pv_out=$(claude plugin validate . 2>&1)
+	pv_rc=$?
+	if [ "$pv_rc" -eq 0 ]; then
 		pass "plugin-validate"
 	else
+		[ -z "$pv_out" ] || printf '%s\n' "$pv_out" >&2
 		fail "plugin-validate" "claude plugin validate . failed"
 	fi
 else

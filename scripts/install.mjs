@@ -177,16 +177,68 @@ for (const h of names) {
 	if (!targets.includes(t)) targets.push(t);
 }
 
+const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
+
+function guardSpecFor(h) {
+	if (!GUARD_HARNESSES.has(h)) return null;
+	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
+	if (h === 'cursor') {
+		const dir = path.join(rootDir, '.cursor');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'beforeShellExecution', format: 'cursor' };
+	}
+	if (h === 'gemini') {
+		const dir = path.join(rootDir, '.gemini');
+		return { harness: h, configPath: path.join(dir, 'settings.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'BeforeTool', format: 'nested' };
+	}
+	if (h === 'codex') {
+		const dir = path.join(rootDir, '.codex');
+		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'PreToolUse', format: 'nested' };
+	}
+	if (h === 'copilot') {
+		const dir = scope === 'user' ? path.join(rootDir, '.copilot', 'hooks') : path.join(rootDir, '.github', 'hooks');
+		return { harness: h, configPath: path.join(dir, 'improvement-cycle-guard.json'), scriptPath: path.join(dir, 'improvement-cycle-audit-guard.mjs'), eventKey: 'preToolUse', format: 'nested' };
+	}
+	return null;
+}
+
+function isOurGuardEntry(entry) {
+	if (!entry || typeof entry !== 'object') return false;
+	if (typeof entry.command === 'string' && entry.command.includes(GUARD_TAG)) return true;
+	if (Array.isArray(entry.hooks) && entry.hooks.some((x) => typeof x?.command === 'string' && x.command.includes(GUARD_TAG))) return true;
+	return false;
+}
+
+function guardStatusTag(h) {
+	const spec = guardSpecFor(h);
+	if (!spec) return '';
+	const hasScript = existsPath(spec.scriptPath);
+	let hasConfig = false;
+	if (fs.existsSync(spec.configPath)) {
+		try {
+			const data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+			const list = data && data.hooks && Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
+			hasConfig = list.some(isOurGuardEntry);
+		} catch {}
+	}
+	if (hasScript && hasConfig) return '+guard';
+	if (hasScript || hasConfig) return '+guard?';
+	return '';
+}
+
 if (status) {
 	for (const h of names) {
 		const base = baseFor(h);
 		const t = path.join(base, 'improvement-cycle');
 		const cg = path.join(base, 'cyclegoal');
+		const gTag = guardStatusTag(h);
 		let st = 'not installed';
+		const extras = [];
 		if (existsPath(t)) {
 			if (isOwned(t, 'improvement-cycle')) {
 				const mode = isLink(t) ? 'linked' : 'installed';
-				st = existsPath(path.join(cg, 'SKILL.md')) ? `${mode} (+cyclegoal)` : mode;
+				if (existsPath(path.join(cg, 'SKILL.md'))) extras.push('+cyclegoal');
+				if (gTag) extras.push(gTag);
+				st = extras.length ? `${mode} (${extras.join(', ')})` : mode;
 			} else if (isLink(t) && !fs.existsSync(t)) {
 				let target = '';
 				try { target = fs.readlinkSync(t); } catch {}
@@ -194,6 +246,8 @@ if (status) {
 			} else {
 				st = 'foreign (not improvement-cycle)';
 			}
+		} else if (gTag) {
+			st = `not installed (${gTag})`;
 		}
 		console.log(`${h.padEnd(12)} ${st.padEnd(28)} ${t}`);
 	}
@@ -237,53 +291,29 @@ function checkOwned(verb) {
 	}
 }
 
-function guardSpecFor(h) {
-	if (!GUARD_HARNESSES.has(h)) return null;
-	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
-	if (h === 'cursor') {
-		const dir = path.join(rootDir, '.cursor');
-		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'beforeShellExecution', format: 'cursor' };
-	}
-	if (h === 'gemini') {
-		const dir = path.join(rootDir, '.gemini');
-		return { harness: h, configPath: path.join(dir, 'settings.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'BeforeTool', format: 'nested' };
-	}
-	if (h === 'codex') {
-		const dir = path.join(rootDir, '.codex');
-		return { harness: h, configPath: path.join(dir, 'hooks.json'), scriptPath: path.join(dir, 'hooks', 'improvement-cycle-audit-guard.mjs'), eventKey: 'PreToolUse', format: 'nested' };
-	}
-	if (h === 'copilot') {
-		const dir = scope === 'user' ? path.join(rootDir, '.copilot', 'hooks') : path.join(rootDir, '.github', 'hooks');
-		return { harness: h, configPath: path.join(dir, 'improvement-cycle-guard.json'), scriptPath: path.join(dir, 'improvement-cycle-audit-guard.mjs'), eventKey: 'preToolUse', format: 'nested' };
-	}
-	return null;
-}
-
-const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
-
 function buildGuardEntry(spec) {
 	const cmd = `node "${spec.scriptPath}"`;
 	if (spec.format === 'cursor') return { command: cmd };
 	return { matcher: '.*', hooks: [{ type: 'command', command: cmd }] };
 }
 
-function isOurGuardEntry(entry) {
-	if (!entry || typeof entry !== 'object') return false;
-	if (typeof entry.command === 'string' && entry.command.includes(GUARD_TAG)) return true;
-	if (Array.isArray(entry.hooks) && entry.hooks.some((x) => typeof x?.command === 'string' && x.command.includes(GUARD_TAG))) return true;
-	return false;
-}
-
 function writeJsonAtomic(filePath, data) {
 	const tmp = `${filePath}.tmp.${process.pid}`;
 	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-	fs.renameSync(tmp, filePath);
+	try {
+		fs.renameSync(tmp, filePath);
+	} finally {
+		if (existsPath(tmp)) removeEntry(tmp);
+	}
 }
 
 function readGuardConfigOrExit(configPath) {
 	try {
 		const data = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 		if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('root must be object');
+		if (data.hooks !== undefined && (!data.hooks || typeof data.hooks !== 'object' || Array.isArray(data.hooks))) {
+			throw new Error('hooks must be object');
+		}
 		return data;
 	} catch (e) {
 		process.stderr.write(`error: cannot parse existing hook config ${configPath} (${e.message}); refusing to overwrite\n`);
@@ -301,7 +331,7 @@ function applyGuardConfig(spec, action) {
 		return;
 	}
 
-	if (!data.hooks || typeof data.hooks !== 'object') data.hooks = {};
+	if (!data.hooks || typeof data.hooks !== 'object' || Array.isArray(data.hooks)) data.hooks = {};
 	const existing = Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
 	const filtered = existing.filter((e) => !isOurGuardEntry(e));
 
@@ -341,9 +371,20 @@ function applyGuardConfig(spec, action) {
 	console.log(`${guardLinked ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
 }
 
+const activeTargetSet = new Set(activeTargets);
 const guardSpecs = names
-	.map(guardSpecFor)
-	.filter((spec) => spec && (withGuard || (updateOnly && existsPath(spec.scriptPath))));
+	.map((h) => {
+		const spec = guardSpecFor(h);
+		if (!spec) return null;
+		const skillTarget = path.join(baseFor(h), 'improvement-cycle');
+		const wanted = remove
+			? (withGuard || existsPath(spec.scriptPath))
+			: updateOnly
+				? ((withGuard && activeTargetSet.has(skillTarget)) || existsPath(spec.scriptPath))
+				: withGuard;
+		return wanted ? spec : null;
+	})
+	.filter(Boolean);
 
 if (dry) {
 	checkOwned(remove ? 'remove' : 'replace');
@@ -387,6 +428,9 @@ function readLineSync() {
 
 if (remove) {
 	checkOwned('remove');
+	for (const gs of guardSpecs) {
+		if (fs.existsSync(gs.configPath)) readGuardConfigOrExit(gs.configPath);
+	}
 	let rmCount = 0;
 	for (const t of activeTargets) {
 		if (existsPath(t)) rmCount++;
@@ -477,7 +521,7 @@ if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 
 	}
 }
 
-if (activeTargets.length === 0) {
+if (activeTargets.length === 0 && guardSpecs.length === 0) {
 	console.log('nothing updated (no existing installs found; run without --update to install)');
 } else {
 	console.log("next: restart your harness (if needed) and say 'improve this project' or 'show backlog'");

@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const FORBIDDEN_METACHARS = /[;&|<>`$\r\n]/;
+export const DEFAULT_TIMEOUT_MS = 30000;
 
 export function tokenizeCommand(cmd) {
 	const tokens = [];
@@ -67,9 +68,45 @@ export function isGuardSafe(guardCmd, cwd = process.cwd()) {
 	return { safe: false, reason: `leading command "${bin}" not allow-listed` };
 }
 
-function runTokens(tokens, cwd) {
-	const bin = tokens[0] === 'node' ? process.execPath : tokens[0];
-	const res = spawnSync(bin, tokens.slice(1), { cwd, encoding: 'utf8', timeout: 30000 });
+export function resolveGuardSpawn(tokens, platform = process.platform, { execPath = process.execPath, existsSync = fs.existsSync } = {}) {
+	if (tokens[0] === 'node') return { bin: execPath, args: tokens.slice(1) };
+	if (tokens[0] === 'npm' && platform === 'win32') {
+		const npmCli = path.join(path.dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+		if (existsSync(npmCli)) return { bin: execPath, args: [npmCli, ...tokens.slice(1)] };
+	}
+	return { bin: tokens[0], args: tokens.slice(1) };
+}
+
+export function resolveSafeOverlay(baseDir, relPath) {
+	const norm = String(relPath || '').replace(/\\/g, '/');
+	if (!norm || path.isAbsolute(norm) || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) return null;
+	try {
+		const realBase = fs.realpathSync(baseDir);
+		const full = path.resolve(realBase, norm);
+		const prefix = realBase.endsWith(path.sep) ? realBase : realBase + path.sep;
+		if (full !== realBase && !full.startsWith(prefix)) return null;
+		if (fs.existsSync(full)) {
+			if (fs.lstatSync(full).isSymbolicLink()) return null;
+			const realFull = fs.realpathSync(full);
+			if (realFull !== realBase && !realFull.startsWith(prefix)) return null;
+			return realFull;
+		}
+		return full;
+	} catch {
+		return null;
+	}
+}
+
+function runTokens(tokens, cwd, timeoutMs = DEFAULT_TIMEOUT_MS) {
+	const spec = resolveGuardSpawn(tokens);
+	let res = spawnSync(spec.bin, spec.args, { cwd, encoding: 'utf8', timeout: timeoutMs });
+	if (res.error && res.error.code === 'ENOENT' && process.platform === 'win32' && tokens[0] === 'sh') {
+		const gitSh = [
+			path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'bin', 'sh.exe'),
+			path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'sh.exe'),
+		].find((p) => fs.existsSync(p));
+		if (gitSh) res = spawnSync(gitSh, tokens.slice(1), { cwd, encoding: 'utf8', timeout: timeoutMs });
+	}
 	return {
 		status: res.status,
 		error: res.error ? (res.error.code || res.error.message) : null,
@@ -93,7 +130,7 @@ export function classifyGuardRuns(pre, post) {
 	return { ok: true, verdict: 'proven-red-green', preExit: pre.status, postExit: post.status };
 }
 
-export function proveGuard({ repoDir, commit, guardCmd, overlays = [] }) {
+export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs = DEFAULT_TIMEOUT_MS }) {
 	const check = isGuardSafe(guardCmd, repoDir);
 	if (!check.safe) {
 		return { ok: false, verdict: `unsafe-guard (${check.reason})`, preExit: null, postExit: null };
@@ -112,17 +149,26 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [] }) {
 
 		// Overlay co-authored test/guard files from <commit> onto <commit>~1 when requested.
 		for (const rel of overlays) {
-			const src = path.join(postDir, rel);
-			const dst = path.join(preDir, rel);
+			const src = resolveSafeOverlay(postDir, rel);
+			const dst = resolveSafeOverlay(preDir, rel);
+			if (!src || !dst) {
+				return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+			}
 			if (!fs.existsSync(src)) {
 				return { ok: false, verdict: `overlay-missing (${rel})`, preExit: null, postExit: null };
 			}
 			fs.mkdirSync(path.dirname(dst), { recursive: true });
+			const realPre = fs.realpathSync(preDir);
+			const realDstDir = fs.realpathSync(path.dirname(dst));
+			const prePref = realPre.endsWith(path.sep) ? realPre : realPre + path.sep;
+			if (realDstDir !== realPre && !realDstDir.startsWith(prePref)) {
+				return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+			}
 			fs.copyFileSync(src, dst);
 		}
 
-		const pre = runTokens(check.tokens, preDir);
-		const post = runTokens(check.tokens, postDir);
+		const pre = runTokens(check.tokens, preDir, timeoutMs);
+		const post = runTokens(check.tokens, postDir, timeoutMs);
 		return classifyGuardRuns(pre, post);
 	} finally {
 		for (const d of [preDir, postDir]) {
@@ -193,36 +239,85 @@ function runSelftest() {
 			throw new Error(`expected exec-error classification, got ${JSON.stringify({ timedOut, missing })}`);
 		}
 
+		// 6. Strict CLI arg parsing (IC-286) + --timeout, overlay containment & Windows spawn (IC-291)
+		const cliOk = parseCliArgs(['--commit', 'abc1234', '--guard', 'node x.mjs', '--overlay', 'a.mjs', '--timeout', '5000']);
+		if (cliOk.commit !== 'abc1234' || cliOk.guardCmd !== 'node x.mjs' || cliOk.overlays[0] !== 'a.mjs' || cliOk.timeoutMs !== 5000) {
+			throw new Error(`unexpected parseCliArgs: ${JSON.stringify(cliOk)}`);
+		}
+		if (!parseCliArgs(['--help']).help) throw new Error('expected --help');
+		for (const bad of [['--bogus'], ['--commit'], ['--guard', '--selftest'], ['--overlay'], ['--timeout', '0'], ['--timeout', 'abc'], ['pos']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
+		for (const badOverlay of ['../outside.js', '/etc/passwd']) {
+			const resOv = proveGuard({ repoDir: tmp, commit: head, guardCmd: 'node test-guard.mjs', overlays: [badOverlay] });
+			if (resOv.ok || !resOv.verdict.startsWith('unsafe-overlay')) {
+				throw new Error(`expected unsafe-overlay for ${badOverlay}, got ${JSON.stringify(resOv)}`);
+			}
+		}
+		const winNpm = resolveGuardSpawn(['npm', 'test'], 'win32', { execPath: 'C:\\Program Files\\nodejs\\node.exe', existsSync: () => true });
+		const posixNpm = resolveGuardSpawn(['npm', 'test'], 'linux', { execPath: '/usr/bin/node', existsSync: () => false });
+		if (winNpm.bin !== 'C:\\Program Files\\nodejs\\node.exe' || !winNpm.args[0].includes('npm-cli.js') || posixNpm.bin !== 'npm') {
+			throw new Error(`unexpected resolveGuardSpawn results: ${JSON.stringify({ winNpm, posixNpm })}`);
+		}
+
 		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
+const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs --commit <hash> --guard "<cmd>" [--overlay <file>] [--timeout <ms>] | --selftest | --help';
+
+export function parseCliArgs(args) {
+	const opts = { commit: 'HEAD', guardCmd: '', overlays: [], timeoutMs: DEFAULT_TIMEOUT_MS, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--commit') { opts.commit = requireVal(a, i); i++; }
+		else if (a === '--guard') { opts.guardCmd = requireVal(a, i); i++; }
+		else if (a === '--overlay') { opts.overlays.push(requireVal(a, i)); i++; }
+		else if (a === '--timeout') {
+			const raw = requireVal(a, i);
+			const n = Number(raw);
+			if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 1) throw new Error('--timeout must be a positive integer (ms)');
+			opts.timeoutMs = n;
+			i++;
+		}
+		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${PROVE_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(PROVE_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	let commit = 'HEAD';
-	let guardCmd = '';
-	const overlays = [];
-	for (let i = 0; i < args.length; i++) {
-		const a = args[i];
-		if (a === '--commit' && args[i + 1]) commit = args[++i];
-		else if (a === '--guard' && args[i + 1]) guardCmd = args[++i];
-		else if (a === '--overlay' && args[i + 1]) overlays.push(args[++i]);
-		else if (a === '--help' || a === '-h') {
-			console.log('usage: node scripts/prove-guard.mjs --commit <hash> --guard "<cmd>" [--overlay <file>] | --selftest');
-			return;
-		}
-	}
-	if (!guardCmd) {
-		process.stderr.write('error: --guard "<cmd>" is required\n');
+	if (!opts.guardCmd) {
+		process.stderr.write(`error: --guard "<cmd>" is required\n${PROVE_USAGE}\n`);
 		process.exit(2);
 	}
-	const res = proveGuard({ repoDir: process.cwd(), commit, guardCmd, overlays });
+	const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
 	console.log(JSON.stringify(res, null, 2));
 	process.exit(res.ok ? 0 : 1);
 }

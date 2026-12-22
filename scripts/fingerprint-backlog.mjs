@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
+export const MAX_ANCHOR_FILE_BYTES = 2 * 1024 * 1024;
 
 export function normalizeCodeLine(line) {
 	return String(line || '').trim().replace(/\s+/g, ' ');
@@ -73,32 +74,51 @@ export function parseOpenAnchors(backlogText) {
 function resolveSafeRepoFile(repoDir, relFile) {
 	const norm = String(relFile || '').replace(/\\/g, '/');
 	if (!norm || path.isAbsolute(norm) || norm.split('/').includes('..')) return null;
-	const realRepo = fs.existsSync(repoDir) ? fs.realpathSync(repoDir) : path.resolve(repoDir);
-	const full = path.resolve(realRepo, norm);
-	const prefix = realRepo.endsWith(path.sep) ? realRepo : realRepo + path.sep;
-	if (full !== realRepo && !full.startsWith(prefix)) return null;
-	if (fs.existsSync(full)) {
-		const realFull = fs.realpathSync(full);
-		if (realFull !== realRepo && !realFull.startsWith(prefix)) return null;
-		return realFull;
+	try {
+		const realRepo = fs.existsSync(repoDir) ? fs.realpathSync(repoDir) : path.resolve(repoDir);
+		const full = path.resolve(realRepo, norm);
+		const prefix = realRepo.endsWith(path.sep) ? realRepo : realRepo + path.sep;
+		if (full !== realRepo && !full.startsWith(prefix)) return null;
+		if (fs.existsSync(full)) {
+			const realFull = fs.realpathSync(full);
+			if (realFull !== realRepo && !realFull.startsWith(prefix)) return null;
+			return realFull;
+		}
+		return full;
+	} catch {
+		return null;
 	}
-	return full;
 }
 
-export function scanBacklogAnchors(repoDir, backlogPath) {
+export function readSafeRepoLines(repoDir, relFile, maxBytes = MAX_ANCHOR_FILE_BYTES) {
+	const full = resolveSafeRepoFile(repoDir, relFile);
+	if (!full) return { ok: false, status: 'outside-repo' };
+	let st;
+	try {
+		st = fs.statSync(full);
+	} catch (e) {
+		if (e && e.code === 'ENOENT') return { ok: false, status: 'missing-file' };
+		return { ok: false, status: 'unreadable-file' };
+	}
+	if (!st.isFile()) return { ok: false, status: 'not-a-file' };
+	if (st.size > maxBytes) return { ok: false, status: 'file-too-large' };
+	try {
+		return { ok: true, full, lines: fs.readFileSync(full, 'utf8').split(/\r?\n/) };
+	} catch {
+		return { ok: false, status: 'unreadable-file' };
+	}
+}
+
+export function scanBacklogAnchors(repoDir, backlogPath, { maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
 	const anchors = parseOpenAnchors(fs.readFileSync(backlogPath, 'utf8'));
 	const report = [];
 	for (const a of anchors) {
-		const full = resolveSafeRepoFile(repoDir, a.file);
-		if (!full) {
-			report.push({ ...a, status: 'outside-repo', fp: null });
+		const loaded = readSafeRepoLines(repoDir, a.file, maxBytes);
+		if (!loaded.ok) {
+			report.push({ ...a, status: loaded.status, fp: null });
 			continue;
 		}
-		if (!fs.existsSync(full)) {
-			report.push({ ...a, status: 'missing-file', fp: null });
-			continue;
-		}
-		const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
+		const { lines } = loaded;
 		if (a.recordedFp) {
 			const reloc = relocateLine(a.file, lines, a.recordedFp, a.line);
 			report.push({ ...a, ...reloc });
@@ -112,6 +132,81 @@ export function scanBacklogAnchors(repoDir, backlogPath) {
 		}
 	}
 	return report;
+}
+
+export function parseMemoryAnchors(memoriesText, { activeOnly = true } = {}) {
+	const stripTicks = (s) => String(s || '').trim().replace(/^`|`$/g, '').trim();
+	const items = [];
+	for (const line of String(memoriesText || '').split(/\r?\n/)) {
+		if (!/^\| MEM-\d+ /.test(line)) continue;
+		const c = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
+		if (c.length < 7) continue;
+		const memStatus = stripTicks(c[c.length - 1]).toLowerCase();
+		if (activeOnly && memStatus !== 'active') continue;
+		const anchorRaw = stripTicks(c[2]);
+		const locMatch = /^(.+?):(\d+)$/.exec(anchorRaw);
+		const fpMatch = /\b(fp:[0-9a-f]{8})\b/.exec(stripTicks(c[3]));
+		const file = locMatch && !locMatch[1].startsWith('http') ? locMatch[1].replace(/\\/g, '/') : null;
+		const lineNum = locMatch ? Number(locMatch[2]) : null;
+		items.push({
+			id: stripTicks(c[0]),
+			scope: stripTicks(c[1]),
+			file,
+			line: lineNum,
+			recordedFp: fpMatch ? fpMatch[1] : null,
+			memStatus,
+			anchorRaw,
+		});
+	}
+	return items;
+}
+
+export function scanMemoriesAnchors(repoDir, memoriesPath, { activeOnly = true, maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
+	const entries = parseMemoryAnchors(fs.readFileSync(memoriesPath, 'utf8'), { activeOnly });
+	const report = [];
+	for (const entry of entries) {
+		if (!entry.file || !Number.isInteger(entry.line) || entry.line < 1) {
+			report.push({ ...entry, status: 'invalid-anchor', stale: true, fp: null });
+			continue;
+		}
+		const loaded = readSafeRepoLines(repoDir, entry.file, maxBytes);
+		if (!loaded.ok) {
+			report.push({ ...entry, status: loaded.status, stale: true, fp: null });
+			continue;
+		}
+		if (entry.recordedFp) {
+			const reloc = relocateLine(entry.file, loaded.lines, entry.recordedFp, entry.line);
+			const stale = reloc.status !== 'anchored' && reloc.status !== 'shifted';
+			report.push({ ...entry, ...reloc, stale });
+		} else {
+			const computed = computeLineFingerprint(entry.file, loaded.lines, entry.line);
+			if (!computed) {
+				report.push({ ...entry, status: 'line-out-of-range', stale: true, fp: null });
+			} else {
+				report.push({ ...entry, status: 'unfingerprinted', stale: false, fp: computed.fp, symbol: computed.symbol });
+			}
+		}
+	}
+	return report;
+}
+
+export function hashSingleAnchor(repoDir, anchorSpec, { maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
+	const raw = String(anchorSpec || '').trim().replace(/^`|`$/g, '').trim();
+	const m = /^(.+?):(\d+)$/.exec(raw);
+	if (!m || Number(m[2]) < 1 || m[1].startsWith('http')) {
+		return { ok: false, status: 'invalid-anchor', error: `invalid anchor "${anchorSpec}" (expected <file:line>)` };
+	}
+	const file = m[1].replace(/\\/g, '/');
+	const line = Number(m[2]);
+	const loaded = readSafeRepoLines(repoDir, file, maxBytes);
+	if (!loaded.ok) {
+		return { ok: false, status: loaded.status, file, line, error: `${loaded.status}: ${file}` };
+	}
+	const computed = computeLineFingerprint(file, loaded.lines, line);
+	if (!computed) {
+		return { ok: false, status: 'line-out-of-range', file, line, error: `line ${line} out of range in ${file}` };
+	}
+	return { ok: true, file, line, fp: computed.fp, symbol: computed.symbol, normLine: computed.normLine };
 }
 
 export function gitChangedFiles(repoDir) {
@@ -218,28 +313,137 @@ function runSelftest() {
 		if (findTouchedOpenItems(tmp, path.join(tmp, 'missing-backlog.md')).length !== 0) {
 			throw new Error('expected empty list when BACKLOG.md is missing');
 		}
-		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter');
+
+		// Directory / size-cap anchor guards (IC-285)
+		fs.mkdirSync(path.join(tmp, 'src', 'dir.js'), { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'src', 'huge.js'), 'x'.repeat(500));
+		const bpGuard = path.join(tmp, 'BACKLOG-GUARD.md');
+		fs.writeFileSync(bpGuard, [
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Stability | Dir anchor | src/dir.js:1; std: none: judgement; goal: none | S | proposed | 001 |',
+			'| IC-011 | P1 | 6.0 | Stability | Huge anchor | src/huge.js:1; std: none: judgement; goal: none | S | proposed | 001 |',
+			`| IC-012 | P1 | 6.0 | Stability | Valid anchor | src/auth.js:6; ${fp1.fp}; std: none: judgement; goal: none | S | proposed | 001 |`,
+		].join('\n'));
+		const guardScan = scanBacklogAnchors(tmp, bpGuard, { maxBytes: 300 });
+		if (guardScan.length !== 3 || guardScan[0].status !== 'not-a-file' || guardScan[1].status !== 'file-too-large' || guardScan[2].status !== 'anchored') {
+			throw new Error(`unexpected directory/size guard scan: ${JSON.stringify(guardScan)}`);
+		}
+
+		// Single-anchor hashing & MEMORIES.md stale-anchor check (IC-289)
+		const hValid = hashSingleAnchor(tmp, 'src/auth.js:6');
+		const hOob = hashSingleAnchor(tmp, 'src/auth.js:999');
+		const hTrav = hashSingleAnchor(tmp, '../secret.js:1');
+		if (!hValid.ok || hValid.fp !== fp1.fp || hValid.symbol !== 'checkAuth' || hOob.ok || hOob.status !== 'line-out-of-range' || hTrav.ok || hTrav.status !== 'outside-repo') {
+			throw new Error(`unexpected hashSingleAnchor results: ${JSON.stringify({ hValid, hOob, hTrav })}`);
+		}
+		fs.writeFileSync(path.join(tmp, 'src', 'mem.js'), 'export function stableFn() {\n  return 42;\n}\n');
+		const memOkFp = computeLineFingerprint('src/mem.js', ['export function stableFn() {', '  return 42;', '}', ''], 2).fp;
+		const memPath = path.join(tmp, 'MEMORIES.md');
+		fs.writeFileSync(memPath, [
+			'| ID | Scope (path or dimension) | Anchor | Fingerprint | Rationale | Confirmed | Status |',
+			'|----|---------------------------|--------|-------------|-----------|-----------|--------|',
+			`| MEM-001 | Stability | \`src/mem.js:2\` | \`${memOkFp}\` | intentional constant | 2026-12-22 | \`active\` |`,
+			`| MEM-002 | Security | src/auth.js:3 | ${fp1.fp} | shifted auth line | 2026-12-22 | active |`,
+			'| MEM-003 | Security | src/auth.js:7 | fp:00000000 | modified code hash | 2026-12-22 | active |',
+			`| MEM-004 | Stability | src/mem.js:2 | ${memOkFp} | retired entry | 2026-12-22 | retired |`,
+		].join('\n'));
+		const memScan = scanMemoriesAnchors(tmp, memPath);
+		if (
+			memScan.length !== 3
+			|| memScan[0].id !== 'MEM-001' || memScan[0].stale !== false || memScan[0].status !== 'anchored'
+			|| memScan[1].id !== 'MEM-002' || memScan[1].stale !== false || memScan[1].status !== 'shifted'
+			|| memScan[2].id !== 'MEM-003' || memScan[2].stale !== true || memScan[2].status !== 'vanished'
+		) {
+			throw new Error(`unexpected scanMemoriesAnchors result: ${JSON.stringify(memScan)}`);
+		}
+		const cliOk = parseCliArgs(['--backlog', 'b.md', '--touched']);
+		const cliMem = parseCliArgs(['--memories']);
+		if (cliOk.backlogPath !== 'b.md' || !cliOk.touched || !cliMem.memories || cliMem.memoriesPath !== null) {
+			throw new Error(`unexpected parseCliArgs: ${JSON.stringify({ cliOk, cliMem })}`);
+		}
+		if (!parseCliArgs(['--help']).help) throw new Error('expected --help');
+		for (const bad of [['--bogus'], ['--backlog'], ['--anchor'], ['--anchor', '--touched'], ['extra']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
+		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter, memories/anchor');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
+const FP_USAGE = 'usage: node scripts/fingerprint-backlog.mjs [--backlog <path>] [--touched] [--memories [<path>]] [--anchor <file:line>] [--selftest] [--help]';
+
+export function parseCliArgs(args) {
+	const opts = { backlogPath: null, touched: false, memories: false, memoriesPath: null, anchor: null, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--touched') opts.touched = true;
+		else if (a === '--backlog') { opts.backlogPath = requireVal(a, i); i++; }
+		else if (a === '--anchor') { opts.anchor = requireVal(a, i); i++; }
+		else if (a === '--memories') {
+			opts.memories = true;
+			if (args[i + 1] && !args[i + 1].startsWith('-')) opts.memoriesPath = args[++i];
+		} else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${FP_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.help) {
+		console.log(FP_USAGE);
+		return;
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	const bIdx = args.indexOf('--backlog');
 	const repoDir = process.cwd();
-	const backlogPath = bIdx !== -1 && args[bIdx + 1]
-		? path.resolve(args[bIdx + 1])
+	if (opts.anchor !== null) {
+		const res = hashSingleAnchor(repoDir, opts.anchor);
+		if (!res.ok) {
+			process.stderr.write(`error: ${res.error}\n`);
+			process.exit(res.status === 'invalid-anchor' ? 2 : 1);
+		}
+		console.log(JSON.stringify(res, null, 2));
+		return;
+	}
+	if (opts.memories) {
+		const memPath = opts.memoriesPath
+			? path.resolve(opts.memoriesPath)
+			: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'MEMORIES.md');
+		if (!fs.existsSync(memPath)) {
+			process.stderr.write(`error: MEMORIES.md not found at ${memPath}\n`);
+			process.exit(1);
+		}
+		console.log(JSON.stringify(scanMemoriesAnchors(repoDir, memPath), null, 2));
+		return;
+	}
+	const backlogPath = opts.backlogPath
+		? path.resolve(opts.backlogPath)
 		: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 		process.exit(1);
 	}
-	if (args.includes('--touched')) {
+	if (opts.touched) {
 		const changed = gitChangedFiles(repoDir);
 		if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
 		const touched = findTouchedOpenItems(repoDir, backlogPath, changed);

@@ -76,6 +76,13 @@ guard_cases_core() {
 	guard_tool_expect 2 PowerShell 'Set-Content f x'
 	guard_tool_expect 0 PowerShell 'Get-ChildItem'
 	guard_expect 0 'git status'
+	guard_expect 2 'git --git-dir /tmp/r commit -m x'
+	guard_expect 2 'git --work-tree /tmp/w checkout -- .'
+	guard_expect 2 'git --git-dir /tmp/r config user.name evil'
+	guard_expect 2 'git --exec-path=/tmp/evil status'
+	guard_expect 2 'git --exec-path /tmp/evil status'
+	guard_expect 0 'git --git-dir /tmp/r status'
+	guard_expect 0 'git --exec-path'
 	guard_expect 0 'ls 2>/dev/null'
 	guard_expect 0 'grep -rn \"=>\" src'
 	guard_expect 2 'node -e \"require('"'"'fs'"'"').writeFileSync('"'"'f'"'"','"'"'x'"'"')\"'
@@ -93,6 +100,17 @@ guard_cases_core() {
 	guard_expect 2 'cmd /c x'
 	guard_expect 2 'go run x.go'
 	guard_expect 0 'sh -n x.sh'
+	guard_expect 2 'sh -n x.sh; sh'
+	guard_expect 2 'sh -n x.sh; sh evil.sh'
+	guard_expect 2 'node --check x.js; node evil.js'
+	guard_expect 2 'node --check x.js; node tools/run'
+	guard_expect 2 'git config --list; git config user.name evil'
+	guard_expect 2 'gh api -X GET repos/o/r; gh api -X DELETE repos/o/r'
+	guard_expect 2 'gh api -X GET -X DELETE repos/o/r'
+	guard_expect 0 'sh -n a.sh && sh -n b.sh'
+	guard_expect 0 'node --check a.js && node --check b.js'
+	guard_expect 0 'git config --get user.name && git config --list'
+	guard_expect 0 'gh api -X GET repos/o/r/pulls'
 	guard_expect 0 'grep -rn bash src'
 	guard_expect 2 'gh pr create --title x'
 	guard_expect 2 'gh api -X POST repos/o/r/issues'
@@ -110,6 +128,17 @@ guard_cases_core() {
 	guard_expect 2 'curl -d a=b https://example.com'
 	guard_expect 2 'yarn'
 	guard_expect 2 'pnpm add x'
+	guard_expect 2 'pnpm dlx prettier --write .'
+	guard_expect 2 'yarn dlx create-react-app x'
+	guard_expect 2 'bunx cowsay hi'
+	guard_expect 2 'uvx ruff check .'
+	guard_expect 2 'uv run pytest'
+	guard_expect 2 'uv pip install requests'
+	guard_expect 2 'pipx run black .'
+	guard_expect 2 'pipx install ruff'
+	guard_expect 0 'uv --version'
+	guard_expect 0 'pipx list'
+	guard_expect 0 'grep -rn uvx src'
 	guard_expect 2 'GIT_CONFIG_PARAMETERS=x git status'
 	guard_expect 0 'grep -rn GIT_CONFIG_COUNT= src'
 	guard_expect 2 '{ touch x; }'
@@ -123,6 +152,17 @@ guard_cases_core() {
 	# malformed payload (bare \x): raw-text fallback
 	guard_expect 2 '.\x.ps1'
 	guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
+	guard_expect 2 'find . -name '\''*.js'\'' -exec rm -rf {} \\;'
+	guard_expect 2 'find . -execdir mv {} {}.bak +'
+	guard_expect 2 'find . -ok touch {} \\;'
+	guard_expect 2 'find . -exec echo hi \\; -exec rm -f {} \\;'
+	guard_expect 2 'find . -exec ./evil.sh {} \\;'
+	guard_expect 2 'xargs -I {} rm -f {}'
+	guard_expect 2 'xargs -L 1 touch'
+	guard_expect 2 'xargs -d '\''\\\\n'\'' rm -f'
+	guard_expect 2 'xargs -E EOF mv a b'
+	guard_expect 0 'find . -name '\''*.js'\'' -exec wc -l {} +'
+	guard_expect 0 'xargs -I {} echo {}'
 	guard_expect 2 '\"rm\" -f x'
 	guard_expect 0 'grep -rn \"rm\" src'
 	guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
@@ -148,10 +188,10 @@ guard_cases_messages_and_logs() {
 	: > "$root/guard/docs/improvement/.audit-active"
 	msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 	case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
-	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null)
+	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
 	case $fmsg in *"Remove-Item -Force '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
 	case $msg in *"in a file manager"*) ;; *) guard_ok=1; echo "  guard: block message lacks the file-manager alternative" ;; esac
-	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" sh hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
+	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
 	[ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 		&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
 		&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
@@ -210,9 +250,24 @@ guard_cases
 # Exercise the POSIX shell fallback with node absent from PATH.
 guard_cases_nonode() {
 	guard_cases_core
+	guard_cases_messages_and_logs
+	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale"
 	touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
-	guard_expect 0 'npm install left-pad'
-	rm -f "$root/guard/docs/improvement/.audit-active"
+	stale_out1=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+	stale_rc1=$?
+	stale_out2=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+	stale_rc2=$?
+	[ "$stale_rc1" -eq 0 ] && [ "$stale_rc2" -eq 0 ] || { guard_ok=1; echo "  guard: no-node stale marker should allow calls ($stale_rc1, $stale_rc2)"; }
+	case $stale_out1 in
+	*'"systemMessage"'*'guard is OFF'*) ;;
+	*) guard_ok=1; echo "  guard: no-node stale notice missing systemMessage/guard is OFF: $stale_out1" ;;
+	esac
+	if command -v node >/dev/null 2>&1; then
+		node -e 'const j=JSON.parse(process.argv[1]); if (!j.systemMessage || !j.systemMessage.includes("guard is OFF")) process.exit(1)' "$stale_out1" || { guard_ok=1; echo "  guard: no-node stale notice is invalid JSON: $stale_out1"; }
+	fi
+	[ -z "$stale_out2" ] || { guard_ok=1; echo "  guard: no-node stale notice fired twice: $stale_out2"; }
+	[ -f "$root/guard/docs/improvement/.guard.stale" ] && grep -q 'open-stale' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: no-node stale call did not create .guard.stale or log open-stale"; }
+	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale" "$root/guard/docs/improvement/.audit-active"
 }
 
 mkdir -p "$root/nonode"

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Anti-tangle diff-budget, scope & untracked-leftover checker for Phase 4 commits (Node 18+, zero deps).
 // Evaluates git diff --numstat (and optional git status untracked files) against Effort (S|M|L) caps and Scope paths.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+export const GIT_TIMEOUT_MS = 5000;
 
 export const EFFORT_BUDGETS = {
 	S: { maxLines: 250, maxFiles: 3 },
@@ -116,6 +118,10 @@ export function buildGitStatusArgs() {
 	return ['status', '--porcelain=v1', '-z', '-uall'];
 }
 
+export function buildGitExecOpts() {
+	return { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS };
+}
+
 function runSelftest() {
 	const numstat = [
 		'12\t3\tsrc/app.js',
@@ -188,10 +194,22 @@ function runSelftest() {
 	if (parsedCli.effort !== 'M' || parsedCli.scope.length !== 2 || !parsedCli.checkUntracked || parsedCli.preexisting[0] !== 'notes.md') {
 		throw new Error(`unexpected parseCliArgs result: ${JSON.stringify(parsedCli)}`);
 	}
-	for (const badArgs of [['--check-untrackd'], ['--scope'], ['--effort'], ['--scope', '--check-untracked'], ['--preexisting']]) {
+	for (const badArgs of [['--check-untrackd'], ['--scope'], ['--effort'], ['--effort', 'XL'], ['--scope', '--check-untracked'], ['--preexisting']]) {
 		let threw = false;
 		try { parseCliArgs(badArgs); } catch { threw = true; }
 		if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(badArgs)}`);
+	}
+	if (buildGitExecOpts().timeout !== GIT_TIMEOUT_MS) {
+		throw new Error('expected GIT_TIMEOUT_MS on buildGitExecOpts');
+	}
+	const selfPath = fileURLToPath(import.meta.url);
+	const badEffSub = spawnSync(process.execPath, [selfPath, '--effort', 'XL'], { encoding: 'utf8', timeout: 10000 });
+	if (badEffSub.status !== 2 || !badEffSub.stderr.includes('invalid effort') || badEffSub.stderr.includes('    at ')) {
+		throw new Error(`unexpected --effort XL subprocess output: status=${badEffSub.status} stderr=${badEffSub.stderr}`);
+	}
+	const badGitSub = spawnSync(process.execPath, [selfPath, '--base', 'nonexistent-ref-ic287'], { encoding: 'utf8', timeout: 10000 });
+	if (badGitSub.status !== 1 || !badGitSub.stderr.includes('error: git command failed') || badGitSub.stderr.includes('    at ')) {
+		throw new Error(`unexpected bad-git subprocess output: status=${badGitSub.status} stderr=${badGitSub.stderr}`);
 	}
 	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames, untracked leftovers, strict CLI args');
 }
@@ -218,7 +236,12 @@ export function parseCliArgs(args) {
 	};
 	for (let i = 0; i < args.length; i++) {
 		const a = args[i];
-		if (a === '--effort') { opts.effort = requireVal(a, i).toUpperCase(); i++; }
+		if (a === '--effort') {
+			const eff = requireVal(a, i).toUpperCase();
+			if (!Object.hasOwn(EFFORT_BUDGETS, eff)) throw new Error(`invalid effort "${eff}" (expected S, M, or L)`);
+			opts.effort = eff;
+			i++;
+		}
 		else if (a === '--scope') { opts.scope.push(...requireVal(a, i).split(',').map((s) => s.trim()).filter(Boolean)); i++; }
 		else if (a === '--preexisting') { opts.preexisting.push(...requireVal(a, i).split(',').map((s) => s.trim()).filter(Boolean)); i++; }
 		else if (a === '--base') { opts.base = requireVal(a, i); i++; }
@@ -250,11 +273,20 @@ function main() {
 		return;
 	}
 
-	const gitArgs = buildGitDiffArgs(opts.staged, opts.base);
-	const raw = execFileSync('git', gitArgs, { encoding: 'utf8' });
-	const untracked = opts.checkUntracked
-		? parseUntrackedPorcelain(execFileSync('git', buildGitStatusArgs(), { encoding: 'utf8' }))
-		: [];
+	const gitOpts = buildGitExecOpts();
+	let raw;
+	let untracked = [];
+	try {
+		const gitArgs = buildGitDiffArgs(opts.staged, opts.base);
+		raw = execFileSync('git', gitArgs, gitOpts);
+		untracked = opts.checkUntracked
+			? parseUntrackedPorcelain(execFileSync('git', buildGitStatusArgs(), gitOpts))
+			: [];
+	} catch (err) {
+		const detail = err?.stderr ? String(err.stderr).trim().split(/\r?\n/)[0] : (err?.message || 'unknown error');
+		process.stderr.write(`error: git command failed (${detail})\n`);
+		process.exit(1);
+	}
 	const res = evaluateDiff({
 		entries: parseNumstat(raw),
 		effort: opts.effort,
