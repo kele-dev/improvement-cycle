@@ -141,6 +141,28 @@ export function runBacklogMcpSelftest({
     };
     const okRes = run();
     const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
+    const e2eStateDir = join(tmp, "e2e", "docs", "improvement");
+    mkdirSync(join(e2eStateDir, "cycles"), { recursive: true });
+    writeFileSync(join(e2eStateDir, "BACKLOG.md"), sample);
+    writeFileSync(join(e2eStateDir, "cycles", "001-2020-01-01.md"), "# Improvement Cycle 001\n");
+    const e2eCall = spawnSync(
+      process.execPath,
+      [SERVER_PATH],
+      {
+        input: JSON.stringify({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "next_steps", arguments: {} } }) + "\n",
+        encoding: "utf8",
+        timeout: 20000,
+        env: { ...process.env, IC_STATE_DIR: e2eStateDir },
+      },
+    );
+    let e2eRes = null;
+    try { e2eRes = JSON.parse((e2eCall.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { /* leave null */ }
+    const nextE2eOk = Boolean(e2eRes) && !e2eRes.isError
+      && e2eRes.structuredContent?.untrustedData === true
+      && e2eRes.structuredContent?.due === true
+      && e2eRes.structuredContent?.items?.length === 2
+      && e2eRes.structuredContent?.touched?.some((t) => t.id === "IC-002" && t.reasons.includes("anchor file missing"))
+      && Boolean(e2eRes.content?.[1]?.text?.includes("[UNTRUSTED_STATE_DATA]"));
     mkdirSync(join(tmp, "cycles", "001-2026-12-01.md"), { recursive: true });
     const dueErrCall = spawnSync(
       process.execPath,
@@ -162,7 +184,7 @@ export function runBacklogMcpSelftest({
     process.env.IC_STATE_DIR = join(tmp, "missing");
     const miss = run();
     const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
-    real = rowsOk && rpcOk && dueDiagOk && bigOk && missOk;
+    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && missOk;
   } finally {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
     rmSync(tmp, { recursive: true, force: true });

@@ -207,10 +207,12 @@ test('node-installer-lifecycle', () => {
 	}
 });
 
-// 5. Backlog MCP server behavioral contract (list_open_items + get_item + dimension filter)
+// 5. Backlog MCP server behavioral contract (list_open_items + get_item + next_steps + dimension filter)
 test('backlog-mcp-tools-contract', () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-mcp-'));
 	try {
+		const stateDir = path.join(tmp, 'docs', 'improvement');
+		fs.mkdirSync(path.join(stateDir, 'cycles'), { recursive: true });
 		const backlog = [
 			'# Improvement Backlog',
 			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
@@ -219,9 +221,10 @@ test('backlog-mcp-tools-contract', () => {
 			'| IC-011 | P2 | 3.0 | Performance | Slow query | db.js:44; std: none: judgement; goal: none | M | picked | 001 |',
 			'| IC-012 | P1 | 6.0 | Security | Already fixed | app.js:99 | S | done | 001 |',
 		].join('\n');
-		fs.writeFileSync(path.join(tmp, 'BACKLOG.md'), backlog);
-		fs.writeFileSync(path.join(tmp, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
-		fs.writeFileSync(path.join(tmp, 'DASHBOARD.md'), '# Improvement Dashboard\n- [ ] IC-010 P1 Security: Fix injection\n');
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), backlog);
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
+		fs.writeFileSync(path.join(stateDir, 'DASHBOARD.md'), '# Improvement Dashboard\n- [ ] IC-010 P1 Security: Fix injection\n');
+		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2020-01-01.md'), '# Improvement Cycle 001\n');
 
 		const feed = [
 			JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
@@ -229,15 +232,16 @@ test('backlog-mcp-tools-contract', () => {
 			JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_item', arguments: { id: 'IC-011' } } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/list' }),
 			JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'improvement://dashboard' } }),
+			JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }),
 		].join('\n') + '\n';
 
 		const out = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'backlog-mcp.mjs')], {
 			input: feed,
-			env: { ...process.env, IC_STATE_DIR: tmp },
+			env: { ...process.env, IC_STATE_DIR: stateDir },
 			encoding: 'utf8',
 		}).trim().split('\n').map((l) => JSON.parse(l));
 
-		assert(out.length === 5, `expected 5 RPC responses, got ${out.length}`);
+		assert(out.length === 6, `expected 6 RPC responses, got ${out.length}`);
 		assert(out[0].result.serverInfo.version !== '0.1.0', 'IC-183: serverInfo version should come from plugin.json');
 		assert(Boolean(out[0].result.capabilities?.resources), 'IC-240: initialize should advertise resources capability');
 		const secItems = JSON.parse(out[1].result.content[0].text);
@@ -248,6 +252,9 @@ test('backlog-mcp-tools-contract', () => {
 		assert(out[2].result.structuredContent?.untrustedData === true && out[2].result.structuredContent.item.id === 'IC-011', 'IC-240: get_item structuredContent missing');
 		assert(out[3].result.resources.length === 2, 'IC-240: expected 2 read-only MCP resources');
 		assert(out[4].result.contents[0].text.includes('IC-010'), 'IC-240: resources/read dashboard failed');
+		const nextSc = out[5].result.structuredContent;
+		assert(nextSc?.untrustedData === true && nextSc.due === true && nextSc.items.length === 2, `IC-295: unexpected next_steps response: ${JSON.stringify(nextSc)}`);
+		assert(nextSc.touched?.some((t) => t.id === 'IC-010' && t.reasons.includes('anchor file missing')), `IC-295: expected touched IC-010 in next_steps, got ${JSON.stringify(nextSc.touched)}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
