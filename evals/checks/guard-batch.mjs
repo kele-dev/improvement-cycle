@@ -65,6 +65,17 @@ try {
 		[2, 'Bash', 'curl -sOL https://example.com/f'],
 		[2, 'Bash', 'wget https://example.com'],
 		[2, 'Bash', 'find . -name x -delete'],
+		[2, 'Bash', "find . -name '*.js' -exec rm -rf {} \\;", 'write-command'],
+		[2, 'Bash', 'find . -execdir mv {} {}.bak +', 'write-command'],
+		[2, 'Bash', 'find . -ok touch {} \\;', 'write-command'],
+		[2, 'Bash', 'find . -exec echo hi \\; -exec rm -f {} \\;', 'write-command'],
+		[2, 'Bash', 'find . -exec ./evil.sh {} \\;', 'direct-run'],
+		[2, 'Bash', 'xargs -I {} rm -f {}', 'write-command'],
+		[2, 'Bash', 'xargs -L 1 touch', 'write-command'],
+		[2, 'Bash', "xargs -d '\\n' rm -f", 'write-command'],
+		[2, 'Bash', 'xargs -E EOF mv a b', 'write-command'],
+		[0, 'Bash', "find . -name '*.js' -exec wc -l {} +"],
+		[0, 'Bash', 'xargs -I {} echo {}'],
 		[2, 'Bash', 'perl -pi -e s/a/b/ f'],
 
 		// IC-216: Inline interpreters (allowlist read-only only; block split/obfuscated/arbitrary eval)

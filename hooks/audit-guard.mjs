@@ -198,7 +198,7 @@ function stripQuotedForRedirect(cmd, keepDouble = false) {
 const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
 const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
 const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
-const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
+const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
@@ -257,6 +257,21 @@ const RE_SHELL_WRAPPER_1 = new RegExp(`${CMDPOS}(?:cmd|powershell|pwsh|lua|rscri
 const RE_SHELL_WRAPPER_2 = new RegExp(`${CMDPOS}(?:go|cargo|dotnet)(?:\\.exe)? +(?:run|test|generate|build|bench)(?:[ <]|$)`, 'i');
 const RE_NET_EXFIL_CMD = new RegExp(`${CMDPOS}(?:nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(?:\\.exe)?(?: |$)`, 'i');
 const RE_CURL_CMD = new RegExp(`${CMDPOS}curl(?:\\.exe)?(?: |$)`, 'i');
+const RE_FIND_CMD = new RegExp(`${CMDPOS}find(?: |$)`);
+
+function extractFindExecCommands(c) {
+	if (!RE_FIND_CMD.test(c)) return [];
+	const sub = [];
+	const execRe = /[ \t]-(?:exec|execdir|ok|okdir)[ \t]+/g;
+	let m;
+	while ((m = execRe.exec(c)) !== null) {
+		const tail = c.slice(m.index + m[0].length);
+		const endMatch = /\\;|[ \t]+\+(?:[ \t]|$)|;|&&|\|\|/.exec(tail);
+		const part = (endMatch ? tail.slice(0, endMatch.index) : tail).trim();
+		if (part) sub.push(part);
+	}
+	return sub;
+}
 
 const RE_FORMAT_PATCH = new RegExp(`${GITOPT}format-patch(?: |$)`);
 const RE_BR_NEW = new RegExp(`${GITOPT}branch(?: +-[^ ;&|]+)* +[^- ;&|<>][^ ;&|<>]*(?: |$)`);
@@ -324,6 +339,9 @@ function checkCommand(tool, cmd, marker) {
 
 	const cmdu = stripCommandQuotes(cmd);
 	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
+	for (const c of [...both]) {
+		for (const sub of extractFindExecCommands(c)) both.push(sub);
+	}
 
 	if (tool === 'PowerShell' && both.some((c) => RE_PS_CMD.test(c) || RE_PS_NET.test(c))) {
 		return 'powershell-write';

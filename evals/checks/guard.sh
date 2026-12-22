@@ -141,6 +141,17 @@ guard_cases_core() {
 	# malformed payload (bare \x): raw-text fallback
 	guard_expect 2 '.\x.ps1'
 	guard_expect 0 'cat ./docs/improvement/BACKLOG.md'
+	guard_expect 2 'find . -name '\''*.js'\'' -exec rm -rf {} \\;'
+	guard_expect 2 'find . -execdir mv {} {}.bak +'
+	guard_expect 2 'find . -ok touch {} \\;'
+	guard_expect 2 'find . -exec echo hi \\; -exec rm -f {} \\;'
+	guard_expect 2 'find . -exec ./evil.sh {} \\;'
+	guard_expect 2 'xargs -I {} rm -f {}'
+	guard_expect 2 'xargs -L 1 touch'
+	guard_expect 2 'xargs -d '\''\\\\n'\'' rm -f'
+	guard_expect 2 'xargs -E EOF mv a b'
+	guard_expect 0 'find . -name '\''*.js'\'' -exec wc -l {} +'
+	guard_expect 0 'xargs -I {} echo {}'
 	guard_expect 2 '\"rm\" -f x'
 	guard_expect 0 'grep -rn \"rm\" src'
 	guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md

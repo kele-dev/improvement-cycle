@@ -172,11 +172,17 @@ if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
 # Syntax-only runs that never execute the file.
 synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
-pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcC] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
+pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
 gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
+if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
+	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
+FEXEC:/g' | sed -n -E 's/^FEXEC://p' | sed -E -e 's/[[:space:]]+(\\;|[+])([[:space:]]|$).*//' -e 's/[[:space:]]*(;|&&|\|\|).*//')
+	[ -z "$fexec" ] || cmdboth="$cmdboth
+$fexec"
+fi
 if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
@@ -278,7 +284,7 @@ pspagerok="s/\\\$\\{?env:[Gg][Ii][Tt]_[Pp][Aa][Gg][Ee][Rr]\\}?[[:space:]]*=[[:sp
 if [ "$deny" -eq 0 ] && [ "$tool" = PowerShell ] && printf '%s\n' "$cmd" | sed -E "$pspagerok" | grep -Eiq '\$\{?env:'"$gitnames"'\}?[[:space:]]*='; then deny_by git-config-env; fi
 # Inline interpreter evals are denied by default unless on the narrow read-only allowlist (JSON/YAML parse, simple print, read-only perl open).
 safe_inline='^(python|pypy)[0-9.]* +-c +("import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|'"'"'[^'"'"'`$&;|]+'"'"')\)\)"|'"'"'import (json|yaml)(, *sys)?; *(json\.load|yaml\.safe_load)\(open\((sys\.argv\[1\]|"[^"`$&;|]+")\)\)'"'"')( +[^;&|><`$]+)?$|^(python|pypy)[0-9.]* +-c +("(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.,'"'"' ]+\)"|'"'"'(import (os|sys|json|yaml|re|math); *)?print\([A-Za-z0-9_.," ]+\)'"'"')$|^perl[0-9.]* +-e +('"'"'open +[A-Z][A-Za-z0-9_]*, *"<[^'"'"'`$&;|>|]+"'"'"'|"open +[A-Z][A-Za-z0-9_]*, *'"'"'<[^'"'"'`$&;|>|]+'"'"'")$'
-if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eq "$interp"; then
+if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | grep -Eq "$interp"; then
 	if ! printf '%s\n' "$cmd" | grep -Eq "$safe_inline"; then
 		deny_by interpreter-write
 	fi
@@ -298,7 +304,7 @@ if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.
 direct="${cmdpos}((\.|source)[[:space:]]+)?(\.\.?[/\\]|[^ ;&|()<>=]*\.(sh|ps1|bat|cmd)([ ;&|)]|\$))"
-if [ "$deny" -eq 0 ] && has . && printf '%s\n%s\n' "$cmd" "$cmdu" | grep -Eiq "$direct"; then deny_by direct-run; fi
+if [ "$deny" -eq 0 ] && has . && printf '%s\n' "$cmdboth" | grep -Eiq "$direct"; then deny_by direct-run; fi
 nul='/dev/null|&[0-9-]+'
 [ "$tool" = PowerShell ] && nul="$nul|\\\$null([[:space:];|)}]|$)"
 # Without > there is no redirect, so the redirect checks below are skipped.
