@@ -47,12 +47,29 @@ function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {
 	return t;
 }
 
+function toNativeFsPath(p) {
+	if (process.platform === 'win32') {
+		const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(p || ''));
+		if (m && !fs.existsSync(p)) return `${m[1].toUpperCase()}:${m[2] || '/'}`;
+	}
+	return p;
+}
+
 function isInsideRealStateDir(baseDir, rel) {
+	const cmp = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 	const stateDir = path.resolve(baseDir, 'docs', 'improvement');
-	if (!fs.existsSync(stateDir)) return true;
+	if (!fs.existsSync(baseDir) || !fs.existsSync(stateDir)) return false;
+	let realBase;
 	let realState;
-	try { realState = normPath(fs.realpathSync(stateDir)).replace(/\/$/, ''); } catch { return true; }
-	const fullTarget = path.resolve(baseDir, rel);
+	try {
+		realBase = normPath(fs.realpathSync(baseDir)).replace(/\/$/, '');
+		realState = normPath(fs.realpathSync(stateDir)).replace(/\/$/, '');
+	} catch {
+		return false;
+	}
+	if (cmp(realState) !== cmp(`${realBase}/docs/improvement`)) return false;
+	const subRel = rel.replace(/^docs\/improvement\/?/, '');
+	const fullTarget = path.resolve(stateDir, subRel);
 	// Walk up to nearest existing path to resolve symlinks on existing files or parent dirs.
 	let probe = fullTarget;
 	const tail = [];
@@ -62,11 +79,11 @@ function isInsideRealStateDir(baseDir, rel) {
 		tail.unshift(path.basename(probe));
 		probe = parent;
 	}
-	if (!fs.existsSync(probe)) return true;
+	if (!fs.existsSync(probe)) return false;
 	let realProbe;
 	try { realProbe = fs.realpathSync(probe); } catch { return false; }
 	const resolved = normPath(tail.length ? path.join(realProbe, ...tail) : realProbe);
-	return resolved === realState || resolved.startsWith(`${realState}/`);
+	return cmp(resolved) === cmp(realState) || cmp(resolved).startsWith(`${cmp(realState)}/`);
 }
 
 function extractPayload(j) {
@@ -434,12 +451,13 @@ function findProjectDirWithMarker(startDir) {
 	return null;
 }
 
-function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
+function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsProjOverride) {
 	const baseDir = projDir || process.cwd();
 	const cleanBase = baseDir.replace(/\/+$/, '');
 	const marker = markerDisplayOverride || `${cleanBase}/docs/improvement/.audit-active`;
-	const fsMarker = markerFsOverride || path.join(baseDir, 'docs', 'improvement', '.audit-active');
+	const fsMarker = markerFsOverride || path.join(toNativeFsPath(baseDir), 'docs', 'improvement', '.audit-active');
 	const markerDir = path.dirname(fsMarker);
+	const fsBaseDir = fsProjOverride || (markerFsOverride ? path.resolve(markerDir, '..', '..') : toNativeFsPath(baseDir));
 
 	let stat;
 	try {
@@ -511,14 +529,16 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride) {
 	}
 	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
 		const normBase = normPath(baseDir).replace(/\/$/, '');
+		const normFsBase = normPath(fsBaseDir).replace(/\/$/, '');
 		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
 		const normP = normPath(filePath);
 		let rel = normP;
 		if (normBase && normP.startsWith(normBase + '/')) rel = normP.slice(normBase.length + 1);
+		else if (normFsBase && normP.startsWith(normFsBase + '/')) rel = normP.slice(normFsBase.length + 1);
 		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
 		if (`/${rel}/`.includes('/../')) rel = '';
 		if (/^docs\/improvement\/.+/.test(rel)) {
-			if (isInsideRealStateDir(baseDir, rel)) {
+			if (isInsideRealStateDir(fsBaseDir, rel)) {
 				return { code: 0, stdout, stderr: '' };
 			}
 			guardLog(markerDir, tool, 'file-write-symlink');
@@ -583,6 +603,7 @@ function main() {
 				effectiveProj,
 				req.marker || undefined,
 				req.fsMarker || undefined,
+				req.fsProjDir || undefined,
 			)));
 		}
 		process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
@@ -601,6 +622,7 @@ function main() {
 		resolvedProj,
 		markerEnv,
 		process.env.GUARD_FS_MARKER || undefined,
+		process.env.GUARD_FS_PROJ_DIR || undefined,
 	);
 	if (res.stdout) process.stdout.write(res.stdout);
 	if (res.stderr) process.stderr.write(res.stderr);

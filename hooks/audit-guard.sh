@@ -29,15 +29,19 @@ if command -v node >/dev/null 2>&1; then
 	esac
 	if [ -f "$here/audit-guard.mjs" ]; then
 		fs_marker=$marker
+		fs_proj_dir=$proj_dir
 		case $marker in
 			[A-Za-z]:/* | [A-Za-z]:\\*) ;;
 			*)
 				if command -v cygpath >/dev/null 2>&1; then
 					fs_marker=$(cygpath -m "$marker" 2>/dev/null || printf '%s' "$marker")
+					case $fs_marker in
+						*/docs/improvement/.audit-active) fs_proj_dir=${fs_marker%/docs/improvement/.audit-active} ;;
+					esac
 				fi
 				;;
 		esac
-		GUARD_PROJ_DIR="$proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
+		GUARD_PROJ_DIR="$proj_dir" GUARD_FS_PROJ_DIR="$fs_proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
 	fi
 fi
 input=$(cat)

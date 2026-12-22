@@ -415,22 +415,54 @@ try {
 		fails++;
 	}
 
-	// IC-235: Symlink inside docs/improvement/ pointing outside must be blocked (file-write-symlink)
+	// IC-235 + IC-276: Symlink inside docs/improvement/ (and POSIX projDir or symlinked docs/improvement) must be blocked
 	const outsideDir = path.join(proj, 'src');
 	fs.mkdirSync(outsideDir, { recursive: true });
 	const escapeLink = path.join(stateDir, 'escape-link');
 	let symlinkChecked = 0;
 	try {
 		fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
-		const [symRes] = runBatch([{
-			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
-			projDir: proj,
-		}]);
+		const [symRes, posixSymRes] = runBatch([
+			{
+				payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
+				projDir: proj,
+			},
+			{
+				payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/escape-link/pwn.js' } }),
+				projDir: '/c/fake/proj',
+				marker: '/c/fake/proj/docs/improvement/.audit-active',
+				fsMarker: marker,
+			},
+		]);
 		if (symRes.code !== 2 || !symRes.stderr.includes('file-write-symlink')) {
 			console.error(`  guard-batch FAIL [IC-235 symlink]: expected (2, file-write-symlink) got (${symRes.code}, ${symRes.stderr})`);
 			fails++;
 		}
-		symlinkChecked = 1;
+		if (posixSymRes.code !== 2 || !posixSymRes.stderr.includes('file-write-symlink')) {
+			console.error(`  guard-batch FAIL [IC-276 posix-proj symlink]: expected (2, file-write-symlink) got (${posixSymRes.code}, ${posixSymRes.stderr})`);
+			fails++;
+		}
+		symlinkChecked += 2;
+	} catch {}
+
+	// IC-276: Symlinked docs/improvement directory itself pointing outside must be blocked
+	const symProj = path.join(root, 'sym-state-proj');
+	const symDocs = path.join(symProj, 'docs');
+	const symSrc = path.join(symProj, 'src');
+	fs.mkdirSync(symDocs, { recursive: true });
+	fs.mkdirSync(symSrc, { recursive: true });
+	fs.writeFileSync(path.join(symSrc, '.audit-active'), '');
+	try {
+		fs.symlinkSync(symSrc, path.join(symDocs, 'improvement'), process.platform === 'win32' ? 'junction' : 'dir');
+		const [stateSymRes] = runBatch([{
+			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/app.js' } }),
+			projDir: symProj,
+		}]);
+		if (stateSymRes.code !== 2 || !stateSymRes.stderr.includes('file-write-symlink')) {
+			console.error(`  guard-batch FAIL [IC-276 state-dir symlink]: expected (2, file-write-symlink) got (${stateSymRes.code}, ${stateSymRes.stderr})`);
+			fails++;
+		}
+		symlinkChecked++;
 	} catch {}
 
 	// IC-210: Running from a nested subdirectory with CLAUDE_PROJECT_DIR unset walks up and finds the marker
