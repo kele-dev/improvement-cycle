@@ -31,6 +31,7 @@ jobs:
       matrix:
         # node 18 is the tested compatibility floor (README); every OS runs it.
         # Ubuntu Node 22 runs the pinned claude CLI with CHECK_STRICT=1 (plugin schema check is OS-independent).
+        # macos-26-intel avoids GitHub's macOS arm64 hosted-runner capacity queue cancellations on macos-latest.
         include:
           - os: ubuntu-latest
             node: '18'
@@ -38,7 +39,7 @@ jobs:
           - os: ubuntu-latest
             node: '22'
             strict: '1'
-          - os: macos-latest
+          - os: macos-26-intel
             node: '18'
             strict: '0'
           - os: windows-latest
