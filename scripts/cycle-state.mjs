@@ -328,11 +328,11 @@ export function validateState(stateDir) {
 	return { ok: errors.length === 0, errors, warnings, rows, budget, latest };
 }
 
-export function computeDue({ commits, days, openP0, openP1, base = null, cycle = null, date = null }) {
+export function computeDue({ commits, days, openP0, openP1, since = null, cycle = null, date = null }) {
 	const hasCommits = commits !== null && commits !== undefined;
 	const hasDays = days !== null && days !== undefined;
 	const reasons = [
-		`commits since base ${base || 'n/a'}: ${hasCommits ? commits : 'n/a'} (due at ${DUE_COMMITS})`,
+		`commits since ${since || 'n/a'}: ${hasCommits ? commits : 'n/a'} (due at ${DUE_COMMITS})`,
 		`days since cycle ${cycle || 'n/a'} (${date || 'n/a'}): ${hasDays ? days : 'n/a'} (due at ${DUE_DAYS})`,
 		`open P0: ${openP0}, open P1: ${openP1} (due at 1 open P0)`,
 	];
@@ -348,19 +348,24 @@ export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	const base = baseMatch ? baseMatch[1] : null;
 	const date = latest.name.slice(4, 14);
 
+	const git = (args) => execFileSync('git', args, {
+		cwd: path.dirname(latest.fullPath),
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'ignore'],
+		timeout: 3000,
+	}).trim();
+
+	// Count from the commit that last touched the report, so the cycle's own commits do not make the next one due.
+	let since = base;
 	let commits = null;
-	if (base) {
-		try {
-			const n = Number(execFileSync('git', ['rev-list', '--count', `${base}..HEAD`], {
-				cwd: stateDir,
-				encoding: 'utf8',
-				stdio: ['ignore', 'pipe', 'ignore'],
-				timeout: 3000,
-			}).trim());
+	try {
+		since = git(['log', '-1', '--format=%h', '--', latest.name]) || base;
+		if (since) {
+			const n = Number(git(['rev-list', '--count', `${since}..HEAD`]));
 			commits = Number.isFinite(n) ? n : null;
-		} catch {
-			commits = null;
 		}
+	} catch {
+		commits = null;
 	}
 
 	let days = Math.floor((now.getTime() - Date.parse(`${date}T00:00:00Z`)) / 86400000);
@@ -372,7 +377,7 @@ export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	return {
 		ok: res.ok,
 		errors: res.errors,
-		base,
+		since,
 		cycle: latest.cycleNum,
 		date,
 		commits,
@@ -508,6 +513,30 @@ function runSelftest() {
 		if (dueInputs.commits !== null || dueInputs.days !== 14) {
 			throw new Error(`unexpected due inputs: ${JSON.stringify(dueInputs)}`);
 		}
+
+		// Due commits count from the commit that last touched the report (uncommitted falls back to base)
+		const dueGit = path.join(tmp, 'due-git');
+		fs.mkdirSync(path.join(dueGit, 'cycles'), { recursive: true });
+		fs.copyFileSync(path.join(tmp, 'BACKLOG.md'), path.join(dueGit, 'BACKLOG.md'));
+		const gitRun = (args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], {
+			cwd: dueGit,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		}).trim();
+		gitRun(['init', '-q']);
+		gitRun(['commit', '-q', '--allow-empty', '-m', 'a']);
+		const dueBase = gitRun(['rev-parse', '--short', 'HEAD']);
+		gitRun(['commit', '-q', '--allow-empty', '-m', 'b']);
+		fs.writeFileSync(path.join(dueGit, 'cycles', '001-2026-12-10.md'), `# Improvement Cycle 001\n\n- Base commit: ${dueBase}\n`);
+		const dueUncommitted = gatherDueInputs(dueGit, new Date('2026-12-24T12:00:00Z')).commits;
+		if (dueUncommitted !== 1) throw new Error(`due case uncommitted report: expected 1 commit, got ${dueUncommitted}`);
+		gitRun(['add', 'cycles/001-2026-12-10.md']);
+		gitRun(['commit', '-q', '-m', 'report']);
+		const dueReported = gatherDueInputs(dueGit, new Date('2026-12-24T12:00:00Z')).commits;
+		if (dueReported !== 0) throw new Error(`due case committed report: expected 0 commits, got ${dueReported}`);
+		gitRun(['commit', '-q', '--allow-empty', '-m', 'c']);
+		const dueAfter = gatherDueInputs(dueGit, new Date('2026-12-24T12:00:00Z')).commits;
+		if (dueAfter !== 1) throw new Error(`due case after report: expected 1 commit, got ${dueAfter}`);
 
 		// CLI argument parsing tests (IC-286)
 		const cliOk = parseCliArgs(['--state', '/tmp/s', 'budget', '--json']);
