@@ -1,5 +1,7 @@
 # Improvement Cycle
 
+[![check](https://github.com/kele-dev/improvement-cycle/actions/workflows/check.yml/badge.svg)](https://github.com/kele-dev/improvement-cycle/actions/workflows/check.yml)
+
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
 Version: 2.14.1 (plugin)

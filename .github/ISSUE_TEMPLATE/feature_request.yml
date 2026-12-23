@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an enhancement to the skill, evals, installer, or scripts
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow gap or friction does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the simplest design that addresses the need.
+    validations:
+      required: true
+  - type: input
+    id: scope
+    attributes:
+      label: Affected harnesses or files (optional)
+      placeholder: All harnesses / hooks / scripts/install.mjs
