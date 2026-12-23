@@ -115,8 +115,8 @@ else
 fi
 ci_wf=.github/workflows/check.yml
 ci_n18=0
-for ci_os in ubuntu-latest macos-latest windows-latest; do
-	grep -A1 -F -- "- os: $ci_os" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
+for ci_os in ubuntu macos windows; do
+	grep -A1 -E -- "^[[:space:]]*- os: ${ci_os}-[A-Za-z0-9._-]+[[:space:]]*$" "$ci_wf" 2>/dev/null | grep -qF "node: '18'" || ci_n18=1
 done
 if [ "$ci_n18" -eq 0 ] && grep -qF 'node-version: ${{ matrix.node }}' "$ci_wf" && grep -qF 'Node 18 is the tested compatibility floor' README.md; then
 	pass "ci-node18-floor"
