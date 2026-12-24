@@ -126,6 +126,28 @@ else
 	fail "goal-cards" "goal questions must use the Goal edit flow (option questions), never typed field: value"
 fi
 
+if grep -q 'Open targets (data):' "$SKILL" \
+	&& grep -q 'Goal status:' "$SKILL" \
+	&& grep -q 'goal: G<n>' "$SKILLDIR/references/scoring.md" \
+	&& grep -q 'Goal target evaluation' "$SKILLDIR/references/execution-and-verify.md" \
+	&& grep -q 'Goal-partner wrap-up' "$SKILLDIR/references/execution-and-verify.md" \
+	&& grep -q 'Success measure & Targets' "$SKILLDIR/references/status-and-goals.md"; then
+	pass "goal-partner-loop"
+else
+	fail "goal-partner-loop" "goal-partner loop wiring missing across SKILL.md, scoring.md, status-and-goals.md, or execution-and-verify.md"
+fi
+
+if command -v node >/dev/null 2>&1; then
+	goals_cli_out=$(node scripts/cycle-state.mjs goals --json 2>&1)
+	goals_cli_rc=$?
+	[ "$goals_cli_rc" -eq 0 ] || printf '%s\n' "$goals_cli_out" >&2
+	check "cycle-state-goals" "$goals_cli_rc" "node scripts/cycle-state.mjs goals --json failed"
+elif [ "${CI:-}" = "true" ]; then
+	check "cycle-state-goals" 1 "node is required in CI"
+else
+	skip cycle-state-goals "node not found"
+fi
+
 # Plugin validator, only where the claude command exists
 if command -v claude >/dev/null 2>&1; then
 	pv_out=$(claude plugin validate . 2>&1)
