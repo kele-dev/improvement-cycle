@@ -75,8 +75,9 @@ band_bad() {
 			s = score + 0
 			secsta = (dim == "Security" || dim == "Stability")
 			ovr = (lev ~ /(^|[^a-z])override([^a-z]|$)/ || index(lev, "needs investigation") > 0)
+			ft_lift = (lev ~ /(^|[|; \t])goal:[ \t]*g[0-9]+([:; \t]|$)/ || index(lev, "record: cycles/") > 0)
 			if (pri == "P0") { if (!((s >= 8 && secsta) || ovr)) print id " P0 without score band or override" }
-			else if (pri == "P1") { if (dim == "New features" || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
+			else if (pri == "P1") { if ((dim == "New features" && !ft_lift) || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
 			else if (pri == "P2") { if (!((s >= 2 && s < 4) || (dim == "New features" && s >= 2))) print id " P2 does not match score " score }
 			else if (pri == "P3") { if (s >= 2) print id " P3 but score " score " is not below 2.0" }
 			else print id " unknown priority " pri
@@ -92,6 +93,8 @@ sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > 
 band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || bc_ok=1
 printf '%s\n' '| IC-109 | P2 | 9.0 | Security | Blocked wrong band | app.js:1 | S | blocked | 001 |' > "$bc_dir/blocked-wrong.md"
 band_bad "$bc_dir/blocked-wrong.md" | grep -q '^IC-109 ' || bc_ok=1
+printf '%s\n' '| IC-111 | P1 | 6.0 | New features | Unanchored feature at P1 | app.js:5; std: none: judgement; goal: none | S | proposed | 001 |' > "$bc_dir/feature-unanchored.md"
+band_bad "$bc_dir/feature-unanchored.md" | grep -q '^IC-111 ' || bc_ok=1
 rm -rf "$bc_dir"
 check "backlog-band-consistency" "$bc_ok" "band-cases.md has a row off its band, or a wrong Pri was not reported"
 # Real backlog: WARN lines only, never a failure

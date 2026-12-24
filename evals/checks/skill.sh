@@ -49,6 +49,7 @@ Refuted findings
 Picked items
 Results per item
 After metrics vs baseline
+Goal progress
 Blocked / deferred
 Precision
 Next-cycle candidates

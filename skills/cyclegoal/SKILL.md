@@ -18,14 +18,14 @@ Look for existing state in the target repo's `docs/improvement/` (the path in th
 
 ## No argument
 
-- GOALS.md exists and its Status is confirmed: run the `Goal edit flow` in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (show the profile, then option questions; picking only None changes nothing).
-- GOALS.md is missing or its Status is empty: run the drafted-profile interview in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (draft from README, manifests and docs with a source per field, apply nothing until the user confirms, at most 2 batches of questions). Write GOALS.md with Status confirmed, or empty if the user skips, and commit it as in step 4 below.
+- GOALS.md exists and its Status is confirmed: run the `Goal edit flow` in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (show profile and any `## Targets`, then option questions; if `## Targets` is missing, offer adding 2-5 `G1..Gn` quality/capability targets; picking only None changes nothing).
+- GOALS.md is missing or its Status is empty: run the drafted-profile interview in `<skill-dir>/../improvement-cycle/references/status-and-goals.md` (draft profile and 2-5 `## Targets` from README, manifests and docs with sources, apply nothing until confirmed, max 2 batches). Write GOALS.md with Status confirmed, or empty if the user skips, and commit it as in step 4 below.
 
 ## With text
 
-1. Map the text to the matching GOALS.md field or fields. If it is unclear which field is meant, ask the user with the candidate fields as options.
-2. Show each change as `field: old -> new` and ask once with options Save / Cancel. Stop without writing on Cancel.
-3. Rewrite GOALS.md with the new values. Append one History row per changed field: date, cycle number of the latest cycle report (000 when there is none), field, old, new. Set Status to confirmed and Last confirmed to today and that cycle.
+1. Map the text to matching GOALS.md profile fields or `## Targets` (`G1..Gn`, e.g. adding or updating a quality/capability target with `Verify / Signal`). If unclear which field or target is meant, ask the user with candidates as options.
+2. Show each change as `field: old -> new` (or `Target G<n>: ...`) and ask once with options Save / Cancel. Stop without writing on Cancel.
+3. Rewrite GOALS.md using `.GOALS.md.prev` safety. Append one History row per changed field or target (`date`, latest cycle number or `000`, `field` or `Target G<n>`, `old`, `new`). Set Status to confirmed and Last confirmed to today and that cycle.
 4. Commit GOALS.md alone as `docs(improvement): goals update` in the repo that holds the state, as a path-limited commit (`git add <GOALS.md path>`, then `git commit -m <message> -- <GOALS.md path>`) so work the user staged stays out. In an untrusted repo (trust state `n/a: not trusted`) run it as `git -c core.hooksPath=/dev/null commit ...` so the repo's own hooks (project code) do not run, and say so; in a trusted repo commit normally. If the state is in no git repo, commit nothing and say so.
 
 Finish with one line naming the changed fields and the commit hash (or that nothing was committed).

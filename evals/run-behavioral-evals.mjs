@@ -255,6 +255,16 @@ test('backlog-mcp-tools-contract', () => {
 		const nextSc = out[5].result.structuredContent;
 		assert(nextSc?.untrustedData === true && nextSc.due === true && nextSc.items.length === 2, `IC-295: unexpected next_steps response: ${JSON.stringify(nextSc)}`);
 		assert(nextSc.touched?.some((t) => t.id === 'IC-010' && t.reasons.includes('anchor file missing')), `IC-295: expected touched IC-010 in next_steps, got ${JSON.stringify(nextSc.touched)}`);
+		assert(nextSc.goals?.hasTargets === false && nextSc.goals?.total === 0, `expected legacy zero-target goals fallback, got ${JSON.stringify(nextSc.goals)}`);
+
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), '# Project goals\n- Status: confirmed\n## Targets\n| ID | Target | Kind | Verify / Signal | Status | Evidence |\n|---|---|---|---|---|---|\n| G1 | Search route works | capability | curl /search | unmet | pending |\n');
+		const outGoals = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'backlog-mcp.mjs')], {
+			input: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }) + '\n',
+			env: { ...process.env, IC_STATE_DIR: stateDir },
+			encoding: 'utf8',
+		}).trim().split('\n').map((l) => JSON.parse(l));
+		const nextGoalsSc = outGoals[0].result.structuredContent;
+		assert(nextGoalsSc.goals?.hasTargets === true && nextGoalsSc.goals.total === 1 && nextGoalsSc.goals.openTargets?.[0]?.id === 'G1', `expected structured goals in next_steps, got ${JSON.stringify(nextGoalsSc.goals)}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

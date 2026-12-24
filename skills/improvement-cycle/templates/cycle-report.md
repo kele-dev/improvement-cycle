@@ -8,7 +8,7 @@
 - Base commit: <hash at audit time, n/a if not git>
 - State location: <docs/improvement/ in the target repo | other absolute path chosen in phase 0>
 - Budget: <open P0 n, open P1 n, reverts last cycle n | n/a (cycle 001)>
-- Goal: <Purpose; Risk tier; Must not fail | empty (priorities are generic)> (<unchanged | changed: fields | new>)
+- Goal: <Purpose; Risk tier; Must not fail; X/Y targets met | empty (priorities are generic)> (<unchanged | changed: fields | new>)
 
 ## Stack
 
@@ -72,6 +72,11 @@ Mark out-of-focus rows `out of focus`, no-UI rows `n/a`, and failed/unrun audit 
 
 Regressions and how they were handled: <none | description, fix or revert commit>
 - Verification verdict: pass | partial (<reason>) | fail (<reason>)
+
+## Goal progress
+
+| Target | Kind | Before | After | Evidence | Remaining gap |
+|--------|------|--------|-------|----------|---------------|
 
 ## Trend
 

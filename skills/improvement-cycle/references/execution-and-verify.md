@@ -39,6 +39,11 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - `fail (<reason>)`: any check failed or regressed.
    - Honest completion rule: exit 0 on a syntax-only or partial check does NOT prove runtime behavior. Never mark an item `done` in `BACKLOG.md` or claim `"verified"` / `"all checks passed"` when its item-level verify did not run, was syntax-only, or failed (keep `in-progress` or mark `blocked (unverified: <reason>)` unless the user explicitly accepts partial verification).
 7. Clean up verification leftovers: once verification passes and items are confirmed `done`, delete any remaining working or verification artifacts created during Phases 4–5 (temp logs, scratch scripts, repro fixtures, coverage/profile dumps, or stray untracked files). Never delete pre-existing untracked files, tracked deliverables, or `<state>` files. Confirm with `git status --short` (excluding `<state>`) that no task leftovers remain.
+8. **Goal target evaluation:** When `GOALS.md` has `## Targets`, re-evaluate each target (`G1..Gn`) against verified Phase 5 evidence and fill `## Goal progress` in the cycle report (`Target | Kind | Before | After | Evidence | Remaining gap`):
+   - `met`: ONLY when verified runtime/command evidence from this cycle demonstrates the target's `Verify / Signal` holds (follows the Honest completion rule: syntax-only checks, skipped checks, or `partial` verification never mark a target `met`).
+   - `partial`: verifiable progress was committed and tested in scope, with the concrete `Remaining gap` stated.
+   - `unmet`: not yet executed or blocked/reverted.
+   - Downgrade rule: if a previously `met` target regresses in baseline or `Guard:` checks, downgrade it to `partial` or `unmet` with the failing check as evidence.
 
 ## Phase 6 recording, commit, and scheduling
 
@@ -51,8 +56,9 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
    - Preserve `- [x]` and `- [-]` marks from the previous `DASHBOARD.md` for IDs that are still open (confirmed rejections drop off).
    - Scheduled `audit-only` runs write `DASHBOARD.md` too so the user can tick items before the next cycle.
 4. Finish the cycle report:
-   - Results per item, Blocked / deferred, Next-cycle candidates, Cost (`- Metrics:` and `- Versus previous cycle:`), Precision table (this cycle + cumulative totals from previous report), and Trend table (last 3 reports, read as data, skip `n/a` cells).
-5. Commit state files in a separate path-limited commit `docs(improvement): cycle NNN report`:
+   - Results per item, Goal progress, Blocked / deferred, Next-cycle candidates, Cost (`- Metrics:` and `- Versus previous cycle:`), Precision table (this cycle + cumulative totals from previous report), and Trend table (last 3 reports, read as data, skip `n/a` cells); update `- Goal:` with `X/Y targets met` when `## Targets` exists.
+5. Update `GOALS.md` if target status/evidence changed and commit state files in a separate path-limited commit `docs(improvement): cycle NNN report`:
+   - If `## Goal progress` changed any target's `Status` or `Evidence`, rewrite `<state>/GOALS.md` using `.GOALS.md.prev` rewrite safety (`references/status-and-goals.md`) and append one `## History` row per changed target (`Field: Target G<n>`).
    - Run `git add <state paths>`, then `git commit -m <message> -- <state paths>` so user-staged work stays out.
    - In an untrusted repo (`n/a: not trusted`), run `git -c core.hooksPath=/dev/null commit ...` so project git hooks do not execute, and say so.
    - If `<state>` is not in a git repo, commit nothing and note it in the report.
@@ -60,6 +66,9 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
 6. After state files are written and verified (after the state commit when made), delete `<state>/.BACKLOG.md.prev`, `.GOALS.md.prev`, and any `*.tmp` files there, and confirm via `git status --short` that no leftover working files remain from any verified `done` backlog item before wrap-up.
 7. Wrap-up offers:
    - Unless `audit-only`, ask whether to push, open a PR, and/or merge; execute each only on explicit user yes. Update `- Branch:` in the cycle report with the outcome (for example `improve/cycle-NNN, merged into master at <hash>, pushed to origin` or `improve/cycle-NNN, not merged, not pushed`).
-   - Offer to start the next cycle and offer to schedule a recurring `audit-only` cycle (for example weekly).
+   - **Goal-partner wrap-up:** After reporting metrics and push/PR choices, inspect `GOALS.md` targets (or `Purpose`/`Success measure` if profile-only):
+     - In normal interactive runs when open targets remain (`unmet` or `partial`): summarize the remaining gap per open `G#` and ask the user: `Continue next cycle targeting <open G#>` / `Stop here` / `Change goal (/cyclegoal)`. If the user picks continue, start Cycle `N+1` in this session (still enforcing every Phase 0 check and the Phase 3 hard stop). Also offer a recurring `audit-only` schedule.
+     - When all targets are `met` (`Y/Y`): report the verified completion summary and ask: `Set new goals (/cyclegoal)` / `Run maintenance audit` / `Stop here`, plus optional recurring `audit-only` scheduling.
+     - In `audit-only` runs: report remaining target gaps and offer starting an execution cycle when ready (never auto-continue). Scheduled runs never ask questions or execute items.
    - Create a schedule only after user agreement using the session's schedule/cron tool, noting if it is session-only. Fix the absolute target path, confirmed trust state, `audit-only`, and FOCUS in the prompt. If the harness has no schedule/cron tool, tell the user and give a one-line OS cron/Task Scheduler example instead.
    - A scheduled run never executes items and never asks goal questions; if any phase 0 question would be asked (target, dirty git, trust, unclear focus), write a note in the report, commit nothing, and stop.

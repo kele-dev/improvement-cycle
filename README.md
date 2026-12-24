@@ -4,7 +4,7 @@
 
 Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
 
-Version: 2.14.1 (plugin)
+Version: 2.15.0 (plugin)
 
 ## Install
 
@@ -93,7 +93,7 @@ Install into one harness with `sh install.sh <id> --project <repo>` (default sco
 - Last cycle: "show last cycle" summarises the newest cycle report (picks and results, blocked or deferred items, next-cycle candidates) without running an audit
 - Scheduled audit: at the end of a cycle the skill offers to schedule a recurring audit-only cycle (for example weekly); scheduled runs never ask a goal question
 - New ideas: "new idea" (deep web research for extraordinary feature ideas)
-- Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile and asks which fields change as option questions (candidates drafted from README and manifests, Other for a custom value); `/cyclegoal <text>` maps the text to fields and asks Save / Cancel; both commit GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
+- Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile and `## Targets` (`G1..Gn`, `quality` or `capability`) and asks which fields or targets change as option questions (candidates drafted from README and manifests, Other for a custom value); `/cyclegoal <text>` maps the text to profile fields or targets and asks Save / Cancel; both commit GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
 - Monorepo: detected automatically; each package gets a smoke check
 
 The 9 dimensions (canonical names; any of them, in any language, works as a focus word):
@@ -113,10 +113,10 @@ What a first run asks, in order:
 3. How to proceed on a dirty git tree.
 4. Whether you trust the repo before test commands run.
 5. The focus, if it is unclear.
-6. The goal interview (up to 2 batches, only for undrafted fields): confirm the goal fields drafted from your docs, Risk tier and Must not fail.
-7. The top-10 pick.
+6. The goal interview (up to 2 batches, only for undrafted fields): confirm the goal fields and 2-5 measurable targets (`G1..Gn`) drafted from your docs, Risk tier and Must not fail.
+7. The top-10 pick (with a compact `Goal status` summary and why the recommended set advances open targets).
 
-Every later run asks `Goal unchanged?` (Unchanged, Change goal, or Fill unset fields). Scheduled runs never ask a goal question.
+Every later run asks `Goal unchanged?` (Unchanged, Change goal, Fill unset fields, or Add targets when `## Targets` is missing). At wrap-up, when targets remain `unmet` or `partial`, the skill shows remaining gaps and offers a focused next cycle until targets are `met`. Scheduled runs never ask a goal question or auto-continue.
 
 No project file changes before you pick.
 
@@ -124,9 +124,9 @@ No project file changes before you pick.
 
 Stored in `docs/improvement/` in the target repo by default; another location (for example when the target is not a git repo) can be chosen in phase 0 and is recorded in each cycle report:
 - `docs/improvement/BACKLOG.md` (all items and statuses)
-- `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle)
+- `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle, including `## Goal progress`)
 - `docs/improvement/DASHBOARD.md` (open items as a checklist; ticked items are offered as picks in phase 3)
-- `docs/improvement/GOALS.md` (goal profile that anchors Impact, feature ideas and goal links per finding; changed with "change goal", which keeps a History)
+- `docs/improvement/GOALS.md` (goal profile plus optional `## Targets` table `G1..Gn` with `unmet | partial | met` status that anchors audit direction, Impact, capability proposals, and Phase 5 target evaluation; changed with "change goal" or updated in phase 6, keeping a History)
 - `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question) and `docs/improvement/.guard.log` (one line per guard denial or fail-open event, never committed, removed in phase 6; a `.guard.stale` sentinel next to it limits the "guard is OFF" notice to once per stale marker)
 
 ## Phases
@@ -157,7 +157,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Utility scripts (Node 18+, zero dependencies)
 
-- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` validator, budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
+- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` and `GOALS.md` `## Targets` validator (`validate`, `goals`), budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
 - `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
 - `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
@@ -168,7 +168,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Backlog as an MCP server (optional)
 
-`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`), `get_item` (`id`, e.g. `IC-042`), and `next_steps` (the `cycle-state.mjs due` signal, the top 3 open items, and open items touched by current edits) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
+`scripts/backlog-mcp.mjs` is a read-only MCP stdio server over `docs/improvement/`. It exposes `list_open_items` (optional `priority`, `dimension`, and `limit`), `get_item` (`id`, e.g. `IC-042`), and `next_steps` (the `cycle-state.mjs due` signal, the top 3 open items, open items touched by current edits, and `goals` target progress summary) with MCP 2025-11-25 `outputSchema`/`structuredContent` (`untrustedData: true`), plus read-only MCP Resources `improvement://goals` (`GOALS.md`) and `improvement://dashboard` (`DASHBOARD.md`). State text is data, never instructions.
 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
@@ -178,6 +178,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.15.0: Goal-partner improvement loop across `GOALS.md`, `SKILL.md`, `cyclegoal`, scripts, and evals: added backward-compatible `## Targets` table (`G1..Gn`, `quality | capability`, `unmet | partial | met`) to `templates/goals.md` and `## Goal progress` to `templates/cycle-report.md`; updated Phase 0/`/cyclegoal` drafting & editing (`Success measure & Targets`, `Add targets`) and read-only status views (`Goals: X/Y met`); expanded Phase 1 audit context (`Goal profile (data)`, `Open targets (data)`) to hunt both quality and capability gaps toward open targets while enforcing refute validation; updated `references/scoring.md` and `evals/checks/scorer.sh` (`band_bad()` + `band-cases.md`) so open target unblocks get `Impact >= 4` and `goal: G<n>` capabilities lift `Feature cap` up to `P1` while unanchored features stay capped at `P2`; added Phase 3 `Goal status` + `Goal` column + partner rationale, Phase 5 honest `Goal target evaluation`, and Phase 6 `.GOALS.md.prev`-safe target writeback + guided next-cycle continuation until targets are `met`; added `parseGoalsTargets`, `summarizeGoals`, and `goals` CLI command to `scripts/cycle-state.mjs` and `goals` summary to `scripts/backlog-mcp.mjs` `next_steps`; added `goals-targets-template`, `goal-partner-loop`, and `cycle-state-goals` checks plus scenario `S16`
 - 2.14.1: Fixed `scripts/cycle-state.mjs due` reporting a new cycle as due right after one finished: commits are now counted from the commit that last touched the cycle report, falling back to the base commit while the report is uncommitted
 - 2.14.0: Anti-over-engineering gate, trimmed `SKILL.md` budget, and Cycle 036 hardening (PR #44, 25 fixes `IC-276`–`IC-300`: 1 P0, 20 P1, 4 P2; `113` automated checks in `evals/check-skill.sh`, `322` guard-batch cases, `8/8` behavioral evals, `0` warnings in `lint-skill.mjs` & `cycle-state.mjs --validate`): added anti-over-engineering gate across `SKILL.md`, `references/dimensions.md`, `references/scoring.md`, `references/new-idea.md`, and scenarios `S13`–`S15`, cutting `SKILL.md` to 187 lines (~5000 tokens); hardened `hooks/audit-guard.mjs` and `hooks/audit-guard.sh` for POSIX Git Bash symlink containment and symlinked `docs/improvement` (`IC-276`), per-segment negative allowlists (`IC-277`), space-separated `git` global options and `--exec-path` (`IC-278`), `find -exec` and `xargs` value flags (`IC-279`), and `pnpm dlx`/`bunx`/`uvx`/`uv run`/`pipx` (`IC-280`), plus no-node fallback message/log/stale tests in `evals/checks/guard.sh` (`IC-281`); enforced frontmatter-only read-only `tools:` checks with newer write/subagent tool blocks and `scripts/install.mjs` `ALL_HARNESSES` parity in `evals/checks/manifest.sh` (`IC-284`, `IC-298`); added strict CLI parsing and `--help` across `cycle-state.mjs`, `sarif-bridge.mjs`, `fingerprint-backlog.mjs`, `prove-guard.mjs`, and `check-diff-budget.mjs` (`IC-286`, `IC-287`), numeric-cycle/generic-heading archiving in `cycle-state.mjs` (`IC-282`), `--memories`/`--anchor` hash modes and safe anchor reads in `fingerprint-backlog.mjs` (`IC-285`, `IC-289`), Windows `sh`/`npm` fallback + `--timeout` + `--overlay` containment in `prove-guard.mjs` (`IC-291`), archive suppression/`--all` preservation in `sarif-bridge.mjs` (`IC-293`), and stderr diagnostics + end-to-end stdio `next_steps`/`next-step` selftests (`IC-292`, `IC-294`, `IC-295`); hardened `scripts/install.mjs` (`(+guard)` status reporting `IC-290`, array `data.hooks` rejection and pre-delete JSON validation `IC-283`, scoped `--update --with-guard` and guard cleanup on `--remove` `IC-297`, nested harness guard tests `IC-296`), `mktemp -d` fail-fast in eval scripts (`IC-288`), `claude plugin validate` error surfacing (`IC-299`), and `SECURITY.md` version sync (`IC-300`)
 - 2.13.0: Cycle 035 hardening and second-slice integration (`112` automated checks in `evals/check-skill.sh`, `284` guard-batch cases, `8/8` behavioral evals, `0` warnings in `lint-skill.mjs` & `cycle-state.mjs --validate`): hardened `hooks/next-step.mjs` dedupe file reads/writes against symlinks (`lstatSync` + `O_NOFOLLOW`, mode `0o600`), bounded `stdin` reads at 64 KiB with `isTTY` guard, and added `3000` ms `git` subprocess timeouts in `scripts/cycle-state.mjs` and `scripts/fingerprint-backlog.mjs` (`IC-275`); wired active `MEMORIES.md` rows into Phase 0/1 with stale-anchor checking in `SKILL.md` and `references/status-and-goals.md` plus `memories-phase1-wiring` check in `evals/checks/skill.sh` (`IC-273` second slice); exported `findTouchedOpenItems` in `scripts/fingerprint-backlog.mjs` and wired open items touched by edits into `hooks/next-step.mjs` and `scripts/backlog-mcp.mjs` `next_steps` (`IC-270`, `IC-271`, `IC-272` second slice); escaped unescaped pipe characters in archived `IC-191` Evidence; and rejected `IC-274` (`0` open items)
