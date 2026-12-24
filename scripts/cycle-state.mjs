@@ -14,6 +14,9 @@ const VALID_STATUSES = new Set(['proposed', 'picked', 'in-progress', 'done', 'bl
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
 const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const VALID_TARGET_KINDS = new Set(['quality', 'capability']);
+const VALID_TARGET_STATUSES = new Set(['unmet', 'partial', 'met']);
+const MAX_GOALS_BYTES = 2 * 1024 * 1024;
 export const DUE_COMMITS = 20;
 export const DUE_DAYS = 14;
 
@@ -316,16 +319,104 @@ export function computeTrend(stateDir) {
 	return { cycles: pts.map((p) => p.cycle), rows };
 }
 
+export function parseGoalsTargets(text) {
+	const norm = String(text || '').replace(/\r\n/g, '\n');
+	const idx = norm.search(/^## Targets\b/m);
+	if (idx === -1) return { hasSection: false, targets: [], errors: [], warnings: [] };
+	const afterHead = norm.slice(idx).replace(/^## Targets[^\n]*\n?/, '');
+	const nextHeading = afterHead.search(/^## /m);
+	const body = nextHeading === -1 ? afterHead : afterHead.slice(0, nextHeading);
+
+	const targets = [];
+	const errors = [];
+	const warnings = [];
+	const seen = new Set();
+
+	for (const rawLine of body.split('\n')) {
+		const line = rawLine.trim();
+		if (!line.startsWith('|')) continue;
+		const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
+		if (cells.length === 0) continue;
+		if (/^ID$/i.test(cells[0]) || cells.every((c) => /^[-: ]+$/.test(c))) continue;
+		if (cells.length < 6) {
+			errors.push(`Targets: malformed row "${cells[0] || '?'}" (${cells.length} cells, need 6)`);
+			continue;
+		}
+		if (cells.length > 6) {
+			warnings.push(`Targets: row "${cells[0]}" has unescaped pipe (${cells.length} cells)`);
+		}
+		const id = cells[0];
+		const target = cells[1];
+		const kind = cells[2].toLowerCase();
+		const signal = cells[3];
+		const status = cells[4].toLowerCase();
+		const evidence = cells.slice(5).join(' | ');
+		if (!/^G\d+$/.test(id)) errors.push(`Targets: invalid target ID "${id}" (expected G1, G2, ...)`);
+		if (seen.has(id)) errors.push(`Targets: duplicate target ID ${id}`);
+		seen.add(id);
+		if (!target) errors.push(`${id || 'Targets'}: empty Target description`);
+		if (!VALID_TARGET_KINDS.has(kind)) errors.push(`${id || 'Targets'}: invalid Kind "${cells[2]}" (expected quality or capability)`);
+		if (!signal) errors.push(`${id || 'Targets'}: empty Verify / Signal`);
+		if (!VALID_TARGET_STATUSES.has(status)) errors.push(`${id || 'Targets'}: invalid Status "${cells[4]}" (expected unmet, partial, or met)`);
+		targets.push({ id, target, kind, signal, status, evidence });
+	}
+	return { hasSection: true, targets, errors, warnings };
+}
+
+export function summarizeGoals(stateDir) {
+	const goalsPath = path.join(stateDir, 'GOALS.md');
+	if (!fs.existsSync(goalsPath)) {
+		return { exists: false, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [], warnings: [], line: 'no GOALS.md' };
+	}
+	const st = fs.statSync(goalsPath);
+	if (st.size > MAX_GOALS_BYTES) {
+		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [`GOALS.md exceeds ${MAX_GOALS_BYTES} bytes`], warnings: [], line: 'GOALS.md too large' };
+	}
+	const parsed = parseGoalsTargets(fs.readFileSync(goalsPath, 'utf8'));
+	if (!parsed.hasSection) {
+		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [], warnings: [], line: 'no structured targets' };
+	}
+	let met = 0;
+	let partial = 0;
+	let unmet = 0;
+	const openTargets = [];
+	for (const t of parsed.targets) {
+		if (t.status === 'met') met++;
+		else {
+			if (t.status === 'partial') partial++;
+			else if (t.status === 'unmet') unmet++;
+			openTargets.push({ id: t.id, target: t.target, kind: t.kind, status: t.status });
+		}
+	}
+	const total = parsed.targets.length;
+	return {
+		exists: true,
+		hasSection: true,
+		total,
+		met,
+		partial,
+		unmet,
+		openTargets,
+		targets: parsed.targets,
+		errors: parsed.errors,
+		warnings: parsed.warnings,
+		line: total === 0 ? '0 targets defined' : `targets ${met}/${total} met (${total - met} open)`,
+	};
+}
+
 export function validateState(stateDir) {
 	const backlogPath = path.join(stateDir, 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
-		return { ok: false, errors: ['BACKLOG.md not found in state directory'], warnings: [], rows: [], budget: null };
+		return { ok: false, errors: ['BACKLOG.md not found in state directory'], warnings: [], rows: [], budget: null, goals: null };
 	}
 	const { rows, errors, warnings } = parseBacklogFull(fs.readFileSync(backlogPath, 'utf8'));
+	const goals = summarizeGoals(stateDir);
+	const allErrors = goals.hasSection || goals.errors.length ? errors.concat(goals.errors) : errors;
+	const allWarnings = goals.hasSection ? warnings.concat(goals.warnings) : warnings;
 	const latest = findLatestCycleReport(stateDir);
 	const reportText = latest ? fs.readFileSync(latest.fullPath, 'utf8') : '';
 	const budget = computeBudget(rows, reportText);
-	return { ok: errors.length === 0, errors, warnings, rows, budget, latest };
+	return { ok: allErrors.length === 0, errors: allErrors, warnings: allWarnings, rows, budget, latest, goals };
 }
 
 export function computeDue({ commits, days, openP0, openP1, since = null, cycle = null, date = null }) {
@@ -550,13 +641,64 @@ function runSelftest() {
 			try { parseCliArgs(bad); } catch { threw = true; }
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
 		}
+
+		// Goal target parsing, validation, legacy compat, and CLI tests
+		const legacyGoals = '# Project goals\n- Status: confirmed\n## Profile\n- Purpose: test\n';
+		if (parseGoalsTargets(legacyGoals).hasSection !== false) {
+			throw new Error('legacy GOALS.md without ## Targets must have hasSection=false');
+		}
+		const sampleGoals = [
+			'# Project goals',
+			'- Status: confirmed',
+			'## Targets',
+			'| ID | Target | Kind | Verify / Signal | Status | Evidence |',
+			'|----|--------|------|-----------------|--------|----------|',
+			'| G1 | Zero open P0 | quality | cycle-state due openP0==0 | met | cycle 036: 0 open P0 |',
+			'| G2 | Export CSV endpoint | capability | curl /export returns 200 | partial | route exists, tests missing |',
+			'| G3 | CI passes on 3 OS | quality | check.yml green | unmet | pending |',
+			'## History',
+		].join('\n');
+		const parsedGoals = parseGoalsTargets(sampleGoals);
+		if (parsedGoals.errors.length !== 0 || parsedGoals.targets.length !== 3 || parsedGoals.targets[1].kind !== 'capability') {
+			throw new Error(`unexpected parseGoalsTargets result: ${JSON.stringify(parsedGoals)}`);
+		}
+		const badGoals = [
+			'## Targets',
+			'| G1 | First | invalid-kind | sig | bogus | ev |',
+			'| G1 | Dup | quality |  | met | ev |',
+		].join('\n');
+		if (parseGoalsTargets(badGoals).errors.length < 4) {
+			throw new Error('expected parseGoalsTargets to catch invalid kind, status, empty signal, and duplicate ID');
+		}
+
+		const goalsTmp = path.join(tmp, 'goals-state');
+		fs.mkdirSync(goalsTmp, { recursive: true });
+		fs.writeFileSync(path.join(goalsTmp, 'BACKLOG.md'), sampleBacklog);
+		fs.writeFileSync(path.join(goalsTmp, 'GOALS.md'), legacyGoals);
+		if (!validateState(goalsTmp).ok || summarizeGoals(goalsTmp).hasSection !== false) {
+			throw new Error('legacy GOALS.md must pass validateState cleanly');
+		}
+		fs.writeFileSync(path.join(goalsTmp, 'GOALS.md'), sampleGoals);
+		const sumG = summarizeGoals(goalsTmp);
+		if (!sumG.hasSection || sumG.total !== 3 || sumG.met !== 1 || sumG.partial !== 1 || sumG.unmet !== 1 || sumG.openTargets.length !== 2) {
+			throw new Error(`unexpected summarizeGoals result: ${JSON.stringify(sumG)}`);
+		}
+		const cliGoals = execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'goals', '--state', goalsTmp, '--json'], { encoding: 'utf8' });
+		const parsedCliGoals = JSON.parse(cliGoals);
+		if (parsedCliGoals.total !== 3 || parsedCliGoals.met !== 1 || parsedCliGoals.openTargets[0].id !== 'G2') {
+			throw new Error(`unexpected CLI goals --json output: ${cliGoals}`);
+		}
+		fs.writeFileSync(path.join(goalsTmp, 'GOALS.md'), badGoals);
+		if (validateState(goalsTmp).ok) {
+			throw new Error('expected validateState to fail on invalid ## Targets rows');
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due');
 }
 
-const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
+const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|goals|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
 
 export function parseCliArgs(args) {
 	const opts = { cmd: null, stateDir: null, cycle: null, write: false, dryRun: false, json: false, selftest: false, help: false };
@@ -618,7 +760,8 @@ function main() {
 			for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`);
 			process.exit(1);
 		}
-		console.log(`OK: ${res.rows.length} rows (${res.budget.openTotal} open; ${res.budget.line}; ${res.warnings.length} warnings)`);
+		const goalsNote = res.goals?.hasSection ? `; ${res.goals.line}` : '';
+		console.log(`OK: ${res.rows.length} rows (${res.budget.openTotal} open; ${res.budget.line}; ${res.warnings.length} warnings${goalsNote})`);
 		return;
 	}
 
@@ -633,6 +776,36 @@ function main() {
 			byStatus: res.budget.byStatus,
 			latestCycle: res.latest ? res.latest.cycleNum : null,
 		}, null, 2));
+		return;
+	}
+
+	if (cmd === 'goals') {
+		const g = summarizeGoals(stateDir);
+		for (const w of g.warnings) process.stderr.write(`WARN: ${w}\n`);
+		if (opts.json) {
+			console.log(JSON.stringify({
+				exists: g.exists,
+				hasTargets: g.hasSection,
+				total: g.total,
+				met: g.met,
+				partial: g.partial,
+				unmet: g.unmet,
+				openTargets: g.openTargets,
+				targets: g.targets,
+				errors: g.errors,
+				warnings: g.warnings,
+				line: g.line,
+			}, null, 2));
+		} else {
+			console.log(g.line);
+			for (const t of g.targets) {
+				console.log(`- ${t.id} [${t.status}] (${t.kind}): ${t.target} — Verify: ${t.signal}`);
+			}
+		}
+		if (g.errors.length > 0) {
+			for (const e of g.errors) process.stderr.write(`ERROR: ${e}\n`);
+			process.exit(1);
+		}
 		return;
 	}
 

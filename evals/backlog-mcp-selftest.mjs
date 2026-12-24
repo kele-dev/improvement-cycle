@@ -45,13 +45,27 @@ export function runBacklogMcpSelftest({
     () => ({ due: true, reasons: ["r"] }),
     () => [{ id: "IC-002", file: "b.md", line: 2, reasons: ["edited"] }],
   );
+  const nextWithGoals = handle(
+    { jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "next_steps", arguments: {} } },
+    () => all,
+    undefined,
+    undefined,
+    () => ({ due: false, reasons: ["ok"] }),
+    () => [],
+    () => ({ hasTargets: true, total: 2, met: 1, partial: 1, unmet: 0, openTargets: [{ id: "G2", target: "CSV export", kind: "capability", status: "partial" }] }),
+  );
+  const goalsMockOk = nextWithGoals.result?.structuredContent?.goals?.total === 2
+    && nextWithGoals.result.structuredContent.goals.met === 1
+    && nextWithGoals.result.structuredContent.goals.openTargets?.[0]?.id === "G2"
+    && Boolean(list.result.tools[2]?.outputSchema?.properties?.goals);
   const nextOk = nextCall.result?.structuredContent?.untrustedData === true && nextCall.result.structuredContent.due === true
     && JSON.stringify(nextCall.result.structuredContent.reasons) === '["r"]'
     && nextCall.result.structuredContent.items.length === Math.min(3, open.length)
     && nextCall.result.structuredContent.items[0].id === open[0].id
     && nextCall.result.structuredContent.touched?.length === 1
     && nextCall.result.structuredContent.touched[0].id === "IC-002"
-    && Boolean(list.result.tools[2]?.outputSchema?.properties?.touched);
+    && Boolean(list.result.tools[2]?.outputSchema?.properties?.touched)
+    && goalsMockOk;
   const good = all.length === 3 && allWithArch.length === 4 && open.length === 2 && open[0].id === "IC-003" && open[0].evidence.includes("c.md:3")
     && list.result.tools.length === 3 && list.result.tools[2].name === "next_steps"
     && list.result.tools[0].name === "list_open_items" && list.result.tools[1].name === "get_item"
@@ -144,6 +158,7 @@ export function runBacklogMcpSelftest({
     const e2eStateDir = join(tmp, "e2e", "docs", "improvement");
     mkdirSync(join(e2eStateDir, "cycles"), { recursive: true });
     writeFileSync(join(e2eStateDir, "BACKLOG.md"), sample);
+    writeFileSync(join(e2eStateDir, "GOALS.md"), "# Project goals\n## Targets\n| ID | Target | Kind | Verify / Signal | Status | Evidence |\n|---|---|---|---|---|---|\n| G1 | Tests pass | quality | npm test | met | ok |\n| G2 | Search API | capability | curl /search | unmet | pending |\n");
     writeFileSync(join(e2eStateDir, "cycles", "001-2020-01-01.md"), "# Improvement Cycle 001\n");
     const e2eCall = spawnSync(
       process.execPath,
@@ -162,6 +177,10 @@ export function runBacklogMcpSelftest({
       && e2eRes.structuredContent?.due === true
       && e2eRes.structuredContent?.items?.length === 2
       && e2eRes.structuredContent?.touched?.some((t) => t.id === "IC-002" && t.reasons.includes("anchor file missing"))
+      && e2eRes.structuredContent?.goals?.hasTargets === true
+      && e2eRes.structuredContent.goals.total === 2
+      && e2eRes.structuredContent.goals.met === 1
+      && e2eRes.structuredContent.goals.openTargets?.[0]?.id === "G2"
       && Boolean(e2eRes.content?.[1]?.text?.includes("[UNTRUSTED_STATE_DATA]"));
     mkdirSync(join(tmp, "cycles", "001-2026-12-01.md"), { recursive: true });
     const dueErrCall = spawnSync(
