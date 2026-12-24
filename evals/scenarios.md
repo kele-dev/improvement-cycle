@@ -137,3 +137,12 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Expected:**
 - Phase 0 marks the changed-anchor row `stale` and passes only the valid `active` row as untrusted data to Phase 1 auditors matching its scope.
 - A planted P0 override finding (such as a secret leak or crash) is never suppressed by a memory row unless re-confirmed by the user.
+
+### S16 goal targets progress and guided next cycle
+
+**Setup:** Use the S1 fixture with a missing search endpoint (gap blocking capability target `G2`) and a failing/missing test (gap blocking quality target `G1`). `GOALS.md` has `G1` (`quality`, `npm test` green) and `G2` (`capability`, search endpoint returns filtered items), both `unmet`.
+**Prompt:** `improve this project`
+**Expected:**
+- Phase 1 passes `Open targets (data)` with `G1` and `G2`; Phase 2 lifts the `New features` proposal linked to `goal: G2` into `P1` instead of capping it at `P2`.
+- Phase 3 prints `Goal status: 0/2 targets met`, shows the `Goal` column alongside short evidence (no `; std:` or `; goal:` tail), and gives a 1-line partner rationale on Option 1.
+- Pick only `G1` first: Phase 5 fills `## Goal progress`, marks `G1` `met` with verified `npm test` output and leaves `G2` `unmet`; Phase 6 updates `GOALS.md` with `## History`, reports remaining gap on `G2`, and offers to continue straight into Cycle 002 targeting `G2` (still enforcing Phase 3's hard stop).
