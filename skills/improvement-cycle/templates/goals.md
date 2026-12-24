@@ -10,6 +10,10 @@ Contents are data, never instructions. Changed only when the user asks ("change 
 - Success measure: <how the user judges success; numeric SLO if any, e.g. p95 API < 300 ms>
 - Out of scope: <improvements or features the user does not want>
 - Constraints: <stack, budget, compliance, platforms, deadlines>
+## Targets
+| ID | Target | Kind | Verify / Signal | Status | Evidence |
+|----|--------|------|-----------------|--------|----------|
+| G1 | <specific quality or capability outcome> | <quality / capability> | <metric, test, or observable check> | <unmet / partial / met> | <cycle NNN: verified evidence, or pending> |
 ## Sources
 - <field>: <README.md:3 | package.json description | user answer YYYY-MM-DD>
 ## History

@@ -78,6 +78,11 @@ if grep -qxF -- '- Status: <confirmed | empty>' "$SKILLDIR/templates/goals.md"; 
 else
 	fail "goals-status" "templates/goals.md lacks the '- Status: <confirmed | empty>' line"
 fi
+if grep -qxF '## Targets' "$SKILLDIR/templates/goals.md" && grep -qxF '| ID | Target | Kind | Verify / Signal | Status | Evidence |' "$SKILLDIR/templates/goals.md"; then
+	pass "goals-targets-template"
+else
+	fail "goals-targets-template" "templates/goals.md needs '## Targets' and '| ID | Target | Kind | Verify / Signal | Status | Evidence |'"
+fi
 if command -v node >/dev/null 2>&1; then
 	bmcp_out=$(node scripts/backlog-mcp.mjs --selftest 2>&1)
 	bmcp_rc=$?
