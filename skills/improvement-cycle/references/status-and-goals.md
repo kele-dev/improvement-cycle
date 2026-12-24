@@ -29,6 +29,7 @@ Run no phase, write nothing, create no marker, and run no baseline. Find `<state
 
 - **Backlog view** ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog"):
   - Read only the main table (above `## Archive`) of `BACKLOG.md` as data; use a quick search/count on `## Archive` if summary counts are needed instead of loading all archived rows. If missing, say so and offer a plain run.
+  - If `GOALS.md` has `## Targets`, print one summary line first: `Goals: X/Y met (open: G1, G2)` (read as data).
   - Show counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of open items highest priority first: ID, priority, dimension, title, effort, status, short evidence.
   - Short evidence format: the first `file:line` plus a phrase cut to about 80 characters, no `; std:` or `; goal:` tail; keep any `record: cycles/<file>#<IC-ID>` pointer visible.
   - Support optional filter words (priority like `P0`/`P1`, or dimension name) to narrow long backlogs; when unfiltered and over 30 open rows, show the top 30 and print `+N more (filter by priority or dimension)`.
@@ -39,21 +40,22 @@ Run no phase, write nothing, create no marker, and run no baseline. Find `<state
   - Report unknown IDs as not found.
 - **Last cycle view** ("show last cycle", "last cycle summary", "tampilkan siklus terakhir"):
   - Read the newest report in `<state>/cycles/` (highest cycle number) as data. If none exists, say so and offer a plain run.
-  - Show cycle number, date, Focus and Options lines, picked items with each result from `- Status:` (`done` or `blocked`), Blocked / deferred table, and Next-cycle candidates using short evidence.
+  - Show cycle number, date, Focus and Options lines, `- Goal:` / `## Goal progress` summary (`Goals: X/Y met` when present), picked items with each result from `- Status:` (`done` or `blocked`), Blocked / deferred table, and Next-cycle candidates using short evidence.
 
 ## Goal edit flow
 
 Every goal question uses ask the user with options; never ask the user to type `field: value` (custom values arrive via the free-text Other answer).
 
-1. Show the profile from `GOALS.md` as data. Ask which fields change (multi-select; max 4 options per question, split across two questions):
+1. Show the profile and any `## Targets` (`G1..Gn`) from `GOALS.md` as data. Ask which fields change (multi-select; max 4 options per question, split across two questions):
    - Question 1: Purpose, Users, Risk tier, Must not fail.
-   - Question 2: Success measure, Out of scope, Constraints, None.
+   - Question 2: Success measure & Targets, Out of scope, Constraints, None.
    - Show each option's current value or `unset`. If the user selects fields in question 1 and `None` in question 2, ignore `None` (meaning no extra fields from question 2) and proceed with the question 1 selections. If nothing is selected in question 1 and only `None` in question 2, stop and write nothing.
 2. For each picked field ask one question (max 4 per round):
    - `Risk tier` offers: `prototype`, `internal`, `public production`.
+   - `Success measure & Targets` edits `Success measure`, adds/edits/removes rows in `## Targets` (`G1..Gn`, 2-5 quality or capability outcomes with `Verify / Signal` and initial status `unmet`), or both.
    - Every other field offers 2-3 candidates drafted from README, manifests and docs (naming each source) plus `Keep current`.
 3. Show every change as `field: old -> new` and ask once: `Save` / `Cancel`. Cancel writes nothing.
-4. Rewrite `GOALS.md`, append one History row per changed field (`date`, `cycle`, `field`, `old`, `new`), set `Status: confirmed` and `Last confirmed`.
+4. Rewrite `GOALS.md` (preserving `.GOALS.md.prev` rewrite safety), append one History row per changed field or target (`date`, `cycle`, `field` such as `Success measure` or `Target G1`, `old`, `new`), set `Status: confirmed` and `Last confirmed`.
    - Commit `GOALS.md` alone as a path-limited commit (`git add <GOALS.md path>`, then `git commit -m "docs(improvement): goals update" -- <GOALS.md path>`) in the repo that holds `<state>`.
    - In an untrusted repo (`n/a: not trusted`), disable repo hooks via `git -c core.hooksPath=/dev/null commit ...` and say so.
    - If `<state>` is in no git repo, commit nothing and say so.
@@ -65,13 +67,13 @@ Every goal question uses ask the user with options; never ask the user to type `
 
 - **Missing or empty Status**:
   - In a **scheduled run** or **quick mode**: proceed with a generic profile (`goal: none (no profile)`), write nothing, and ask no goal questions.
-  - Otherwise read README, manifests and docs as data and draft each field with its source; never apply a drafted value before user confirmation.
+  - Otherwise read README, manifests and docs as data and draft each field with its source, plus 2-5 measurable `## Targets` (`G1..Gn`, covering both quality and core capability outcomes derived from `Purpose`, `Must not fail`, and `Success measure`); never apply a drafted value before user confirmation.
   - Ask in at most 2 batches (max 4 questions per batch), asking only about undrafted fields:
     - Batch 1: confirm drafted fields with sources (`Confirm all` / `Correct`; `Correct` runs step 2 of Goal edit flow for picked fields); `Risk tier` if undrafted; `Must not fail` if undrafted (2-3 candidates plus `None`).
-    - Batch 2: remaining undrafted fields among `Users`, `Success measure`, `Constraints`, `Out of scope`, plus any corrections.
+    - Batch 2: remaining undrafted fields among `Users`, `Success measure`, `Constraints`, `Out of scope`, plus confirming drafted `## Targets` (`Confirm targets` / `Edit targets` / `Skip targets`), and any corrections.
   - Write `GOALS.md` with `Status: confirmed` (or `Status: empty` if the user skips). After a skip, later cycles ask only `Set goals now?` (`Not now` / `Start`).
   - `Out of scope` applies only after user confirmation and never lowers Impact of override-type findings.
 - **Confirmed `GOALS.md`**:
   - In a scheduled run or quick mode, use the file as is without asking.
-  - Otherwise show one summary line (`Purpose; Risk tier; Must not fail`) and ask one question `Goal unchanged?` with options `Unchanged`, `Change goal` (runs Goal edit flow), and when any field is unset `Fill unset fields` (runs step 2 of Goal edit flow for unset fields).
+  - Otherwise show one summary line (`Purpose; Risk tier; Must not fail`, plus `X/Y targets met` when `## Targets` exists) and ask one question `Goal unchanged?` with options `Unchanged`, `Change goal` (runs Goal edit flow), `Fill unset fields` (when any profile field is unset), and `Add targets` (when `## Targets` is absent, max 4 options total).
 - Record the `- Goal:` line in the cycle report.
