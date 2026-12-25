@@ -370,7 +370,12 @@ function main() {
 			process.stderr.write('error: ingest requires --in <path.sarif>\n');
 			process.exit(2);
 		}
-		if (fs.statSync(inPath).size > MAX_SARIF_BYTES) {
+		const inStat = fs.statSync(inPath);
+		if (!inStat.isFile()) {
+			process.stderr.write('error: SARIF input path is not a regular file\n');
+			process.exit(1);
+		}
+		if (inStat.size > MAX_SARIF_BYTES) {
 			process.stderr.write('error: SARIF input exceeds 10 MB limit\n');
 			process.exit(1);
 		}
@@ -394,6 +399,15 @@ function main() {
 		: path.resolve(process.env.IC_STATE_DIR || path.join(process.cwd(), 'docs', 'improvement'), 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
 		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
+		process.exit(1);
+	}
+	const bStat = fs.statSync(backlogPath);
+	if (!bStat.isFile()) {
+		process.stderr.write(`error: BACKLOG.md at ${backlogPath} is not a regular file\n`);
+		process.exit(1);
+	}
+	if (bStat.size > 2 * 1024 * 1024) {
+		process.stderr.write('error: BACKLOG.md exceeds 2 MB limit\n');
 		process.exit(1);
 	}
 	const sarif = backlogToSarif(parseBacklogRows(fs.readFileSync(backlogPath, 'utf8'), { includeArchive: true }), {

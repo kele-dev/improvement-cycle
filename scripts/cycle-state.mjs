@@ -16,9 +16,25 @@ const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const VALID_TARGET_KINDS = new Set(['quality', 'capability']);
 const VALID_TARGET_STATUSES = new Set(['unmet', 'partial', 'met']);
-const MAX_GOALS_BYTES = 2 * 1024 * 1024;
+const MAX_STATE_BYTES = 2 * 1024 * 1024;
+const MAX_GOALS_BYTES = MAX_STATE_BYTES;
 export const DUE_COMMITS = 20;
 export const DUE_DAYS = 14;
+
+export function readSafeStateFile(filePath, maxBytes = MAX_STATE_BYTES) {
+	const st = fs.statSync(filePath);
+	if (!st.isFile()) {
+		const e = new Error(`${path.basename(filePath)} is not a regular file`);
+		e.code = 'EISDIR';
+		throw e;
+	}
+	if (st.size > maxBytes) {
+		const e = new Error(`${path.basename(filePath)} exceeds ${maxBytes} bytes`);
+		e.code = 'TOOBIG';
+		throw e;
+	}
+	return fs.readFileSync(filePath, 'utf8');
+}
 
 export function resolveStateDir(args) {
 	const idx = args.indexOf('--state');
@@ -263,7 +279,7 @@ export function computePrecision(stateDir) {
 	const reports = listCycleReports(stateDir);
 	const latest = reports.length ? reports[reports.length - 1] : null;
 	if (!latest) return { cycleCount: 0, dimensions: {}, tightened: [] };
-	const text = fs.readFileSync(latest.fullPath, 'utf8');
+	const text = readSafeStateFile(latest.fullPath);
 	const sec = (text.split(/^## Precision\b/m)[1] || '').split(/^## /m)[0] || '';
 	const dimensions = {};
 	const tightened = [];
@@ -306,7 +322,7 @@ function trendArrow(prev, curr, higherIsBetter = true) {
 
 export function computeTrend(stateDir) {
 	const reports = listCycleReports(stateDir).slice(-3);
-	const pts = reports.map((r) => extractReportMetrics(fs.readFileSync(r.fullPath, 'utf8'), r.cycleNum));
+	const pts = reports.map((r) => extractReportMetrics(readSafeStateFile(r.fullPath), r.cycleNum));
 	const fmt = (v) => (v === null ? 'n/a' : String(v));
 	const last = pts[pts.length - 1] || null;
 	const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
@@ -368,11 +384,14 @@ export function summarizeGoals(stateDir) {
 	if (!fs.existsSync(goalsPath)) {
 		return { exists: false, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [], warnings: [], line: 'no GOALS.md' };
 	}
-	const st = fs.statSync(goalsPath);
-	if (st.size > MAX_GOALS_BYTES) {
-		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [`GOALS.md exceeds ${MAX_GOALS_BYTES} bytes`], warnings: [], line: 'GOALS.md too large' };
+	let rawGoals;
+	try {
+		rawGoals = readSafeStateFile(goalsPath, MAX_GOALS_BYTES);
+	} catch (e) {
+		const msg = e?.message || `cannot read GOALS.md`;
+		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [msg], warnings: [], line: 'GOALS.md unreadable' };
 	}
-	const parsed = parseGoalsTargets(fs.readFileSync(goalsPath, 'utf8'));
+	const parsed = parseGoalsTargets(rawGoals);
 	if (!parsed.hasSection) {
 		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [], warnings: [], line: 'no structured targets' };
 	}
@@ -409,12 +428,25 @@ export function validateState(stateDir) {
 	if (!fs.existsSync(backlogPath)) {
 		return { ok: false, errors: ['BACKLOG.md not found in state directory'], warnings: [], rows: [], budget: null, goals: null };
 	}
-	const { rows, errors, warnings } = parseBacklogFull(fs.readFileSync(backlogPath, 'utf8'));
+	let backlogRaw;
+	try {
+		backlogRaw = readSafeStateFile(backlogPath);
+	} catch (e) {
+		return { ok: false, errors: [e?.message || 'cannot read BACKLOG.md'], warnings: [], rows: [], budget: null, goals: null };
+	}
+	const { rows, errors, warnings } = parseBacklogFull(backlogRaw);
 	const goals = summarizeGoals(stateDir);
 	const allErrors = goals.hasSection || goals.errors.length ? errors.concat(goals.errors) : errors;
 	const allWarnings = goals.hasSection ? warnings.concat(goals.warnings) : warnings;
 	const latest = findLatestCycleReport(stateDir);
-	const reportText = latest ? fs.readFileSync(latest.fullPath, 'utf8') : '';
+	let reportText = '';
+	if (latest) {
+		try {
+			reportText = readSafeStateFile(latest.fullPath);
+		} catch (e) {
+			allErrors.push(e?.message || `cannot read ${latest.name}`);
+		}
+	}
 	const budget = computeBudget(rows, reportText);
 	return { ok: allErrors.length === 0, errors: allErrors, warnings: allWarnings, rows, budget, latest, goals };
 }
@@ -434,7 +466,7 @@ export function computeDue({ commits, days, openP0, openP1, since = null, cycle 
 export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	const latest = findLatestCycleReport(stateDir);
 	if (!latest) return { noReport: true };
-	const reportText = fs.readFileSync(latest.fullPath, 'utf8');
+	const reportText = readSafeStateFile(latest.fullPath);
 	const baseMatch = /^- Base commit:\s*([0-9a-f]{7,40})\b/m.exec(reportText);
 	const base = baseMatch ? baseMatch[1] : null;
 	const date = latest.name.slice(4, 14);
@@ -692,6 +724,19 @@ function runSelftest() {
 		if (validateState(goalsTmp).ok) {
 			throw new Error('expected validateState to fail on invalid ## Targets rows');
 		}
+		// Directory-path and oversized state-file guard (IC-305)
+		const dirState = path.join(tmp, 'dir-state');
+		fs.mkdirSync(path.join(dirState, 'BACKLOG.md'), { recursive: true });
+		fs.mkdirSync(path.join(dirState, 'GOALS.md'), { recursive: true });
+		if (validateState(dirState).ok || summarizeGoals(dirState).errors.length === 0) {
+			throw new Error('expected validateState/summarizeGoals to reject directory paths');
+		}
+		const bigState = path.join(tmp, 'big-state');
+		fs.mkdirSync(bigState, { recursive: true });
+		fs.writeFileSync(path.join(bigState, 'BACKLOG.md'), 'x'.repeat(MAX_STATE_BYTES + 1));
+		if (validateState(bigState).ok) {
+			throw new Error('expected validateState to reject oversized BACKLOG.md');
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -841,7 +886,7 @@ function main() {
 		const res = validateState(stateDir);
 		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
 		const dashPath = path.join(stateDir, 'DASHBOARD.md');
-		const prev = fs.existsSync(dashPath) ? fs.readFileSync(dashPath, 'utf8') : '';
+		const prev = fs.existsSync(dashPath) ? readSafeStateFile(dashPath) : '';
 		const today = new Date().toISOString().slice(0, 10);
 		const cycle = res.latest ? res.latest.cycleNum : '001';
 		const rendered = renderDashboard(res.rows, prev, today, cycle);
@@ -864,7 +909,7 @@ function main() {
 			process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 			process.exit(1);
 		}
-		const text = fs.readFileSync(backlogPath, 'utf8');
+		const text = readSafeStateFile(backlogPath);
 		const latest = findLatestCycleReport(stateDir);
 		const cycleNum = opts.cycle !== null ? Number(opts.cycle) : Number(latest ? latest.cycleNum : 1);
 		if (!Number.isInteger(cycleNum) || cycleNum < 1) {

@@ -200,10 +200,15 @@ export function runBacklogMcpSelftest({
     writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
     const big = run();
     const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
+    const dirState = join(tmp, "dir-state");
+    mkdirSync(join(dirState, "BACKLOG.md"), { recursive: true });
+    process.env.IC_STATE_DIR = dirState;
+    const dirErr = run();
+    const dirOk = dirErr?.isError === true && hasMsg(dirErr.content[0].text, "cannot read BACKLOG.md");
     process.env.IC_STATE_DIR = join(tmp, "missing");
     const miss = run();
     const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
-    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && missOk;
+    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && dirOk && missOk;
   } finally {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
     rmSync(tmp, { recursive: true, force: true });

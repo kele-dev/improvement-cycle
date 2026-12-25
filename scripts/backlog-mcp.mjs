@@ -59,6 +59,7 @@ let rowsCache = null;
 const loadCache = () => {
   const file = join(stateDir(), "BACKLOG.md");
   const st = statSync(file);
+  if (!st.isFile()) { rowsCache = null; const e = new Error("not a regular file"); e.code = "EISDIR"; throw e; }
   if (st.size > MAX_BYTES) { rowsCache = null; throw new Error("file too large"); }
   if (rowsCache && rowsCache.file === file && rowsCache.mtimeMs === st.mtimeMs && rowsCache.size === st.size) {
     return rowsCache;
@@ -75,7 +76,9 @@ export const loadAllRows = () => loadCache().allRows;
 
 export const loadStateFile = (filename) => {
   const file = join(stateDir(), filename);
-  if (statSync(file).size > MAX_BYTES) throw new Error("file too large");
+  const st = statSync(file);
+  if (!st.isFile()) { const e = new Error("not a regular file"); e.code = "EISDIR"; throw e; }
+  if (st.size > MAX_BYTES) throw new Error("file too large");
   return readFileSync(file, "utf8");
 };
 
