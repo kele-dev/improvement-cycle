@@ -232,6 +232,7 @@ test('backlog-mcp-tools-contract', () => {
 			JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_item', arguments: { id: 'IC-011' } } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'resources/list' }),
 			JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'improvement://dashboard' } }),
+			JSON.stringify({ jsonrpc: '2.0', id: 50, method: 'resources/read', params: { uri: 'improvement://latest-cycle' } }),
 			JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }),
 		].join('\n') + '\n';
 
@@ -241,7 +242,7 @@ test('backlog-mcp-tools-contract', () => {
 			encoding: 'utf8',
 		}).trim().split('\n').map((l) => JSON.parse(l));
 
-		assert(out.length === 6, `expected 6 RPC responses, got ${out.length}`);
+		assert(out.length === 7, `expected 7 RPC responses, got ${out.length}`);
 		assert(out[0].result.serverInfo.version !== '0.1.0', 'IC-183: serverInfo version should come from plugin.json');
 		assert(Boolean(out[0].result.capabilities?.resources), 'IC-240: initialize should advertise resources capability');
 		const secItems = JSON.parse(out[1].result.content[0].text);
@@ -250,9 +251,10 @@ test('backlog-mcp-tools-contract', () => {
 		const item11 = JSON.parse(out[2].result.content[0].text);
 		assert(item11.id === 'IC-011' && item11.status === 'picked' && item11.evidence.includes('db.js:44'), 'IC-213 get_item failed');
 		assert(out[2].result.structuredContent?.untrustedData === true && out[2].result.structuredContent.item.id === 'IC-011', 'IC-240: get_item structuredContent missing');
-		assert(out[3].result.resources.length === 2, 'IC-240: expected 2 read-only MCP resources');
+		assert(out[3].result.resources.length === 3, 'IC-240/IC-311: expected 3 read-only MCP resources');
 		assert(out[4].result.contents[0].text.includes('IC-010'), 'IC-240: resources/read dashboard failed');
-		const nextSc = out[5].result.structuredContent;
+		assert(out[5].result.contents[0].text.includes('# Improvement Cycle 001'), 'IC-311: resources/read latest-cycle failed');
+		const nextSc = out[6].result.structuredContent;
 		assert(nextSc?.untrustedData === true && nextSc.due === true && nextSc.items.length === 2, `IC-295: unexpected next_steps response: ${JSON.stringify(nextSc)}`);
 		assert(nextSc.touched?.some((t) => t.id === 'IC-010' && t.reasons.includes('anchor file missing')), `IC-295: expected touched IC-010 in next_steps, got ${JSON.stringify(nextSc.touched)}`);
 		assert(nextSc.goals?.hasTargets === false && nextSc.goals?.total === 0, `expected legacy zero-target goals fallback, got ${JSON.stringify(nextSc.goals)}`);
