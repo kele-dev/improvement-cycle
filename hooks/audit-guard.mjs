@@ -241,7 +241,7 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
 	new RegExp(`${CMDPOS}eval `),
-	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)(?:[ =]|$))`),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)(?:[ =]|$))`),
 	new RegExp(`${CMDPOS}wget `),
 	new RegExp(`${CMDPOS}find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
@@ -323,7 +323,7 @@ function isSafeCurl(cmd) {
 		// No variable interpolation, command substitution, or query string carrying exfil data
 		if (/[?$`]/.test(p)) return false;
 		// No write/upload/data/config/trace flags (short flags can attach values like -o/tmp/x or -d1=2)
-		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)(?:[ =]|$))/.test(p)) return false;
+		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)(?:[ =]|$))/.test(p)) return false;
 	}
 	return true;
 }

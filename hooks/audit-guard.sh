@@ -213,7 +213,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
 	-e "${cmdpos}eval " \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)([ =]|$))" \
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))" \
 	-e "${cmdpos}wget " \
 	-e "${cmdpos}find[^;&|]* -(delete|fprint|fprintf|fls)( |\$)" \
 	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
@@ -242,7 +242,7 @@ fi
 if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
 	if ! printf '%s\n' "$cmdu" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
 		|| printf '%s\n' "$cmdboth" | grep -Eq '[?$`]' \
-		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)([ =]|$))'; then
+		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))'; then
 		deny_by network-exfil
 	fi
 fi
