@@ -136,6 +136,7 @@ if [ "$(wc -l < "$SKILL" | tr -d ' ')" -le 500 ]; then pass "skill-md-lines"; el
 if printf '%s\n' "$fm" | grep -qE '^license: .+'; then pass "license-field"; else fail "license-field" "frontmatter has no license value"; fi
 if [ -f LICENSE ] && [ "$(sed -n '1p' LICENSE)" = "MIT License" ]; then pass "license-file"; else fail "license-file" "LICENSE missing or first line is not 'MIT License'"; fi
 if [ -s SECURITY.md ] && [ -s CONTRIBUTING.md ] && [ -s .github/CODEOWNERS ]; then pass "community-health-files"; else fail "community-health-files" "SECURITY.md, CONTRIBUTING.md, or .github/CODEOWNERS is missing or empty"; fi
+if [ -n "$pver" ] && grep -qF "${pver%.*}.x" SECURITY.md; then pass "security-supported-version"; else fail "security-supported-version" "SECURITY.md must list supported line '${pver%.*}.x' matching plugin.json '$pver'"; fi
 if phase_text 0 | grep -q 'DASHBOARD.md' && phase_text 6 | grep -q 'DASHBOARD.md'; then
 	pass "dashboard-documented"
 else
