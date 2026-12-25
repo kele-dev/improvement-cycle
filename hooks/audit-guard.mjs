@@ -215,6 +215,7 @@ const RE_GIT_WRITE_LIST = [
 	new RegExp(`${GITOPT}archive(?: +[^;&|]*)? +(?:-o[^ ;&|]*|--output)(?: |=|$)`),
 	new RegExp(`${GITOPT}hash-object(?: +[^;&|]*)? +-w(?: |$)`),
 	new RegExp(`${GITOPT}(?:diff|log|show|format-patch)(?: +[^;&|]*)? +--output(?:=| |$)`),
+	new RegExp(`${GITOPT}grep(?: +[^;&|]*)? +(?:-[a-zA-Z]*O[^ ;&|]*|--open-files-in-pager(?:=[^ ;&|]*)?)(?: |$)`),
 ];
 
 const RE_PKG_BUILD_LIST = [

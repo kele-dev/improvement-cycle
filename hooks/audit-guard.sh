@@ -200,6 +200,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${gitopt}(update-index|bundle +create|notes( +--ref[= ][^ ]+)? +(add|append|copy|edit|merge|remove|prune)|reflog +(expire|delete)|sparse-checkout +(init|set|add|reapply|disable)|bisect +(start|bad|good|new|old|skip|reset|replay|run)|replace +([^-;&| ][^ ;&|]*|-[dgef]|--(delete|edit|graft|force|convert-graft-file)))( |\$)" \
 	-e "${gitopt}archive( +[^;&|]*)? +(-o[^ ;&|]*|--output)( |=|\$)" \
 	-e "${gitopt}hash-object( +[^;&|]*)? +-w( |\$)" \
+	-e "${gitopt}grep( +[^;&|]*)? +(-[a-zA-Z]*O[^ ;&|]*|--open-files-in-pager(=[^ ;&|]*)?)( |\$)" \
 	-e "${cmdpos}(sh|bash|zsh|dash|ksh) +-[a-z]*c( |\$)" \
 	-e "${cmdpos}(make|gmake|npx|bunx|uvx)( |\$)" \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|dlx|start)( |\$)" \
