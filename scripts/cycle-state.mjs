@@ -300,13 +300,20 @@ export function computePrecision(stateDir) {
 	return { cycleCount: reports.length, latestCycle: latest.cycleNum, dimensions, tightened };
 }
 
-function extractReportMetrics(reportText, cycleNum) {
+export function extractReportMetrics(reportText, cycleNum) {
 	const budgetMatch = /^- Budget:\s*open P0 (\d+),\s*open P1 (\d+)/m.exec(reportText);
-	const testsMatch = /\|\s*Tests[^|]*\|[^|]*?(\d+)\s+PASS/i.exec(reportText);
+	const testsRow = /\|\s*Tests[^|]*\|([^|]*)\|/i.exec(reportText);
+	const testsCell = testsRow ? testsRow[1] : '';
+	const testPatterns = [/(\d+)\s+PASS\b/i, /\b(\d+)\s+passed\b/i, /\bpass\s+(\d+)\b/i, /\b(\d+)\s+passing\b/i];
+	let tests = null;
+	for (const re of testPatterns) {
+		const m = re.exec(testsCell);
+		if (m) { tests = Number(m[1]); break; }
+	}
 	const sizeMatch = /\|\s*Bundle \/ artifact size[^|]*\|\s*(\d+)\s+lines/i.exec(reportText);
 	return {
 		cycle: cycleNum,
-		tests: testsMatch ? Number(testsMatch[1]) : null,
+		tests,
 		openP0: budgetMatch ? Number(budgetMatch[1]) : null,
 		openP1: budgetMatch ? Number(budgetMatch[2]) : null,
 		lines: sizeMatch ? Number(sizeMatch[1]) : null,
@@ -629,6 +636,20 @@ function runSelftest() {
 		const tr = computeTrend(tmp);
 		if (tr.cycles.length !== 3 || tr.rows[0].vals[2] !== '50') {
 			throw new Error(`unexpected trend: ${JSON.stringify(tr)}`);
+		}
+		// Multi-stack test-count parser checks (IC-310)
+		const multiCases = [
+			['| Tests (pass/fail/skip) | CHECK: PASS, 116 PASS, 0 FAIL | `sh evals/check-skill.sh` |', 116],
+			['| Tests | 42 passed in 0.4s | `pytest -q` |', 42],
+			['| Tests | Tests: 18 passed, 18 total | `npx jest` |', 18],
+			['| Tests | test result: ok. 27 passed; 0 failed | `cargo test` |', 27],
+			['| Tests | pass 9, fail 0 | `node --test` |', 9],
+			['| Tests | 14 passing (20ms) | `npx mocha` |', 14],
+			['| Tests | n/a: no test runner | `pytest --count=2 passed` |', null],
+		];
+		for (const [rowLine, exp] of multiCases) {
+			const got = extractReportMetrics(`- Budget: open P0 0, open P1 0\n${rowLine}`, '001').tests;
+			if (got !== exp) throw new Error(`extractReportMetrics(${rowLine}): expected ${exp}, got ${got}`);
 		}
 
 		// Due inputs: sample report has no Base commit; 003-2026-12-10 vs 2026-12-24 is 14 days
