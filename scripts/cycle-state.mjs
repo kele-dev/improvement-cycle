@@ -401,13 +401,13 @@ export function summarizeGoals(stateDir) {
 	const openTargets = [];
 	for (const t of parsed.targets) {
 		if (t.status === 'met') met++;
-		else {
+		else if (t.status === 'partial' || t.status === 'unmet') {
 			if (t.status === 'partial') partial++;
-			else if (t.status === 'unmet') unmet++;
+			else unmet++;
 			openTargets.push({ id: t.id, target: t.target, kind: t.kind, status: t.status });
 		}
 	}
-	const total = parsed.targets.length;
+	const total = met + partial + unmet;
 	return {
 		exists: true,
 		hasSection: true,
@@ -723,6 +723,18 @@ function runSelftest() {
 		fs.writeFileSync(path.join(goalsTmp, 'GOALS.md'), badGoals);
 		if (validateState(goalsTmp).ok) {
 			throw new Error('expected validateState to fail on invalid ## Targets rows');
+		}
+		// Invalid status rows excluded from total & openTargets while still failing validation (IC-307)
+		const mixedGoals = [
+			'## Targets',
+			'| G1 | Valid met | quality | sig1 | met | ev |',
+			'| G2 | Invalid status | quality | sig2 | done | ev |',
+			'| G3 | Valid unmet | capability | sig3 | unmet | pending |',
+		].join('\n');
+		fs.writeFileSync(path.join(goalsTmp, 'GOALS.md'), mixedGoals);
+		const mixSum = summarizeGoals(goalsTmp);
+		if (mixSum.total !== 2 || mixSum.met !== 1 || mixSum.unmet !== 1 || mixSum.openTargets.length !== 1 || mixSum.openTargets[0].id !== 'G3' || mixSum.errors.length !== 1) {
+			throw new Error(`unexpected summarizeGoals mixed status result: ${JSON.stringify(mixSum)}`);
 		}
 		// Directory-path and oversized state-file guard (IC-305)
 		const dirState = path.join(tmp, 'dir-state');
