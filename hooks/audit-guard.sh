@@ -122,6 +122,9 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	path=$(norm "$path")
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
+	case "$(printf '%s' "$p" | tr 'A-Z' 'a-z')" in
+		docs/improvement/.audit-active|docs/improvement/.guard.log|docs/improvement/.guard.stale) p="" ;;
+	esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
 	guard_log file-write
 	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker' (in PowerShell: Remove-Item -Force '$marker'; the user can also delete that file in a file manager)" >&2

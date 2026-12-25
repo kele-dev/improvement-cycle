@@ -569,6 +569,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 		return { code: 0, stdout, stderr: '' };
 	}
 	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
+		const GUARD_CONTROL_FILES = new Set(['docs/improvement/.audit-active', 'docs/improvement/.guard.log', 'docs/improvement/.guard.stale']);
 		const normBase = normPath(baseDir).replace(/\/$/, '');
 		const normFsBase = normPath(fsBaseDir).replace(/\/$/, '');
 		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
@@ -578,7 +579,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 		else if (normFsBase && normP.startsWith(normFsBase + '/')) rel = normP.slice(normFsBase.length + 1);
 		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
 		if (`/${rel}/`.includes('/../')) rel = '';
-		if (/^docs\/improvement\/.+/.test(rel)) {
+		if (/^docs\/improvement\/.+/.test(rel) && !GUARD_CONTROL_FILES.has(rel.toLowerCase())) {
 			if (isInsideRealStateDir(fsBaseDir, rel)) {
 				return { code: 0, stdout, stderr: '' };
 			}

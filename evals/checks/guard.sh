@@ -182,6 +182,10 @@ guard_cases_core() {
 	guard_file_expect 2 NotebookEdit notebook_path nb.ipynb
 	guard_file_expect 2 - file_path src/a.js
 	guard_file_expect 0 Write file_path 'docs\\improvement\\BACKLOG.md'
+	guard_file_expect 2 Write file_path 'docs/improvement/.audit-active'
+	guard_file_expect 2 Edit file_path 'docs/improvement/.guard.log'
+	guard_file_expect 2 DeleteFile file_path 'docs/improvement/.guard.stale'
+	guard_file_expect 0 Write file_path 'docs/improvement/.BACKLOG.md.prev'
 	guard_file_expect 2 Write file_path 'src\\a.js'
 	guard_file_expect 2 Write file_path 'C:\\nowhere\\docs\\improvement\\BACKLOG.md'
 	guard_drive_cases

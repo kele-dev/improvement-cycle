@@ -388,6 +388,12 @@ try {
 		[0, { tool_name: 'Patch', tool_input: { file_path: 'docs/improvement/BACKLOG.md' } }],
 		[2, { tool_name: 'ApplyPatch', tool_input: { patch: '*** Update File: src/a.js' } }],
 		[2, { tool_name: 'DeleteFile', tool_input: { file_path: 'src/a.js' } }],
+		[2, { tool_name: 'Write', tool_input: { file_path: 'docs/improvement/.audit-active' } }],
+		[2, { tool_name: 'DeleteFile', tool_input: { file_path: 'docs/improvement/.audit-active' } }],
+		[2, { tool_name: 'RenameFile', tool_input: { file_path: 'docs/improvement/.guard.log' } }],
+		[2, { tool_name: 'Edit', tool_input: { file_path: 'docs/improvement/.guard.stale' } }],
+		[0, { tool_name: 'Write', tool_input: { file_path: 'docs/improvement/.BACKLOG.md.prev' } }],
+		[0, { tool_name: 'Write', tool_input: { file_path: 'docs/improvement/.GOALS.md.prev' } }],
 		[0, { tool_name: 'Read', tool_input: { file_path: 'src/a.js' } }],
 	];
 	for (const [, obj] of fileCases) {
