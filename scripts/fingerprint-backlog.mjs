@@ -109,8 +109,23 @@ export function readSafeRepoLines(repoDir, relFile, maxBytes = MAX_ANCHOR_FILE_B
 	}
 }
 
+function readBoundedStateText(filePath, maxBytes = MAX_ANCHOR_FILE_BYTES) {
+	const st = fs.statSync(filePath);
+	if (!st.isFile()) {
+		const e = new Error(`${path.basename(filePath)} is not a regular file`);
+		e.code = 'EISDIR';
+		throw e;
+	}
+	if (st.size > maxBytes) {
+		const e = new Error(`${path.basename(filePath)} exceeds ${maxBytes} bytes`);
+		e.code = 'TOOBIG';
+		throw e;
+	}
+	return fs.readFileSync(filePath, 'utf8');
+}
+
 export function scanBacklogAnchors(repoDir, backlogPath, { maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
-	const anchors = parseOpenAnchors(fs.readFileSync(backlogPath, 'utf8'));
+	const anchors = parseOpenAnchors(readBoundedStateText(backlogPath, MAX_ANCHOR_FILE_BYTES));
 	const report = [];
 	for (const a of anchors) {
 		const loaded = readSafeRepoLines(repoDir, a.file, maxBytes);
@@ -162,7 +177,7 @@ export function parseMemoryAnchors(memoriesText, { activeOnly = true } = {}) {
 }
 
 export function scanMemoriesAnchors(repoDir, memoriesPath, { activeOnly = true, maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {
-	const entries = parseMemoryAnchors(fs.readFileSync(memoriesPath, 'utf8'), { activeOnly });
+	const entries = parseMemoryAnchors(readBoundedStateText(memoriesPath, MAX_ANCHOR_FILE_BYTES), { activeOnly });
 	const report = [];
 	for (const entry of entries) {
 		if (!entry.file || !Number.isInteger(entry.line) || entry.line < 1) {
@@ -368,6 +383,11 @@ function runSelftest() {
 			try { parseCliArgs(bad); } catch { threw = true; }
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
 		}
+		const dirBacklog = path.join(tmp, 'dir-backlog');
+		fs.mkdirSync(dirBacklog, { recursive: true });
+		let dirErr = '';
+		try { scanBacklogAnchors(tmp, dirBacklog); } catch (e) { dirErr = e?.code || e?.message || ''; }
+		if (dirErr !== 'EISDIR') throw new Error(`expected EISDIR on directory backlog, got ${dirErr}`);
 		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter, memories/anchor');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });

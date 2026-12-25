@@ -66,10 +66,12 @@ export function lintSkillDir(skillDir) {
 	}
 	const combined = allMdTexts.join('\n');
 
-	// Verify referenced files exist
-	for (const m of text.matchAll(/\b(references|templates)\/([A-Za-z0-9._-]+\.md)\b/g)) {
-		const target = path.join(skillDir, m[1], m[2]);
-		if (!fs.existsSync(target)) errors.push(`broken link in SKILL.md: ${m[1]}/${m[2]}`);
+	// Verify referenced files exist (including valid sibling cross-skill links ../<skill>/references|templates/...)
+	for (const m of text.matchAll(/(?:\.\.\/([a-z0-9-]+)\/)?(references|templates)\/([A-Za-z0-9._-]+\.md)\b/g)) {
+		const target = m[1]
+			? path.resolve(skillDir, '..', m[1], m[2], m[3])
+			: path.join(skillDir, m[2], m[3]);
+		if (!fs.existsSync(target)) errors.push(`broken link in SKILL.md: ${m[0]}`);
 	}
 
 	// Verify no orphan references or templates
@@ -121,6 +123,25 @@ function runSelftest() {
 		}
 		const real = lintSkillDir(DEFAULT_SKILL_DIR);
 		if (!real.ok) throw new Error(`repo skill failed lint: ${JSON.stringify(real.errors)}`);
+		const siblingDir = path.resolve(DEFAULT_SKILL_DIR, '..', 'cyclegoal');
+		const cg = lintSkillDir(siblingDir);
+		if (!cg.ok) throw new Error(`cyclegoal skill failed lint: ${JSON.stringify(cg.errors)}`);
+		const sibTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-lint-sib-'));
+		try {
+			fs.mkdirSync(path.join(sibTmp, 'main', 'references'), { recursive: true });
+			fs.mkdirSync(path.join(sibTmp, 'helper'), { recursive: true });
+			fs.writeFileSync(path.join(sibTmp, 'main', 'references', 'shared.md'), '# Shared\n');
+			fs.writeFileSync(path.join(sibTmp, 'helper', 'SKILL.md'), 'See `../main/references/shared.md`.\n');
+			if (!lintSkillDir(path.join(sibTmp, 'helper')).ok) {
+				throw new Error('expected valid sibling cross-skill link to pass lintSkillDir');
+			}
+			fs.writeFileSync(path.join(sibTmp, 'helper', 'SKILL.md'), 'See `../main/references/nope.md`.\n');
+			if (lintSkillDir(path.join(sibTmp, 'helper')).ok) {
+				throw new Error('expected broken sibling cross-skill link to fail lintSkillDir');
+			}
+		} finally {
+			fs.rmSync(sibTmp, { recursive: true, force: true });
+		}
 		console.log(`lint-skill selftest OK: smells caught, repo SKILL.md OK (${real.metrics.lines} lines, ~${real.metrics.estTokens} tokens)`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });

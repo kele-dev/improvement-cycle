@@ -81,9 +81,11 @@ export function runBacklogMcpSelftest({
     && getMiss.result?.isError === true && getBad.error?.code === -32602;
   const resList = handle({ jsonrpc: "2.0", id: 24, method: "resources/list" });
   const resRead = handle({ jsonrpc: "2.0", id: 25, method: "resources/read", params: { uri: "improvement://goals" } }, () => all, (f) => `# ${f}`);
+  const resCycle = handle({ jsonrpc: "2.0", id: 250, method: "resources/read", params: { uri: "improvement://latest-cycle" } }, () => all, (f) => `# ${f}`);
   const resBad = handle({ jsonrpc: "2.0", id: 26, method: "resources/read", params: { uri: "improvement://nope" } }, () => all, () => "");
-  const resOk = resList.result?.resources?.length === 2
+  const resOk = resList.result?.resources?.length === 3
     && resRead.result?.contents?.[0]?.text === "# GOALS.md"
+    && resCycle.result?.contents?.[0]?.text === "# LATEST_CYCLE"
     && resBad.error?.code === -32602;
   const bad = [handle(null), handle([]), handle(5), handle("x")];
   const feed = [
@@ -183,6 +185,7 @@ export function runBacklogMcpSelftest({
       && e2eRes.structuredContent.goals.openTargets?.[0]?.id === "G2"
       && Boolean(e2eRes.content?.[1]?.text?.includes("[UNTRUSTED_STATE_DATA]"));
     mkdirSync(join(tmp, "cycles", "001-2026-12-01.md"), { recursive: true });
+    writeFileSync(join(tmp, "GOALS.md"), "# Project goals\n- Status: confirmed\n## Targets\n| G1 | Bad | badkind | sig | bogus | ev |\n");
     const dueErrCall = spawnSync(
       process.execPath,
       [SERVER_PATH],
@@ -196,14 +199,40 @@ export function runBacklogMcpSelftest({
     let dueErrRes = null;
     try { dueErrRes = JSON.parse((dueErrCall.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { /* leave null */ }
     const dueDiagOk = Boolean(dueErrRes) && !dueErrRes.isError && dueErrRes.structuredContent?.due === null
-      && (dueErrCall.stderr || "").includes("backlog-mcp: due signal failed");
+      && (dueErrCall.stderr || "").includes("backlog-mcp: due signal failed")
+      && (dueErrCall.stderr || "").includes("backlog-mcp: goals validation failed")
+      && !(dueErrCall.stderr || "").includes("badkind")
+      && dueErrRes.structuredContent?.goals?.hasTargets === false;
     writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
     const big = run();
     const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
+    const dirState = join(tmp, "dir-state");
+    mkdirSync(join(dirState, "BACKLOG.md"), { recursive: true });
+    process.env.IC_STATE_DIR = dirState;
+    const dirErr = run();
+    const dirOk = dirErr?.isError === true && hasMsg(dirErr.content[0].text, "cannot read BACKLOG.md");
     process.env.IC_STATE_DIR = join(tmp, "missing");
     const miss = run();
     const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
-    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && missOk;
+    // IC-311: improvement://latest-cycle real file & missing error (no path leak)
+    const cycRes = handle({ jsonrpc: "2.0", id: 251, method: "resources/read", params: { uri: "improvement://latest-cycle" } });
+    const cycMissOk = cycRes.error?.code === -32603
+      && cycRes.error.message.includes("latest cycle report")
+      && !cycRes.error.message.includes(tmp);
+    const cycOkCall = spawnSync(
+      process.execPath,
+      [SERVER_PATH],
+      {
+        input: JSON.stringify({ jsonrpc: "2.0", id: 252, method: "resources/read", params: { uri: "improvement://latest-cycle" } }) + "\n",
+        encoding: "utf8",
+        timeout: 20000,
+        env: { ...process.env, IC_STATE_DIR: e2eStateDir },
+      },
+    );
+    let cycOkParsed = null;
+    try { cycOkParsed = JSON.parse((cycOkCall.stdout || "").split("\n").filter(Boolean)[0]); } catch { /* leave null */ }
+    const cycRealOk = Boolean(cycOkParsed?.result?.contents?.[0]?.text?.includes("# Improvement Cycle 001")) && cycMissOk;
+    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && dirOk && missOk && cycRealOk;
   } finally {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
     rmSync(tmp, { recursive: true, force: true });

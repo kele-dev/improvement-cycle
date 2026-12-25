@@ -201,7 +201,7 @@ const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
 const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
-const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p)(?: |$)`);
+const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)(?:[ ='"]|$)`);
 const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
 const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
@@ -215,6 +215,7 @@ const RE_GIT_WRITE_LIST = [
 	new RegExp(`${GITOPT}archive(?: +[^;&|]*)? +(?:-o[^ ;&|]*|--output)(?: |=|$)`),
 	new RegExp(`${GITOPT}hash-object(?: +[^;&|]*)? +-w(?: |$)`),
 	new RegExp(`${GITOPT}(?:diff|log|show|format-patch)(?: +[^;&|]*)? +--output(?:=| |$)`),
+	new RegExp(`${GITOPT}grep(?: +[^;&|]*)? +(?:-[a-zA-Z]*O[^ ;&|]*|--open-files-in-pager(?:=[^ ;&|]*)?)(?: |$)`),
 ];
 
 const RE_PKG_BUILD_LIST = [
@@ -240,7 +241,7 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?${INAM}(?: *$| +-(?: |$)| +[^ -])`),
 	new RegExp(`${CMDPOS}eval `),
-	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)(?:[ =]|$))`),
+	new RegExp(`${CMDPOS}curl[^;&|]* (?:-[a-zA-Z]*[oODc]|--(?:output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)(?:[ =]|$))`),
 	new RegExp(`${CMDPOS}wget `),
 	new RegExp(`${CMDPOS}find[^;&|]* -(?:delete|fprint|fprintf|fls)(?: |$)`),
 	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
@@ -322,7 +323,7 @@ function isSafeCurl(cmd) {
 		// No variable interpolation, command substitution, or query string carrying exfil data
 		if (/[?$`]/.test(p)) return false;
 		// No write/upload/data/config/trace flags (short flags can attach values like -o/tmp/x or -d1=2)
-		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)(?:[ =]|$))/.test(p)) return false;
+		if (/ (?:-[a-zA-Z]*[oOXdTFbHuADcK]|--(?:output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)(?:[ =]|$))/.test(p)) return false;
 	}
 	return true;
 }
@@ -568,6 +569,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 		return { code: 0, stdout, stderr: '' };
 	}
 	if (tool && tool !== 'Bash' && tool !== 'PowerShell') {
+		const GUARD_CONTROL_FILES = new Set(['docs/improvement/.audit-active', 'docs/improvement/.guard.log', 'docs/improvement/.guard.stale']);
 		const normBase = normPath(baseDir).replace(/\/$/, '');
 		const normFsBase = normPath(fsBaseDir).replace(/\/$/, '');
 		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
@@ -577,7 +579,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 		else if (normFsBase && normP.startsWith(normFsBase + '/')) rel = normP.slice(normFsBase.length + 1);
 		else if (normDisplayBase && normP.startsWith(normDisplayBase + '/')) rel = normP.slice(normDisplayBase.length + 1);
 		if (`/${rel}/`.includes('/../')) rel = '';
-		if (/^docs\/improvement\/.+/.test(rel)) {
+		if (/^docs\/improvement\/.+/.test(rel) && !GUARD_CONTROL_FILES.has(rel.toLowerCase())) {
 			if (isInsideRealStateDir(fsBaseDir, rel)) {
 				return { code: 0, stdout, stderr: '' };
 			}

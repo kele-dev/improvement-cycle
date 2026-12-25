@@ -30,7 +30,7 @@ Read this file before starting Phase 4 (or Phase 6 in `audit-only` mode).
      - `sh <file>` or `node <file>` where `<file>` is tracked in git right after the first word (so `sh -c`, `node -e` and `node --eval` never pass)
      - `grep`, `test`, `npm test`, `npm run <script>`, `pytest`, `go test`, `go vet`, `cargo test`, `git diff`, `git grep`, `git log`, `git show`
    - Any other form (for example `npm install`, `npm exec`, `go run`, `cargo install`) is recorded `n/a: unsafe guard`.
-   - Any `git diff`, `git log`, or `git show` guard containing `--output` is refused the same way (`n/a: unsafe guard`, since it writes a file).
+   - Any `git diff`, `git log`, or `git show` guard containing `--output` is refused the same way (`n/a: unsafe guard`, since it writes a file); any `git grep` guard containing `-O` or `--open-files-in-pager` is refused the same way (`n/a: unsafe guard`, since it runs a pager program).
 4. A failing guard is a regression of that old ID: handle it as in step 5 and add a `proposed` item `"regression of IC-NNN"` in phase 6.
 5. Fill `After metrics vs baseline` in the cycle report. On any regression, identify the responsible item, fix it once and rerun; if still regressed, `git revert` that item's commit and mark it `blocked` with the reason.
 6. Record `- Verification verdict:` under `After metrics vs baseline`:

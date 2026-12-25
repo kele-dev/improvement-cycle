@@ -63,6 +63,15 @@ export function isGuardSafe(guardCmd, cwd = process.cwd()) {
 		if (tokens.some((t) => t === '--output' || t.startsWith('--output='))) {
 			return { safe: false, reason: 'git --output writes files' };
 		}
+		if (arg1 === 'grep') {
+			for (let i = 2; i < tokens.length; i++) {
+				const t = tokens[i];
+				if (t === '--') break;
+				if (t === '--open-files-in-pager' || t.startsWith('--open-files-in-pager=') || /^-[a-zA-Z]*O/.test(t)) {
+					return { safe: false, reason: 'git grep -O/--open-files-in-pager runs a pager program' };
+				}
+			}
+		}
 		return { safe: true, tokens };
 	}
 	return { safe: false, reason: `leading command "${bin}" not allow-listed` };
@@ -207,11 +216,17 @@ function runSelftest() {
 			'sh -c "true"',
 			'npm install evil',
 			'git diff --output=x',
+			'git grep -Oid foo',
+			'git grep --open-files-in-pager=id foo',
+			'git grep -nOid foo',
 			'grep a app.mjs; rm -rf .',
 			'node untracked.mjs',
 		];
 		for (const u of unsafeCases) {
 			if (isGuardSafe(u, tmp).safe) throw new Error(`unsafe guard accepted: ${u}`);
+		}
+		for (const okCmd of ['git grep -n safe app.mjs', 'git grep -- -O']) {
+			if (!isGuardSafe(okCmd, tmp).safe) throw new Error(`safe guard rejected: ${okCmd}`);
 		}
 
 		// 2. Real guard with overlay must prove red-green

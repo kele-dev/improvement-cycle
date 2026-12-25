@@ -122,6 +122,9 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	path=$(norm "$path")
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
+	case "$(printf '%s' "$p" | tr 'A-Z' 'a-z')" in
+		docs/improvement/.audit-active|docs/improvement/.guard.log|docs/improvement/.guard.stale) p="" ;;
+	esac
 	case "$p" in docs/improvement/?*) exit 0 ;; esac
 	guard_log file-write
 	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker' (in PowerShell: Remove-Item -Force '$marker'; the user can also delete that file in a file manager)" >&2
@@ -175,7 +178,7 @@ synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
-interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p)( |$)'
+interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
 gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
 	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
@@ -200,6 +203,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${gitopt}(update-index|bundle +create|notes( +--ref[= ][^ ]+)? +(add|append|copy|edit|merge|remove|prune)|reflog +(expire|delete)|sparse-checkout +(init|set|add|reapply|disable)|bisect +(start|bad|good|new|old|skip|reset|replay|run)|replace +([^-;&| ][^ ;&|]*|-[dgef]|--(delete|edit|graft|force|convert-graft-file)))( |\$)" \
 	-e "${gitopt}archive( +[^;&|]*)? +(-o[^ ;&|]*|--output)( |=|\$)" \
 	-e "${gitopt}hash-object( +[^;&|]*)? +-w( |\$)" \
+	-e "${gitopt}grep( +[^;&|]*)? +(-[a-zA-Z]*O[^ ;&|]*|--open-files-in-pager(=[^ ;&|]*)?)( |\$)" \
 	-e "${cmdpos}(sh|bash|zsh|dash|ksh) +-[a-z]*c( |\$)" \
 	-e "${cmdpos}(make|gmake|npx|bunx|uvx)( |\$)" \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(run|run-script|test|t|exec|x|dlx|start)( |\$)" \
@@ -209,7 +213,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
 	-e "${cmdpos}eval " \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr)([ =]|$))" \
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))" \
 	-e "${cmdpos}wget " \
 	-e "${cmdpos}find[^;&|]* -(delete|fprint|fprintf|fls)( |\$)" \
 	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
@@ -238,7 +242,7 @@ fi
 if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
 	if ! printf '%s\n' "$cmdu" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
 		|| printf '%s\n' "$cmdboth" | grep -Eq '[?$`]' \
-		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next)([ =]|$))'; then
+		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))'; then
 		deny_by network-exfil
 	fi
 fi
