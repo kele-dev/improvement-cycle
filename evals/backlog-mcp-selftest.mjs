@@ -183,6 +183,7 @@ export function runBacklogMcpSelftest({
       && e2eRes.structuredContent.goals.openTargets?.[0]?.id === "G2"
       && Boolean(e2eRes.content?.[1]?.text?.includes("[UNTRUSTED_STATE_DATA]"));
     mkdirSync(join(tmp, "cycles", "001-2026-12-01.md"), { recursive: true });
+    writeFileSync(join(tmp, "GOALS.md"), "# Project goals\n- Status: confirmed\n## Targets\n| G1 | Bad | badkind | sig | bogus | ev |\n");
     const dueErrCall = spawnSync(
       process.execPath,
       [SERVER_PATH],
@@ -196,7 +197,10 @@ export function runBacklogMcpSelftest({
     let dueErrRes = null;
     try { dueErrRes = JSON.parse((dueErrCall.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { /* leave null */ }
     const dueDiagOk = Boolean(dueErrRes) && !dueErrRes.isError && dueErrRes.structuredContent?.due === null
-      && (dueErrCall.stderr || "").includes("backlog-mcp: due signal failed");
+      && (dueErrCall.stderr || "").includes("backlog-mcp: due signal failed")
+      && (dueErrCall.stderr || "").includes("backlog-mcp: goals validation failed")
+      && !(dueErrCall.stderr || "").includes("badkind")
+      && dueErrRes.structuredContent?.goals?.hasTargets === false;
     writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
     const big = run();
     const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
