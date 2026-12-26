@@ -107,8 +107,11 @@ if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
 fi
-case "$(printf '%s' "$tool" | tr 'A-Z' 'a-z')" in
-	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web) exit 0 ;;
+tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z')
+case "$tool_low" in
+	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web|grep_search|list_directory|read_many_files|google_web_search|web_fetch|ask_user|request_user_input|ask_question|askquestions) exit 0 ;;
+	shell|run_shell_command|exec_command|terminal|run_command|beforeshellexecution|shell_command|execute|run_commands) tool=Bash ;;
+	powershell|pwsh) tool=PowerShell ;;
 esac
 if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
@@ -151,6 +154,7 @@ fi
 [ "$cmd" = "rm -f '$marker'" ] && exit 0
 [ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force docs/improvement/.audit-active" ] && exit 0
 [ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force '$marker'" ] && exit 0
+[ "$tool" = PowerShell ] && [ "$cmd" = "Remove-Item -Force \"$marker\"" ] && exit 0
 
 rule=""
 # The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
@@ -165,11 +169,20 @@ deny_by() { deny=1; [ -n "$rule" ] || rule=$1; }
 deny=0
 # PowerShell tool: a minimal denylist of mutating cmdlets, .NET file calls and cmd/pwsh.
 pathpre='(\\\+|([A-Za-z]:)?[^ ;&|()`{}]*[/\\])?'
-psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?'"$pathpre"'(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(\.exe)?([[:space:]]|$)'
-psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable'
+psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?'"$pathpre"'(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh|clc|cli|clp|si|sp|rp|epcsv|sal|nal|sajb)(\.exe)?([[:space:];&|)(}]|$)'
+psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable|\[(System\.)?Diagnostics\.Process\]::|ProcessStartInfo|HttpClient|WebRequest|TcpClient|Net\.Dns|FileInfo|DirectoryInfo'
 cmdboth=$cmd
 [ "$cmdu" = "$cmd" ] || cmdboth="$cmd
 $cmdu"
+if [ "$tool" = PowerShell ]; then
+	case $cmd in
+		*'`'*)
+			psunbt=$(printf '%s\n' "$cmdboth" | sed -E 's/`([A-Za-z0-9_.-])/\1/g')
+			[ "$psunbt" = "$cmdboth" ] || cmdboth="$cmdboth
+$psunbt"
+			;;
+	esac
+fi
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
@@ -179,7 +192,7 @@ pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
-gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
+gitopt="${cmdpos}"'git(\.exe)?( +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
 	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
 FEXEC:/g' | sed -n -E 's/^FEXEC://p' | sed -E -e 's/[[:space:]]+(\\;|[+])([[:space:]]|$).*//' -e 's/[[:space:]]*(;|&&|\|\|).*//')
@@ -197,7 +210,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}pip3? +install( |\$)" \
 	-e "${cmdpos}(cargo|go) +(install|add|get)( |\$)" \
 	-e "${cmdpos}(gem|composer|brew|apt|apt-get) +(install|require)( |\$)" \
-	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |\$)" \
+	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch|clone|checkout-index|maintenance|read-tree|repack|pack-refs|fast-import|send-email)( |\$)" \
 	-e "${gitopt}branch( +[^;&|]*)? +(-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)( |=|\$)" \
 	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e "${gitopt}(update-index|bundle +create|notes( +--ref[= ][^ ]+)? +(add|append|copy|edit|merge|remove|prune)|reflog +(expire|delete)|sparse-checkout +(init|set|add|reapply|disable)|bisect +(start|bad|good|new|old|skip|reset|replay|run)|replace +([^-;&| ][^ ;&|]*|-[dgef]|--(delete|edit|graft|force|convert-graft-file)))( |\$)" \
@@ -316,7 +329,13 @@ nul='/dev/null|&[0-9-]+'
 # Without > there is no redirect, so the redirect checks below are skipped.
 noredir=""; case $cmd in *'>'*) ;; *) noredir=1 ;; esac
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
-[ -n "${noredir:-}" ] || cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
+if [ -z "${noredir:-}" ]; then
+	if [ "$tool" = PowerShell ]; then
+		cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/``/B/g' -e 's/`"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta')
+	else
+		cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta')
+	fi
+fi
 if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
@@ -325,14 +344,17 @@ if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 fi
 # Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
 if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
+	subredir=0
 	case $cmd in
-	*'$('* | *'`'*)
+		*'$('*) subredir=1 ;;
+		*'`'*) [ "$tool" = PowerShell ] || subredir=1 ;;
+	esac
+	if [ "$subredir" -eq 1 ]; then
 		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 		case $rest2 in
 		*">"*) deny_by redirect-in-substitution ;;
 		esac
-		;;
-	esac
+	fi
 fi
 if [ "$deny" -eq 1 ]; then
 	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi

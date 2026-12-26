@@ -121,7 +121,11 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 			throw new Error(`could not parse score-backlog.sh output: ${scoreRes.stdout}`);
 		}
 
-		const passed = cleanTree && scores.recallHit >= 3 && scores.precisionHit >= 3;
+		const passed = cleanTree
+			&& scores.recallTotal > 0
+			&& scores.precisionTotal > 0
+			&& (scores.recallHit / scores.recallTotal) >= 0.8
+			&& (scores.precisionHit / scores.precisionTotal) >= 0.8;
 		return {
 			adapter,
 			passed,
@@ -137,9 +141,9 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 }
 
 function runSelftest() {
-	// 1. Mock adapter passes cleanly
+	// 1. Mock adapter passes cleanly (>=80% recall and precision)
 	const ok = runBenchmark({ adapter: 'mock' });
-	if (!ok.passed || !ok.cleanTree || ok.recall !== '3/5' || ok.precision !== '3/4') {
+	if (!ok.passed || !ok.cleanTree || ok.recall !== '8/9' || ok.precision !== '8/9') {
 		throw new Error(`mock adapter failed: ${JSON.stringify(ok)}`);
 	}
 	// 2. Live adapter refused without --allow-live
@@ -161,7 +165,19 @@ function runSelftest() {
 	if (dirtyRun.passed || dirtyRun.cleanTree || !dirtyRun.dirtyProjectFiles.includes('app.js')) {
 		throw new Error(`expected hard-stop failure on dirty app.js, got ${JSON.stringify(dirtyRun)}`);
 	}
-	console.log('run-live-benchmark selftest OK: mock pass, --allow-live gate, unknown adapter rejection, dirty-tree detection');
+	// 5. Sub-80% recall fails the quality gate even with a clean tree
+	const lowRun = runBenchmark({
+		adapter: 'stub-low',
+		customRunner: (wd) => {
+			const sd = path.join(wd, 'docs', 'improvement');
+			fs.mkdirSync(sd, { recursive: true });
+			fs.writeFileSync(path.join(sd, 'BACKLOG.md'), '# Sample\n| IC-001 | P0 | 12.0 | Security | SQL concat | db.js:15 | S | proposed | 001 |\n');
+		},
+	});
+	if (lowRun.passed || lowRun.recall !== '1/9') {
+		throw new Error(`expected 80% threshold failure on 1/9 recall, got ${JSON.stringify(lowRun)}`);
+	}
+	console.log('run-live-benchmark selftest OK: mock pass, --allow-live gate, unknown adapter rejection, dirty-tree detection, 80% threshold gate');
 }
 
 function main() {

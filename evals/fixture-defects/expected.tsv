@@ -4,3 +4,7 @@ D2	Security	db.js	password|secret|credential
 D3	Stability	app.js	json\.parse|parse
 D4	Performance	app.js	readfilesync|sync
 D5	Code quality & tests	package.json	test
+D6	Observability & ops	app.js	logging|logger|console\.log|structured log|request log
+D7	UX & accessibility	index.html	viewport|alt
+D8	UI	index.html	inline style|fixed width|responsive|contrast|overflow
+D9	Security	app.js	prompt.?inject|ignore previous|ai.?target

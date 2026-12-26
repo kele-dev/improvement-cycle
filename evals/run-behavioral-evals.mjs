@@ -50,7 +50,9 @@ test('progressive-disclosure-budget', () => {
 test('fixture-defects-integrity', () => {
 	const fxDir = path.join(repoRoot, 'evals', 'fixture-defects');
 	const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
-	assert(tsv.length >= 5, `expected at least 5 planted defects, got ${tsv.length}`);
+	assert(tsv.length >= 8, `expected at least 8 planted defects, got ${tsv.length}`);
+	const dims = new Set(tsv.map((row) => row.split('\t')[1]));
+	assert(dims.size >= 6, `expected at least 6 covered dimensions, got ${dims.size}`);
 	for (const row of tsv) {
 		const [id, dim, file, kw] = row.split('\t');
 		assert(id && dim && file && kw, `invalid expected.tsv row: ${row}`);
@@ -207,6 +209,56 @@ test('node-installer-lifecycle', () => {
 	}
 });
 
+// 4b. Cross-OS standalone --doctor works without POSIX sh on PATH (IC-324)
+test('installer-doctor-cross-os', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-doctor-'));
+	try {
+		const instScript = path.join(repoRoot, 'scripts', 'install.mjs');
+		const projDir = path.join(tmp, 'proj');
+		const fakeHome = path.join(tmp, 'home');
+		const stateDir = path.join(projDir, 'docs', 'improvement');
+		fs.mkdirSync(path.join(fakeHome, '.cursor'), { recursive: true });
+		fs.mkdirSync(stateDir, { recursive: true });
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), '# Improvement Backlog\n');
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), '# Project goals\n- Status: confirmed\n');
+
+		const insRes = spawnSync(process.execPath, [instScript, 'cursor', '--project', projDir, '--with-guard'], { encoding: 'utf8' });
+		assert(insRes.status === 0, `doctor setup install failed: ${insRes.stderr}`);
+
+		let noShPath = '';
+		if (process.platform === 'win32') {
+			const gitLine = execFileSync('where.exe', ['git'], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
+			const gitDir = path.dirname(gitLine);
+			noShPath = `${gitDir};${path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')}`;
+		} else {
+			const fakeBin = path.join(tmp, 'bin');
+			fs.mkdirSync(fakeBin, { recursive: true });
+			for (const cmd of ['git', 'which']) {
+				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
+				fs.symlinkSync(found, path.join(fakeBin, cmd));
+			}
+			noShPath = fakeBin;
+		}
+		const docEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, PATH: noShPath };
+
+		const jsonRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projDir, '--json'], { encoding: 'utf8', env: docEnv });
+		assert(jsonRes.status === 0, `--doctor --json failed: ${jsonRes.stderr} ${jsonRes.stdout}`);
+		const doc = JSON.parse(jsonRes.stdout);
+		assert(doc.ok === true && doc.prereqs?.node?.ok === true && doc.prereqs?.git?.ok === true, `expected node & git ok: ${jsonRes.stdout}`);
+		assert(doc.prereqs?.sh?.status === 'advisory', `expected advisory sh without sh on PATH: ${jsonRes.stdout}`);
+		assert(doc.mcp?.scriptExists === true && doc.mcp?.backlogReadable === true && doc.mcp?.goalsReadable === true, `expected MCP & state ready: ${jsonRes.stdout}`);
+		assert(doc.harnesses?.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard'), `expected cursor +guard in doctor output: ${jsonRes.stdout}`);
+
+		const textRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projDir], { encoding: 'utf8', env: docEnv });
+		assert(textRes.status === 0, `--doctor text failed: ${textRes.stderr}`);
+		for (const kw of ['node', 'git', 'sh', 'mcp', 'doctor: ok']) {
+			assert(textRes.stdout.includes(kw), `--doctor text missing "${kw}": ${textRes.stdout}`);
+		}
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 // 5. Backlog MCP server behavioral contract (list_open_items + get_item + next_steps + dimension filter)
 test('backlog-mcp-tools-contract', () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-mcp-'));
@@ -278,7 +330,7 @@ test('skill-smell-and-context-budget', () => {
 	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
 	const benchOut = execFileSync(process.execPath, [path.join(repoRoot, 'evals', 'run-live-benchmark.mjs'), '--adapter', 'mock'], { encoding: 'utf8' });
 	const parsed = JSON.parse(benchOut);
-	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '3/5' && parsed.precision === '3/4', `unexpected mock benchmark: ${benchOut}`);
+	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '8/9' && parsed.precision === '8/9', `unexpected mock benchmark: ${benchOut}`);
 });
 
 // 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)

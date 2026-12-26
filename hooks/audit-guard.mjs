@@ -31,11 +31,14 @@ function makeNotice(msg) {
 
 const SHELL_TOOLS = new Set([
 	'bash', 'shell', 'run_shell_command', 'exec_command', 'terminal', 'run_command', 'beforeshellexecution',
+	'shell_command', 'execute', 'run_commands',
 ]);
 const READ_ONLY_TOOLS = new Set([
 	'read', 'grep', 'glob', 'ls', 'view', 'webfetch', 'websearch', 'toolsearch',
 	'taskoutput', 'todoread', 'listmcpresourcestool', 'readmcpresourcetool', 'askuserquestion',
 	'read_file', 'search_web',
+	'grep_search', 'list_directory', 'read_many_files', 'google_web_search', 'web_fetch',
+	'ask_user', 'request_user_input', 'ask_question', 'askquestions',
 ]);
 
 function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {
@@ -154,14 +157,28 @@ function stripCommandQuotes(cmd) {
 	return out;
 }
 
+// Strip PowerShell backtick escapes before command-name matching (copied variant; never replaces original cmd).
+function stripPsBackticks(cmd) {
+	return cmd.replace(/`([A-Za-z0-9_.-])/g, '$1');
+}
+
 // Blank quoted segments to detect unquoted redirects.
 // keepDouble=true blanks only single quotes (to detect redirects inside double-quoted $(...) or backticks).
-function stripQuotedForRedirect(cmd, keepDouble = false) {
+function stripQuotedForRedirect(cmd, keepDouble = false, isPowerShell = false) {
 	let out = '';
 	let quote = null;
 	for (let i = 0; i < cmd.length; i++) {
 		const ch = cmd[i];
-		if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
+		if (isPowerShell) {
+			if (ch === '`' && quote !== "'" && i + 1 < cmd.length) {
+				const next = cmd[i + 1];
+				if (next === '`' || next === '"') {
+					out += quote ? (quote === '"' && keepDouble ? ch + next : '') : 'E';
+					i++;
+					continue;
+				}
+			}
+		} else if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
 			const next = cmd[i + 1];
 			if (next === '\\' || next === '"') {
 				out += quote ? '' : 'E';
@@ -202,13 +219,14 @@ const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)(?:[ ='"]|$)`);
-const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
+const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
-const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
-const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
+const RE_PS_VERB_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource)(?:\\.exe)?(?:[ \\t;&|)(}]|$)`, 'i');
+const RE_PS_ALIAS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh|clc|cli|clp|si|sp|rp|epcsv|sal|nal|sajb)(?:\\.exe)?(?:[ \\t;&|)(}]|$)`, 'i');
+const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable|\[(?:System\.)?Diagnostics\.Process\]::|ProcessStartInfo|HttpClient|WebRequest|TcpClient|Net\.Dns|FileInfo|DirectoryInfo/i;
 
 const RE_GIT_WRITE_LIST = [
-	new RegExp(`${GITOPT}(?:commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)(?: |$)`),
+	new RegExp(`${GITOPT}(?:commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch|clone|checkout-index|maintenance|read-tree|repack|pack-refs|fast-import|send-email)(?: |$)`),
 	new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)(?: |=|$)`),
 	new RegExp(`${GITOPT}remote +(?:add|remove|rm|rename|set-url|set-head|set-branches|prune|update)(?: |$)`),
 	new RegExp(`${GITOPT}(?:update-index|bundle +create|notes(?: +--ref[= ][^ ]+)? +(?:add|append|copy|edit|merge|remove|prune)|reflog +(?:expire|delete)|sparse-checkout +(?:init|set|add|reapply|disable)|bisect +(?:start|bad|good|new|old|skip|reset|replay|run)|replace +(?:[^-;&| ][^ ;&|]*|-[dgef]|--(?:delete|edit|graft|force|convert-graft-file)))(?: |$)`),
@@ -335,18 +353,29 @@ function checkCommand(tool, cmd, marker) {
 		cmd === `rm -f ${marker}` ||
 		cmd === `rm -f "${marker}"` ||
 		cmd === `rm -f '${marker}'` ||
-		(tool === 'PowerShell' && (cmd === 'Remove-Item -Force docs/improvement/.audit-active' || cmd === `Remove-Item -Force '${marker}'`))
+		cmd === 'Remove-Item -Force docs/improvement/.audit-active' ||
+		cmd === `Remove-Item -Force '${marker}'` ||
+		cmd === `Remove-Item -Force "${marker}"`
 	) {
 		return null;
 	}
 
 	const cmdu = stripCommandQuotes(cmd);
 	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
+	if ((tool === 'PowerShell' || process.platform === 'win32') && cmd.includes('`')) {
+		const psUnbt = stripPsBackticks(cmd);
+		if (!both.includes(psUnbt)) both.push(psUnbt);
+		const psUnbtq = stripCommandQuotes(psUnbt);
+		if (!both.includes(psUnbtq)) both.push(psUnbtq);
+	}
 	for (const c of [...both]) {
 		for (const sub of extractFindExecCommands(c)) both.push(sub);
 	}
 
-	if (tool === 'PowerShell' && both.some((c) => RE_PS_CMD.test(c) || RE_PS_NET.test(c))) {
+	if (both.some((c) => RE_PS_VERB_CMD.test(c) || RE_PS_NET.test(c))) {
+		return 'powershell-write';
+	}
+	if (tool === 'PowerShell' && both.some((c) => RE_PS_ALIAS_CMD.test(c))) {
 		return 'powershell-write';
 	}
 
@@ -366,6 +395,10 @@ function checkCommand(tool, cmd, marker) {
 	// IC-215: Shell wrappers and code-executing runtimes
 	if (both.some((c) => RE_SHELL_WRAPPER_1.test(c) || RE_SHELL_WRAPPER_2.test(c))) {
 		return 'shell-wrapper';
+	}
+	// IC-322: Fallback PowerShell short aliases on Windows cross-harness shell tools after Bash/wrapper rule families
+	if (process.platform === 'win32' && both.some((c) => RE_PS_ALIAS_CMD.test(c))) {
+		return 'powershell-write';
 	}
 	// IC-217: Network exfil tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl
 	if (both.some((c) => RE_NET_EXFIL_CMD.test(c))) {
@@ -429,7 +462,7 @@ function checkCommand(tool, cmd, marker) {
 			return 'git-config-env';
 		}
 	}
-	if (tool === 'PowerShell') {
+	{
 		const cleaned = cmd.replace(RE_PS_PAGER_OK, ';');
 		if (RE_PS_GIT_ENV.test(cleaned)) return 'git-config-env';
 	}
@@ -468,13 +501,14 @@ function checkCommand(tool, cmd, marker) {
 	}
 	// Redirect checks
 	if (cmd.includes('>')) {
-		const nulRe = tool === 'PowerShell'
+		const isPs = tool === 'PowerShell';
+		const nulRe = isPs
 			? /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+|\$null(?:[ \t;|)}]|$))/g
 			: /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+)/g;
-		const rest = stripQuotedForRedirect(cmd, false).replace(nulRe, '');
+		const rest = stripQuotedForRedirect(cmd, false, isPs).replace(nulRe, '');
 		if (rest.includes('>')) return 'redirect';
-		if (cmd.includes('$(') || cmd.includes('`')) {
-			const rest2 = stripQuotedForRedirect(cmd, true).replace(nulRe, '');
+		if (cmd.includes('$(') || (!isPs && cmd.includes('`'))) {
+			const rest2 = stripQuotedForRedirect(cmd, true, isPs).replace(nulRe, '');
 			if (rest2.includes('>')) return 'redirect-in-substitution';
 		}
 	}

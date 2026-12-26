@@ -2,6 +2,7 @@
 // Cross-platform installer for improvement-cycle (Node 18+, zero dependencies).
 // Works natively in Windows PowerShell/cmd, macOS, and Linux without Git Bash.
 // Usage: node scripts/install.mjs <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--help]
+//        node scripts/install.mjs --doctor [--project DIR | --user] [--json]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,12 +20,15 @@ const GUARD_HARNESSES = new Set(['cursor', 'gemini', 'copilot', 'codex']);
 function usage(code = 2) {
 	const text = [
 		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--with-guard] [--help]`,
+		'       node scripts/install.mjs --doctor [--project DIR | --user] [--json]',
 		'  auto              detect harnesses installed on this machine (checks config dirs and PATH)',
 		'  default scope: --project . (current directory)',
 		'  --update          update only already-installed skill folders (auto-includes cyclegoal if present)',
 		'  --link            symlink/junction skill folders directly to this repo (git pull updates all)',
 		'  -y, --yes         skip confirmation prompt on --remove',
 		'  --status          list harness folders and install/link status without writing',
+		'  --doctor          run read-only cross-OS diagnostics (Node, git, optional sh, installs, guards, MCP)',
+		'  --json            emit JSON output for --doctor',
 		'  --with-cyclegoal  also install/update/link/remove the cyclegoal helper skill',
 		'  --with-guard      also install/merge/remove cross-harness audit-guard.mjs hook (cursor, gemini, copilot, codex)',
 	].join('\n') + '\n';
@@ -36,13 +40,23 @@ const args = process.argv.slice(2);
 if (args.length === 0) usage(2);
 if (args[0] === '-h' || args[0] === '--help') usage(0);
 
-const harness = args.shift();
-if (harness !== 'all' && harness !== 'auto' && !ALL_HARNESSES.includes(harness)) {
-	process.stderr.write(`error: unknown harness '${harness}'\n`);
-	usage(2);
+let doctor = false;
+let jsonOut = false;
+let harness;
+let scope = 'project';
+if (args[0] === '--doctor') {
+	doctor = true;
+	harness = 'auto';
+	scope = 'user';
+	args.shift();
+} else {
+	harness = args.shift();
+	if (harness !== 'all' && harness !== 'auto' && !ALL_HARNESSES.includes(harness)) {
+		process.stderr.write(`error: unknown harness '${harness}'\n`);
+		usage(2);
+	}
 }
 
-let scope = 'project';
 let project = '.';
 let dry = false;
 let remove = false;
@@ -72,6 +86,8 @@ while (args.length > 0) {
 	else if (a === '--remove') remove = true;
 	else if (a === '-y' || a === '--yes') yes = true;
 	else if (a === '--status') status = true;
+	else if (a === '--doctor') doctor = true;
+	else if (a === '--json') jsonOut = true;
 	else if (a === '--update') updateOnly = true;
 	else if (a === '--link') linkMode = true;
 	else if (a === '--with-cyclegoal') withCg = true;
@@ -86,6 +102,11 @@ if (seenProject && (!fs.existsSync(project) || !fs.statSync(project).isDirectory
 }
 if (status && remove) { process.stderr.write('error: --status and --remove cannot be combined\n'); usage(2); }
 if (remove && (updateOnly || linkMode)) { process.stderr.write('error: --remove cannot be combined with --update or --link\n'); usage(2); }
+if (jsonOut && !doctor) { process.stderr.write('error: --json is only supported with --doctor\n'); usage(2); }
+if (doctor && (remove || updateOnly || linkMode || dry || status || withCg || withGuard)) {
+	process.stderr.write('error: --doctor cannot be combined with install, --status, or --remove flags\n');
+	usage(2);
+}
 
 function getHome() {
 	return process.env.HOME || process.env.USERPROFILE || os.homedir();
@@ -156,13 +177,26 @@ function isOwned(dir, expectedName) {
 	return lines.includes(`name: ${expectedName}`);
 }
 
+function checkStateReadable(filePath) {
+	if (!existsPath(filePath)) return { exists: false, readable: false };
+	try {
+		if (!fs.statSync(filePath).isFile()) return { exists: true, readable: false };
+		fs.accessSync(filePath, fs.constants.R_OK);
+		return { exists: true, readable: true };
+	} catch {
+		return { exists: true, readable: false };
+	}
+}
+
 let names;
 if (harness === 'all') {
 	names = [...ALL_HARNESSES];
 } else if (harness === 'auto') {
 	names = detectInstalledHarnesses();
-	console.log(`detected harnesses: ${names.length ? names.join(', ') : '(none)'}`);
-	if (names.length === 0) process.exit(0);
+	if (!doctor) {
+		console.log(`detected harnesses: ${names.length ? names.join(', ') : '(none)'}`);
+		if (names.length === 0) process.exit(0);
+	}
 } else {
 	names = [harness];
 }
@@ -170,7 +204,7 @@ if (harness === 'all') {
 const targets = [];
 for (const h of names) {
 	const t = path.join(baseFor(h), 'improvement-cycle');
-	if (!status) {
+	if (!status && !doctor) {
 		console.log(`${h} -> ${t}`);
 		if (h === 'claude') console.log('note: the Claude Code plugin also installs the read-only agents; see README');
 	}
@@ -225,31 +259,118 @@ function guardStatusTag(h) {
 	return '';
 }
 
+function inspectHarnessStatus(h) {
+	const base = baseFor(h);
+	const t = path.join(base, 'improvement-cycle');
+	const cg = path.join(base, 'cyclegoal');
+	const gTag = guardStatusTag(h);
+	const hasCg = existsPath(path.join(cg, 'SKILL.md'));
+	let label = 'not installed';
+	let healthy = gTag !== '+guard?';
+	if (existsPath(t)) {
+		if (isOwned(t, 'improvement-cycle')) {
+			const mode = isLink(t) ? 'linked' : 'installed';
+			const extras = [];
+			if (hasCg) extras.push('+cyclegoal');
+			if (gTag) extras.push(gTag);
+			label = extras.length ? `${mode} (${extras.join(', ')})` : mode;
+		} else if (isLink(t) && !fs.existsSync(t)) {
+			let linkTarget = '';
+			try { linkTarget = fs.readlinkSync(t); } catch {}
+			label = linkTarget ? `broken link (-> ${linkTarget})` : 'broken link';
+			healthy = false;
+		} else {
+			label = 'foreign (not improvement-cycle)';
+			healthy = false;
+		}
+	} else if (gTag) {
+		label = `not installed (${gTag})`;
+	}
+	return { harness: h, target: t, status: label, healthy, cyclegoal: hasCg, guardStatus: gTag };
+}
+
+function runDoctor() {
+	const nodeMajor = Number(String(process.versions.node || '').split('.')[0]);
+	const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 18;
+	let gitOk = false;
+	let gitVersion = null;
+	try {
+		gitVersion = execFileSync('git', ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 3000 }).trim();
+		gitOk = Boolean(gitVersion);
+	} catch {}
+	const shOnPath = hasCmd('sh');
+	const gitBashFound = process.platform === 'win32'
+		? [
+			path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'bin', 'sh.exe'),
+			path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'sh.exe'),
+		].some((p) => fs.existsSync(p))
+		: shOnPath;
+	const shDiag = {
+		ok: shOnPath,
+		status: shOnPath ? 'ok' : 'advisory',
+		gitBashFound,
+		note: shOnPath ? null : 'sh missing from PATH (audit-guard.sh disabled; Node installer and scripts work without sh)',
+	};
+
+	const harnesses = names.map(inspectHarnessStatus);
+	const mcpScript = path.join(repoRoot, 'scripts', 'backlog-mcp.mjs');
+	const scriptCheck = checkStateReadable(mcpScript);
+	const stateDir = path.join(seenProject ? path.resolve(project) : process.cwd(), 'docs', 'improvement');
+	const backlogCheck = checkStateReadable(path.join(stateDir, 'BACKLOG.md'));
+	const goalsCheck = checkStateReadable(path.join(stateDir, 'GOALS.md'));
+	const stateInitialized = existsPath(stateDir);
+	const ok = nodeOk
+		&& gitOk
+		&& scriptCheck.readable
+		&& !harnesses.some((x) => !x.healthy)
+		&& (!backlogCheck.exists || backlogCheck.readable)
+		&& (!goalsCheck.exists || goalsCheck.readable);
+
+	const report = {
+		ok,
+		platform: process.platform,
+		scope,
+		prereqs: {
+			node: { ok: nodeOk, version: process.versions.node },
+			git: { ok: gitOk, version: gitVersion },
+			sh: shDiag,
+		},
+		harnesses,
+		mcp: {
+			scriptExists: scriptCheck.exists && scriptCheck.readable,
+			scriptPath: mcpScript,
+			stateDir,
+			stateInitialized,
+			backlogExists: backlogCheck.exists,
+			backlogReadable: backlogCheck.readable,
+			goalsExists: goalsCheck.exists,
+			goalsReadable: goalsCheck.readable,
+		},
+	};
+
+	if (jsonOut) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		const hSummary = harnesses.length
+			? harnesses.map((x) => `${x.harness}=${x.status}`).join(', ')
+			: '(none detected)';
+		const stateSummary = !stateInitialized
+			? 'not initialized'
+			: `ready (BACKLOG=${backlogCheck.exists ? (backlogCheck.readable ? 'ok' : 'unreadable') : 'missing'}, GOALS=${goalsCheck.exists ? (goalsCheck.readable ? 'ok' : 'unreadable') : 'missing'})`;
+		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; audit-guard.sh disabled)'}`);
+		console.log(`harnesses (${scope}): ${hSummary}`);
+		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}`);
+		console.log(ok ? 'doctor: ok' : 'doctor: issues found');
+	}
+	process.exit(ok ? 0 : 1);
+}
+
+if (doctor) runDoctor();
+
 if (status) {
 	for (const h of names) {
-		const base = baseFor(h);
-		const t = path.join(base, 'improvement-cycle');
-		const cg = path.join(base, 'cyclegoal');
-		const gTag = guardStatusTag(h);
-		let st = 'not installed';
-		const extras = [];
-		if (existsPath(t)) {
-			if (isOwned(t, 'improvement-cycle')) {
-				const mode = isLink(t) ? 'linked' : 'installed';
-				if (existsPath(path.join(cg, 'SKILL.md'))) extras.push('+cyclegoal');
-				if (gTag) extras.push(gTag);
-				st = extras.length ? `${mode} (${extras.join(', ')})` : mode;
-			} else if (isLink(t) && !fs.existsSync(t)) {
-				let target = '';
-				try { target = fs.readlinkSync(t); } catch {}
-				st = target ? `broken link (-> ${target})` : 'broken link';
-			} else {
-				st = 'foreign (not improvement-cycle)';
-			}
-		} else if (gTag) {
-			st = `not installed (${gTag})`;
-		}
-		console.log(`${h.padEnd(12)} ${st.padEnd(28)} ${t}`);
+		const info = inspectHarnessStatus(h);
+		console.log(`${info.harness.padEnd(12)} ${info.status.padEnd(28)} ${info.target}`);
 	}
 	process.exit(0);
 }

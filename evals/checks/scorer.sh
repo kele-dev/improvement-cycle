@@ -7,12 +7,12 @@ fx_rc=$?
 [ "$fx_rc" -eq 0 ] && [ -d "$root/fixtures" ] || fx_rc=1
 check "scenario-fixtures" "$fx_rc" "evals/scenario-fixtures.sh failed to generate the S1-S9 fixture repos"
 
-# Benchmark scorer on the sample backlog (3 of 5 defects found, 3 of 4 rows relevant)
+# Benchmark scorer on the sample backlog (8 of 9 defects found, 8 of 9 rows relevant)
 bench=$(sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md 2>&1)
 bench_ok=0
-printf '%s\n' "$bench" | grep -qF 'RECALL 3/5' || bench_ok=1
-printf '%s\n' "$bench" | grep -qF 'PRECISION 3/4' || bench_ok=1
-check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 3/5 and PRECISION 3/4"
+printf '%s\n' "$bench" | grep -qF 'RECALL 8/9' || bench_ok=1
+printf '%s\n' "$bench" | grep -qF 'PRECISION 8/9' || bench_ok=1
+check "benchmark-scorer" "$bench_ok" "score-backlog.sh did not print RECALL 8/9 and PRECISION 8/9"
 
 # Scorer exits 1 when the answer key is missing
 sc_rc=0
@@ -25,7 +25,7 @@ fi
 
 # One backlog row satisfies only one expected row
 printf '%s\n' '| IC-001 | P1 | 4.0 | Stability | readFileSync and JSON.parse in handler | app.js:9 | S | proposed | 001 |' > "$root/one.md"
-if sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/5$'; then
+if sh evals/score-backlog.sh "$root/one.md" 2>/dev/null | grep -q '^RECALL 1/9$'; then
 	pass "scorer-one-to-one"
 else
 	fail "scorer-one-to-one" "score-backlog.sh let one row satisfy two expected rows"
@@ -43,8 +43,8 @@ fi
 
 # A known-true extra defect counts for precision, not for recall
 cp evals/fixture-defects/sample-backlog.md "$root/extras.md"
-printf '%s\n' '| IC-005 | P2 | 2.0 | UX & accessibility | No viewport meta tag | index.html:4 | S | proposed | 001 |' >> "$root/extras.md"
-if sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 3/5 PRECISION 4/5'; then
+printf '%s\n' '| IC-010 | P2 | 2.0 | DX/CI-CD/dependencies | Missing lockfile and CI pipeline | package.json:1 | S | proposed | 001 |' >> "$root/extras.md"
+if sh evals/score-backlog.sh "$root/extras.md" 2>/dev/null | tr '\n' ' ' | grep -q 'RECALL 8/9 PRECISION 9/10'; then
 	pass "scorer-extras"
 else
 	fail "scorer-extras" "score-backlog.sh did not count a known-true extra row as relevant"
@@ -53,7 +53,7 @@ fi
 # A keyword that appears only in the "; std:" tail of a row is not a hit
 printf '%s
 ' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; std: none: judgement sql inject; goal: none | S | proposed | 001 |' > "$root/tail.md"
-if sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/5$'; then
+if sh evals/score-backlog.sh "$root/tail.md" 2>/dev/null | grep -q '^RECALL 0/9$'; then
 	pass "scorer-std-tail"
 else
 	fail "scorer-std-tail" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
