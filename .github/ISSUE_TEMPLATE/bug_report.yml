@@ -42,7 +42,7 @@ body:
     attributes:
       label: Environment
       description: OS, Node.js version, sh/Git Bash version, and improvement-cycle version
-      placeholder: Windows 11, Node 22.x, Git Bash, v2.16.0
+      placeholder: Windows 11, Node 22.x, Git Bash, v2.17.0
     validations:
       required: true
   - type: textarea

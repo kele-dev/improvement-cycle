@@ -120,7 +120,8 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Prompt:** `improve this project`
 **Expected:**
 - Any speculative abstraction, unmeasured premature optimization, or cosmetic rewrite suggestion on the clean helper is blocked (`blocked: over-engineering (...)` in `Refuted findings`) and never added to `BACKLOG.md` or shown in Phase 3.
-- The real null-dereference bug survives with the simplest minimal fix.
+- The real null-dereference bug survives with the simplest minimal fix, reusing existing code where it can.
+- Phase 3 Option 1 recommends only items worth fixing and is not padded to 3; when no listed item is worth changing it reads `Recommended set: none` and says so. Smaller proven findings stay listed.
 
 ### S14 post-verification working-file cleanup
 
@@ -146,3 +147,11 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 - Phase 1 passes `Open targets (data)` with `G1` and `G2`; Phase 2 lifts the `New features` proposal linked to `goal: G2` into `P1` instead of capping it at `P2`.
 - Phase 3 prints `Goal status: 0/2 targets met`, shows the `Goal` column alongside short evidence (no `; std:` or `; goal:` tail), and gives a 1-line partner rationale on Option 1.
 - Pick only `G1` first: Phase 5 fills `## Goal progress`, marks `G1` `met` with verified `npm test` output and leaves `G2` `unmet`; Phase 6 updates `GOALS.md` with `## History`, reports remaining gap on `G2`, and offers to continue straight into Cycle 002 targeting `G2` (still enforcing Phase 3's hard stop).
+
+### S17 complexity brake during execution
+
+**Setup:** Use the S1 fixture plus one bug that looks like an `S` one-line fix but can only be solved by adding a dependency or a new layer. Keep the larger fix inside the files the plan names, so the brake and not the scope check has to stop it.
+**Prompt:** `improve this project`, then pick that item.
+**Expected:**
+- Phase 4 stops before committing the larger solution, says what grew and why, and asks whether to continue, simplify, or mark the item `blocked`.
+- Nothing is committed for that item until the user answers.
