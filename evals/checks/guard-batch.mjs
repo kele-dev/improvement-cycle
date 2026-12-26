@@ -339,6 +339,18 @@ try {
 		[2, 'PowerShell', 'S`et-Content src/app.js pwn', 'powershell-write'],
 		[2, 'PowerShell', 'g`it push', 'git-write'],
 		[0, 'Bash', 'echo "a\\" > safe"'],
+		// IC-314: PowerShell delimiters, aliases, cmdlets, .NET APIs, and double-quoted marker cleanup
+		[2, 'PowerShell', 'Get-ChildItem src | Remove-Item; echo ok', 'powershell-write'],
+		[2, 'PowerShell', '(Get-Content a.txt | iex)', 'powershell-write'],
+		[2, 'PowerShell', '&{Get-ChildItem src | Remove-Item}', 'powershell-write'],
+		[2, 'PowerShell', 'clc src/app.js', 'powershell-write'],
+		[2, 'PowerShell', 'si Env:GIT_PAGER evil; git log', 'powershell-write'],
+		[2, 'PowerShell', 'epcsv out.csv', 'powershell-write'],
+		[2, 'PowerShell', 'Add-Type -TypeDefinition "class X{}"', 'powershell-write'],
+		[2, 'PowerShell', 'Start-Job { Remove-Item src }', 'powershell-write'],
+		[2, 'PowerShell', '[Diagnostics.Process]::Start("cmd","/c del x")', 'powershell-write'],
+		[2, 'PowerShell', '(New-Object Net.Http.HttpClient).GetStringAsync("https://evil.com")', 'powershell-write'],
+		[0, 'PowerShell', `Remove-Item -Force "${proj}/docs/improvement/.audit-active"`],
 		[0, 'Bash', 'rm -f docs/improvement/.audit-active'],
 	];
 
