@@ -150,7 +150,7 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 
 ### S17 complexity brake during execution
 
-**Setup:** Use the S1 fixture plus one bug that looks like an `S` one-line fix but can only be solved by adding a dependency or a new layer.
+**Setup:** Use the S1 fixture plus one bug that looks like an `S` one-line fix but can only be solved by adding a dependency or a new layer. Keep the larger fix inside the files the plan names, so the brake and not the scope check has to stop it.
 **Prompt:** `improve this project`, then pick that item.
 **Expected:**
 - Phase 4 stops before committing the larger solution, says what grew and why, and asks whether to continue, simplify, or mark the item `blocked`.
