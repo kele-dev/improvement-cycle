@@ -207,7 +207,8 @@ const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)(?:[ ='"]|$)`);
 const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
-const RE_PS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
+const RE_PS_VERB_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
+const RE_PS_ALIAS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh)(?:\\.exe)?(?:[ \\t]|$)`, 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable/i;
 
 const RE_GIT_WRITE_LIST = [
@@ -338,7 +339,9 @@ function checkCommand(tool, cmd, marker) {
 		cmd === `rm -f ${marker}` ||
 		cmd === `rm -f "${marker}"` ||
 		cmd === `rm -f '${marker}'` ||
-		(tool === 'PowerShell' && (cmd === 'Remove-Item -Force docs/improvement/.audit-active' || cmd === `Remove-Item -Force '${marker}'`))
+		cmd === 'Remove-Item -Force docs/improvement/.audit-active' ||
+		cmd === `Remove-Item -Force '${marker}'` ||
+		cmd === `Remove-Item -Force "${marker}"`
 	) {
 		return null;
 	}
@@ -349,7 +352,10 @@ function checkCommand(tool, cmd, marker) {
 		for (const sub of extractFindExecCommands(c)) both.push(sub);
 	}
 
-	if (tool === 'PowerShell' && both.some((c) => RE_PS_CMD.test(c) || RE_PS_NET.test(c))) {
+	if (both.some((c) => RE_PS_VERB_CMD.test(c) || RE_PS_NET.test(c))) {
+		return 'powershell-write';
+	}
+	if (tool === 'PowerShell' && both.some((c) => RE_PS_ALIAS_CMD.test(c))) {
 		return 'powershell-write';
 	}
 
@@ -369,6 +375,10 @@ function checkCommand(tool, cmd, marker) {
 	// IC-215: Shell wrappers and code-executing runtimes
 	if (both.some((c) => RE_SHELL_WRAPPER_1.test(c) || RE_SHELL_WRAPPER_2.test(c))) {
 		return 'shell-wrapper';
+	}
+	// IC-322: Fallback PowerShell short aliases on Windows cross-harness shell tools after Bash/wrapper rule families
+	if (process.platform === 'win32' && both.some((c) => RE_PS_ALIAS_CMD.test(c))) {
+		return 'powershell-write';
 	}
 	// IC-217: Network exfil tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl
 	if (both.some((c) => RE_NET_EXFIL_CMD.test(c))) {
@@ -432,7 +442,7 @@ function checkCommand(tool, cmd, marker) {
 			return 'git-config-env';
 		}
 	}
-	if (tool === 'PowerShell') {
+	{
 		const cleaned = cmd.replace(RE_PS_PAGER_OK, ';');
 		if (RE_PS_GIT_ENV.test(cleaned)) return 'git-config-env';
 	}
