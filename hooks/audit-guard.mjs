@@ -31,11 +31,14 @@ function makeNotice(msg) {
 
 const SHELL_TOOLS = new Set([
 	'bash', 'shell', 'run_shell_command', 'exec_command', 'terminal', 'run_command', 'beforeshellexecution',
+	'shell_command', 'execute', 'run_commands',
 ]);
 const READ_ONLY_TOOLS = new Set([
 	'read', 'grep', 'glob', 'ls', 'view', 'webfetch', 'websearch', 'toolsearch',
 	'taskoutput', 'todoread', 'listmcpresourcestool', 'readmcpresourcetool', 'askuserquestion',
 	'read_file', 'search_web',
+	'grep_search', 'list_directory', 'read_many_files', 'google_web_search', 'web_fetch',
+	'ask_user', 'request_user_input', 'ask_question', 'askquestions',
 ]);
 
 function normalizeTool(rawTool, hookEvent, hasCmd, hasFile) {

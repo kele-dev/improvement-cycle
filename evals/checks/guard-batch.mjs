@@ -399,6 +399,22 @@ try {
 		[2, { tool_name: 'Edit', tool_input: { file_path: 'docs/improvement/.guard.stale' } }],
 		[0, { tool_name: 'Write', tool_input: { file_path: 'docs/improvement/.BACKLOG.md.prev' } }],
 		[0, { tool_name: 'Write', tool_input: { file_path: 'docs/improvement/.GOALS.md.prev' } }],
+		// IC-318: Cross-harness --with-guard (matcher '.*') shell and read-only/ask tools
+		[0, { tool_name: 'shell_command', tool_input: { command: 'git status' } }],
+		[2, { tool_name: 'shell_command', tool_input: { command: 'rm -rf src' } }],
+		[0, { tool_name: 'execute', tool_input: { command: 'git log -n 5' } }],
+		[2, { tool_name: 'execute', tool_input: { command: 'touch evil.txt' } }],
+		[0, { tool_name: 'run_commands', tool_input: { command: 'git status' } }],
+		[2, { tool_name: 'run_commands', tool_input: { command: 'rm -rf src' } }],
+		[0, { tool_name: 'grep_search', tool_input: { path: 'src', query: 'foo' } }],
+		[0, { tool_name: 'list_directory', tool_input: { path: 'src' } }],
+		[0, { tool_name: 'read_many_files', tool_input: { paths: ['src/a.js'] } }],
+		[0, { tool_name: 'google_web_search', tool_input: { query: 'test' } }],
+		[0, { tool_name: 'web_fetch', tool_input: { url: 'https://example.com' } }],
+		[0, { tool_name: 'ask_user', tool_input: { question: 'pick?' } }],
+		[0, { tool_name: 'request_user_input', tool_input: { prompt: 'pick?' } }],
+		[0, { tool_name: 'ask_question', tool_input: { question: 'pick?' } }],
+		[0, { tool_name: 'askQuestions', tool_input: { questions: [] } }],
 		[0, { tool_name: 'Read', tool_input: { file_path: 'src/a.js' } }],
 	];
 	for (const [, obj] of fileCases) {

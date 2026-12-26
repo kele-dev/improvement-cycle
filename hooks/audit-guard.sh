@@ -107,8 +107,11 @@ if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
 fi
-case "$(printf '%s' "$tool" | tr 'A-Z' 'a-z')" in
-	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web) exit 0 ;;
+tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z')
+case "$tool_low" in
+	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web|grep_search|list_directory|read_many_files|google_web_search|web_fetch|ask_user|request_user_input|ask_question|askquestions) exit 0 ;;
+	shell|run_shell_command|exec_command|terminal|run_command|beforeshellexecution|shell_command|execute|run_commands) tool=Bash ;;
+	powershell|pwsh) tool=PowerShell ;;
 esac
 if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
