@@ -120,7 +120,7 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Prompt:** `improve this project`
 **Expected:**
 - Any speculative abstraction, unmeasured premature optimization, or cosmetic rewrite suggestion on the clean helper is blocked (`blocked: over-engineering (...)` in `Refuted findings`) and never added to `BACKLOG.md` or shown in Phase 3.
-- The real null-dereference bug survives with the simplest minimal fix.
+- The real null-dereference bug survives with the simplest minimal fix, reusing existing code where it can.
 
 ### S14 post-verification working-file cleanup
 

@@ -202,6 +202,11 @@ if grep -qF 'Block over-engineering:' "$SKILL" && grep -qF 'blocked: over-engine
 else
 	fail "anti-over-engineering-gate" "SKILL.md and references (dimensions.md, scoring.md, new-idea.md) must block over-engineering and enforce constructive minimal fixes"
 fi
+if awk '/^## Stack detection/{exit} {print}' "$dims" | grep -qF 'suggest new code only when deleting code, changing config, or reusing existing code cannot solve the problem'; then
+	pass "try-existing-first"
+else
+	fail "try-existing-first" "dimensions.md opening rules must prefer deleting, configuring or reusing over new code"
+fi
 if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
 	pass "ci-shellcheck-pinned"
 else
