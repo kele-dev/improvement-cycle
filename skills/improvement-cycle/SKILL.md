@@ -135,7 +135,7 @@ EXIT: user chose items (or chose none / `audit-only` -> phase 6).
 
 Follow `references/execution-and-verify.md`:
 1. Branch `improve/cycle-NNN` from HEAD (ask first if dirty beyond state or non-git).
-2. Execute picked items one by one (dependencies first, then priority; first slice only for `proposal` rows with `record:`): declare `Scope:` and pre-existing untracked files, confirm a brief mini-plan for `L` / >5-file items, then use an orchestration/TDD/debugging skill or failing-check-first.
+2. Execute picked items one by one (dependencies first, then priority; first slice only for `proposal` rows with `record:`): declare `Scope:` and pre-existing untracked files, confirm a brief mini-plan for `L` / >5-file items, then use an orchestration/TDD/debugging skill or failing-check-first. Stop and ask when a solution grows more complex than planned.
 3. Verify must pass before commit. Once verified complete, delete item working leftovers (per-path, never `git clean`, never pre-existing/deliverable/`<state>` files). Check `git diff --name-only` and `git status --short` against `Scope:`, commit only that item (`improve(<dimension>): <title>`), and record hash + functional `Guard:`.
 4. Never push, open PRs, merge, or deploy without explicit user approval.
 
