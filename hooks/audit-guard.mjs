@@ -219,14 +219,14 @@ const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)(?:[ ='"]|$)`);
-const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
+const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
 const RE_PS_VERB_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource)(?:\\.exe)?(?:[ \\t;&|)(}]|$)`, 'i');
 const RE_PS_ALIAS_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh|clc|cli|clp|si|sp|rp|epcsv|sal|nal|sajb)(?:\\.exe)?(?:[ \\t;&|)(}]|$)`, 'i');
 const RE_PS_NET = /\[(?:System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable|\[(?:System\.)?Diagnostics\.Process\]::|ProcessStartInfo|HttpClient|WebRequest|TcpClient|Net\.Dns|FileInfo|DirectoryInfo/i;
 
 const RE_GIT_WRITE_LIST = [
-	new RegExp(`${GITOPT}(?:commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)(?: |$)`),
+	new RegExp(`${GITOPT}(?:commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch|clone|checkout-index|maintenance|read-tree|repack|pack-refs|fast-import|send-email)(?: |$)`),
 	new RegExp(`${GITOPT}branch(?: +[^;&|]*)? +(?:-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)(?: |=|$)`),
 	new RegExp(`${GITOPT}remote +(?:add|remove|rm|rename|set-url|set-head|set-branches|prune|update)(?: |$)`),
 	new RegExp(`${GITOPT}(?:update-index|bundle +create|notes(?: +--ref[= ][^ ]+)? +(?:add|append|copy|edit|merge|remove|prune)|reflog +(?:expire|delete)|sparse-checkout +(?:init|set|add|reapply|disable)|bisect +(?:start|bad|good|new|old|skip|reset|replay|run)|replace +(?:[^-;&| ][^ ;&|]*|-[dgef]|--(?:delete|edit|graft|force|convert-graft-file)))(?: |$)`),

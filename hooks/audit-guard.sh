@@ -192,7 +192,7 @@ pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
-gitopt="${cmdpos}"'git(\.exe)?( +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
+gitopt="${cmdpos}"'git(\.exe)?( +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
 	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
 FEXEC:/g' | sed -n -E 's/^FEXEC://p' | sed -E -e 's/[[:space:]]+(\\;|[+])([[:space:]]|$).*//' -e 's/[[:space:]]*(;|&&|\|\|).*//')
@@ -210,7 +210,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}pip3? +install( |\$)" \
 	-e "${cmdpos}(cargo|go) +(install|add|get)( |\$)" \
 	-e "${cmdpos}(gem|composer|brew|apt|apt-get) +(install|require)( |\$)" \
-	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch)( |\$)" \
+	-e "${gitopt}(commit|push|reset|checkout|switch|rebase|merge|stash|clean|apply|am|cherry-pick|revert|tag|rm|mv|restore|add|update-ref|worktree|pull|fetch|gc|init|submodule|symbolic-ref|prune|filter-branch|clone|checkout-index|maintenance|read-tree|repack|pack-refs|fast-import|send-email)( |\$)" \
 	-e "${gitopt}branch( +[^;&|]*)? +(-[dDmMcCfu]|--delete|--move|--copy|--set-upstream-to|--force|--unset-upstream|--edit-description)( |=|\$)" \
 	-e "${gitopt}remote +(add|remove|rm|rename|set-url|set-head|set-branches|prune|update)( |\$)" \
 	-e "${gitopt}(update-index|bundle +create|notes( +--ref[= ][^ ]+)? +(add|append|copy|edit|merge|remove|prune)|reflog +(expire|delete)|sparse-checkout +(init|set|add|reapply|disable)|bisect +(start|bad|good|new|old|skip|reset|replay|run)|replace +([^-;&| ][^ ;&|]*|-[dgef]|--(delete|edit|graft|force|convert-graft-file)))( |\$)" \
