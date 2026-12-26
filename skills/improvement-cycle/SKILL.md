@@ -125,6 +125,7 @@ EXIT: `BACKLOG.md` updated, open items scored, no project code touched.
    - List open P0 IDs outside FOCUS if any, and always surface prompt-injection findings.
 2. In `audit-only` mode: skip picks, note why none were picked, remove `<state>/.audit-active`, jump to phase 6. Otherwise ask (multi-select):
    - Option 1: `"Recommended set: <IDs>"` — open ticked `DASHBOARD.md` IDs (highest priority first, say so) or 3–5 balanced high-priority IDs favoring open `P0` safety then `G#`-unblocking items and Next-cycle candidates; cap at 5 (or `max N items`), naming cut ticked IDs, with a 1-sentence partner rationale stating how this batch advances open target(s) toward `met`.
+   - Never pad the set to reach 3: recommend fewer, or `"Recommended set: none"` and say plainly that nothing is worth changing now (never while a `P0` is open). This narrows the recommendation, not the audit: every proven finding stays listed and pickable.
    - Options 2–4: next highest individual items (`Other` accepts any IDs).
 3. **STOP.** Make no edits outside `<state>` until user answers (answer detail questions without editing).
 4. Mark picked items `picked`, unpicked top-10 `deferred` (`Blocked / deferred`), and declined/confirmed `- [-]` items `rejected`. On any rejection, ask one optional reason (`wrong`, `won't fix`, `duplicate`, or `not now` -> `deferred`), record in `Blocked / deferred`, and for `wrong`/`won't fix` offer one scoped `<state>/MEMORIES.md` row per `templates/memories.md` (written only on yes). Remove `<state>/.audit-active`.
@@ -135,7 +136,7 @@ EXIT: user chose items (or chose none / `audit-only` -> phase 6).
 
 Follow `references/execution-and-verify.md`:
 1. Branch `improve/cycle-NNN` from HEAD (ask first if dirty beyond state or non-git).
-2. Execute picked items one by one (dependencies first, then priority; first slice only for `proposal` rows with `record:`): declare `Scope:` and pre-existing untracked files, confirm a brief mini-plan for `L` / >5-file items, then use an orchestration/TDD/debugging skill or failing-check-first.
+2. Execute picked items one by one (dependencies first, then priority; first slice only for `proposal` rows with `record:`): declare `Scope:` and pre-existing untracked files, confirm a brief mini-plan for `L` / >5-file items, then use an orchestration/TDD/debugging skill or failing-check-first. Stop and ask when a solution grows more complex than planned.
 3. Verify must pass before commit. Once verified complete, delete item working leftovers (per-path, never `git clean`, never pre-existing/deliverable/`<state>` files). Check `git diff --name-only` and `git status --short` against `Scope:`, commit only that item (`improve(<dimension>): <title>`), and record hash + functional `Guard:`.
 4. Never push, open PRs, merge, or deploy without explicit user approval.
 
