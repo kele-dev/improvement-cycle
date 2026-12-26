@@ -157,14 +157,28 @@ function stripCommandQuotes(cmd) {
 	return out;
 }
 
+// Strip PowerShell backtick escapes before command-name matching (copied variant; never replaces original cmd).
+function stripPsBackticks(cmd) {
+	return cmd.replace(/`([A-Za-z0-9_.-])/g, '$1');
+}
+
 // Blank quoted segments to detect unquoted redirects.
 // keepDouble=true blanks only single quotes (to detect redirects inside double-quoted $(...) or backticks).
-function stripQuotedForRedirect(cmd, keepDouble = false) {
+function stripQuotedForRedirect(cmd, keepDouble = false, isPowerShell = false) {
 	let out = '';
 	let quote = null;
 	for (let i = 0; i < cmd.length; i++) {
 		const ch = cmd[i];
-		if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
+		if (isPowerShell) {
+			if (ch === '`' && quote !== "'" && i + 1 < cmd.length) {
+				const next = cmd[i + 1];
+				if (next === '`' || next === '"') {
+					out += quote ? (quote === '"' && keepDouble ? ch + next : '') : 'E';
+					i++;
+					continue;
+				}
+			}
+		} else if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
 			const next = cmd[i + 1];
 			if (next === '\\' || next === '"') {
 				out += quote ? '' : 'E';
@@ -348,6 +362,12 @@ function checkCommand(tool, cmd, marker) {
 
 	const cmdu = stripCommandQuotes(cmd);
 	const both = cmdu === cmd ? [cmd] : [cmd, cmdu];
+	if ((tool === 'PowerShell' || process.platform === 'win32') && cmd.includes('`')) {
+		const psUnbt = stripPsBackticks(cmd);
+		if (!both.includes(psUnbt)) both.push(psUnbt);
+		const psUnbtq = stripCommandQuotes(psUnbt);
+		if (!both.includes(psUnbtq)) both.push(psUnbtq);
+	}
 	for (const c of [...both]) {
 		for (const sub of extractFindExecCommands(c)) both.push(sub);
 	}
@@ -481,13 +501,14 @@ function checkCommand(tool, cmd, marker) {
 	}
 	// Redirect checks
 	if (cmd.includes('>')) {
-		const nulRe = tool === 'PowerShell'
+		const isPs = tool === 'PowerShell';
+		const nulRe = isPs
 			? /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+|\$null(?:[ \t;|)}]|$))/g
 			: /&?[0-9]*>>?[ \t]*(?:\/dev\/null|&[0-9-]+)/g;
-		const rest = stripQuotedForRedirect(cmd, false).replace(nulRe, '');
+		const rest = stripQuotedForRedirect(cmd, false, isPs).replace(nulRe, '');
 		if (rest.includes('>')) return 'redirect';
-		if (cmd.includes('$(') || cmd.includes('`')) {
-			const rest2 = stripQuotedForRedirect(cmd, true).replace(nulRe, '');
+		if (cmd.includes('$(') || (!isPs && cmd.includes('`'))) {
+			const rest2 = stripQuotedForRedirect(cmd, true, isPs).replace(nulRe, '');
 			if (rest2.includes('>')) return 'redirect-in-substitution';
 		}
 	}

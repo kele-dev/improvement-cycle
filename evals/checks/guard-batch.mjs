@@ -333,6 +333,12 @@ try {
 		[0, 'PowerShell', 'Test-Path x'],
 		[0, 'PowerShell', 'Remove-Item -Force docs/improvement/.audit-active'],
 		[2, 'PowerShell', '$f=1; echo x >$nullx'],
+		// IC-313: PowerShell quote-escape (\") and backtick-escape parser parity
+		[2, 'PowerShell', 'echo "a\\" > pwn.txt; echo "b"', 'redirect'],
+		[0, 'PowerShell', 'echo "a`" > safe"'],
+		[2, 'PowerShell', 'S`et-Content src/app.js pwn', 'powershell-write'],
+		[2, 'PowerShell', 'g`it push', 'git-write'],
+		[0, 'Bash', 'echo "a\\" > safe"'],
 		[0, 'Bash', 'rm -f docs/improvement/.audit-active'],
 	];
 

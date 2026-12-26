@@ -173,6 +173,15 @@ psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnviron
 cmdboth=$cmd
 [ "$cmdu" = "$cmd" ] || cmdboth="$cmd
 $cmdu"
+if [ "$tool" = PowerShell ]; then
+	case $cmd in
+		*'`'*)
+			psunbt=$(printf '%s\n' "$cmdboth" | sed -E 's/`([A-Za-z0-9_.-])/\1/g')
+			[ "$psunbt" = "$cmdboth" ] || cmdboth="$cmdboth
+$psunbt"
+			;;
+	esac
+fi
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
@@ -319,7 +328,13 @@ nul='/dev/null|&[0-9-]+'
 # Without > there is no redirect, so the redirect checks below are skipped.
 noredir=""; case $cmd in *'>'*) ;; *) noredir=1 ;; esac
 # Apostrophes inside double quotes do not start a single-quoted string: drop them first.
-[ -n "${noredir:-}" ] || cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\\1\"\\3/" -e 'ta')
+if [ -z "${noredir:-}" ]; then
+	if [ "$tool" = PowerShell ]; then
+		cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/``/B/g' -e 's/`"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta')
+	else
+		cmdq=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta')
+	fi
+fi
 if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	rest=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e 's/"[^"]*"/Q/g' -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 	case $rest in
@@ -328,14 +343,17 @@ if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 fi
 # Inside double quotes $(...) and backticks still run, so look for > there too (only single quotes blanked).
 if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
+	subredir=0
 	case $cmd in
-	*'$('* | *'`'*)
+		*'$('*) subredir=1 ;;
+		*'`'*) [ "$tool" = PowerShell ] || subredir=1 ;;
+	esac
+	if [ "$subredir" -eq 1 ]; then
 		rest2=$(printf '%s\n' "$cmdq" | sed -E -e "s/'[^']*'/Q/g" -e "s#&?[0-9]*>>?[[:space:]]*($nul)##g")
 		case $rest2 in
 		*">"*) deny_by redirect-in-substitution ;;
 		esac
-		;;
-	esac
+	fi
 fi
 if [ "$deny" -eq 1 ]; then
 	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
