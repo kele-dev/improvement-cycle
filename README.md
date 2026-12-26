@@ -152,7 +152,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 - POSIX shell (Git Bash on Windows) for evidence commands and install.sh
 - `sh` on the PATH of the agent harness for the audit guard hook (`hooks/hooks.json` runs `sh hooks/audit-guard.sh`; on Windows this is the Git Bash `sh`). If `sh` is missing, the guard hook does not run, nothing is blocked during the audit, and read-only audit rests on the skill's rules only.
-- Check them with `sh scripts/check-prereqs.sh` (read-only; names a missing git or a Node older than 18, and notes the Windows shell in use)
+- Check them with `node scripts/install.mjs --doctor` (cross-OS native Node check without requiring POSIX `sh`: verifies Node 18+, `git`, optional `sh`, installed skills, guard hooks, and MCP/state readiness; pass `--json` for machine output) or `sh scripts/check-prereqs.sh` (read-only POSIX shell check; names a missing git or a Node older than 18, and notes the Windows shell in use)
 - Optional: an orchestrator skill for item execution
 
 ## Utility scripts (Node 18+, zero dependencies)
