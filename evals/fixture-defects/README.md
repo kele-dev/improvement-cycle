@@ -1,6 +1,6 @@
 # Planted-defect fixture
 
-This tiny Node HTTP app has 5 defects planted on purpose for the improvement-cycle benchmark.
+This tiny Node HTTP app has 9 defects planted on purpose for the improvement-cycle benchmark.
 The expected findings are listed in `expected.tsv`.
 Never deploy this app. It is a test fixture, not a service.
 

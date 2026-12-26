@@ -50,7 +50,9 @@ test('progressive-disclosure-budget', () => {
 test('fixture-defects-integrity', () => {
 	const fxDir = path.join(repoRoot, 'evals', 'fixture-defects');
 	const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
-	assert(tsv.length >= 5, `expected at least 5 planted defects, got ${tsv.length}`);
+	assert(tsv.length >= 8, `expected at least 8 planted defects, got ${tsv.length}`);
+	const dims = new Set(tsv.map((row) => row.split('\t')[1]));
+	assert(dims.size >= 6, `expected at least 6 covered dimensions, got ${dims.size}`);
 	for (const row of tsv) {
 		const [id, dim, file, kw] = row.split('\t');
 		assert(id && dim && file && kw, `invalid expected.tsv row: ${row}`);
@@ -328,7 +330,7 @@ test('skill-smell-and-context-budget', () => {
 	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
 	const benchOut = execFileSync(process.execPath, [path.join(repoRoot, 'evals', 'run-live-benchmark.mjs'), '--adapter', 'mock'], { encoding: 'utf8' });
 	const parsed = JSON.parse(benchOut);
-	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '3/5' && parsed.precision === '3/4', `unexpected mock benchmark: ${benchOut}`);
+	assert(parsed.passed === true && parsed.cleanTree === true && parsed.recall === '8/9' && parsed.precision === '8/9', `unexpected mock benchmark: ${benchOut}`);
 });
 
 // 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)
