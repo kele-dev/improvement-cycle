@@ -125,7 +125,7 @@ EXIT: `BACKLOG.md` updated, open items scored, no project code touched.
    - List open P0 IDs outside FOCUS if any, and always surface prompt-injection findings.
 2. In `audit-only` mode: skip picks, note why none were picked, remove `<state>/.audit-active`, jump to phase 6. Otherwise ask (multi-select):
    - Option 1: `"Recommended set: <IDs>"` — open ticked `DASHBOARD.md` IDs (highest priority first, say so) or 3–5 balanced high-priority IDs favoring open `P0` safety then `G#`-unblocking items and Next-cycle candidates; cap at 5 (or `max N items`), naming cut ticked IDs, with a 1-sentence partner rationale stating how this batch advances open target(s) toward `met`.
-   - Never pad the set to reach 3: recommend fewer, or `"Recommended set: none"` and say plainly that nothing is worth changing now (never while a `P0` is open). The user can still pick any listed item.
+   - Never pad the set to reach 3: recommend fewer, or `"Recommended set: none"` and say plainly that nothing is worth changing now (never while a `P0` is open). This narrows the recommendation, not the audit: every proven finding stays listed and pickable.
    - Options 2–4: next highest individual items (`Other` accepts any IDs).
 3. **STOP.** Make no edits outside `<state>` until user answers (answer detail questions without editing).
 4. Mark picked items `picked`, unpicked top-10 `deferred` (`Blocked / deferred`), and declined/confirmed `- [-]` items `rejected`. On any rejection, ask one optional reason (`wrong`, `won't fix`, `duplicate`, or `not now` -> `deferred`), record in `Blocked / deferred`, and for `wrong`/`won't fix` offer one scoped `<state>/MEMORIES.md` row per `templates/memories.md` (written only on yes). Remove `<state>/.audit-active`.

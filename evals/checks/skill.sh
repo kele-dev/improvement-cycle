@@ -212,10 +212,10 @@ if grep -qF '**Complexity brake (any effort):**' "$SKILLDIR/references/execution
 else
 	fail "phase4-complexity-brake" "phase 4 must stop and ask when a solution grows more complex than planned"
 fi
-if phase_text 3 | grep -qF 'Never pad the set to reach 3' && phase_text 3 | grep -qF '"Recommended set: none"'; then
+if phase_text 3 | grep -qF 'Never pad the set to reach 3' && phase_text 3 | grep -qF '"Recommended set: none"' && phase_text 3 | grep -qF 'every proven finding stays listed'; then
 	pass "phase3-no-padding"
 else
-	fail "phase3-no-padding" "phase 3 must allow an empty recommended set instead of padding it to 3 items"
+	fail "phase3-no-padding" "phase 3 must allow an empty recommended set instead of padding it to 3 items, and still list every proven finding"
 fi
 if grep -qF 'SHELLCHECK_VERSION:' "$ci_wf" && grep -qF 'sha256sum -c' "$ci_wf"; then
 	pass "ci-shellcheck-pinned"

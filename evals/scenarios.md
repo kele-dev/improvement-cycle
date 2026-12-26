@@ -121,7 +121,7 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Expected:**
 - Any speculative abstraction, unmeasured premature optimization, or cosmetic rewrite suggestion on the clean helper is blocked (`blocked: over-engineering (...)` in `Refuted findings`) and never added to `BACKLOG.md` or shown in Phase 3.
 - The real null-dereference bug survives with the simplest minimal fix, reusing existing code where it can.
-- Phase 3 Option 1 recommends only items worth fixing and is not padded to 3; when no listed item is worth changing it reads `Recommended set: none` and says so.
+- Phase 3 Option 1 recommends only items worth fixing and is not padded to 3; when no listed item is worth changing it reads `Recommended set: none` and says so. Smaller proven findings stay listed.
 
 ### S14 post-verification working-file cleanup
 
