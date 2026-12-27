@@ -664,6 +664,25 @@ try {
 		fails++;
 	}
 
+	// IC-344: Direct node hook execution on Windows uses backslash marker path and allows backslash Remove-Item cleanup
+	const [winRmSq, winRmDq, winRmExtra, winPsBlock] = runBatch([
+		{ payload: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: "Remove-Item -Force 'C:\\winproj\\docs\\improvement\\.audit-active'" } }), projDir: 'C:\\winproj', fsMarker: marker },
+		{ payload: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'Remove-Item -Force "C:\\winproj\\docs\\improvement\\.audit-active"' } }), projDir: 'C:\\winproj', fsMarker: marker },
+		{ payload: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: "Remove-Item -Force 'C:\\winproj\\docs\\improvement\\.audit-active' other.txt" } }), projDir: 'C:\\winproj', fsMarker: marker },
+		{ payload: JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'Set-Content f x' } }), projDir: 'C:\\winproj', fsMarker: marker },
+	]);
+	if (
+		winRmSq.code !== 0
+		|| winRmDq.code !== 0
+		|| winRmExtra.code !== 2
+		|| winPsBlock.code !== 2
+		|| !winPsBlock.stderr.includes("Remove-Item -Force 'C:\\winproj\\docs\\improvement\\.audit-active'")
+		|| winPsBlock.stderr.includes('C:\\winproj/docs')
+	) {
+		console.error(`  guard-batch FAIL [IC-344 win-marker]: codes=${winRmSq.code},${winRmDq.code},${winRmExtra.code},${winPsBlock.code} stderr=${winPsBlock.stderr}`);
+		fails++;
+	}
+
 	// Marker absent -> allow everything
 	fs.rmSync(marker, { force: true });
 	const [offRes] = runBatch([{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), projDir: proj }]);
@@ -673,7 +692,7 @@ try {
 	}
 
 	if (fails === 0) {
-		console.log(`guard-batch: ${reqs.length + 8 + symlinkChecked} cases OK in ${dt}ms`);
+		console.log(`guard-batch: ${reqs.length + 12 + symlinkChecked} cases OK in ${dt}ms`);
 	}
 } finally {
 	cleanup();

@@ -354,17 +354,37 @@ function isSafeCurl(cmd) {
 	return true;
 }
 
-function checkCommand(tool, cmd, marker) {
+function isExactMarkerRemoval(cmd, marker, fsMarker) {
+	const candidates = new Set([
+		'docs/improvement/.audit-active',
+		'docs\\improvement\\.audit-active',
+	]);
+	for (const p of [marker, fsMarker]) {
+		if (!p) continue;
+		candidates.add(p);
+		candidates.add(p.replace(/\//g, '\\'));
+		candidates.add(p.replace(/\\/g, '/'));
+		candidates.add(p.replace(/[\\/]docs[\\/]improvement[\\/]\.audit-active$/, '/docs/improvement/.audit-active'));
+		candidates.add(p.replace(/[\\/]docs[\\/]improvement[\\/]\.audit-active$/, '\\docs\\improvement\\.audit-active'));
+	}
+	for (const c of candidates) {
+		if (
+			cmd === `rm -f ${c}` ||
+			cmd === `rm -f "${c}"` ||
+			cmd === `rm -f '${c}'` ||
+			cmd === `Remove-Item -Force ${c}` ||
+			cmd === `Remove-Item -Force '${c}'` ||
+			cmd === `Remove-Item -Force "${c}"`
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function checkCommand(tool, cmd, marker, fsMarker) {
 	// Exact marker removal allowlist
-	if (
-		cmd === 'rm -f docs/improvement/.audit-active' ||
-		cmd === `rm -f ${marker}` ||
-		cmd === `rm -f "${marker}"` ||
-		cmd === `rm -f '${marker}'` ||
-		cmd === 'Remove-Item -Force docs/improvement/.audit-active' ||
-		cmd === `Remove-Item -Force '${marker}'` ||
-		cmd === `Remove-Item -Force "${marker}"`
-	) {
+	if (isExactMarkerRemoval(cmd, marker, fsMarker)) {
 		return null;
 	}
 
@@ -540,8 +560,9 @@ function findProjectDirWithMarker(startDir) {
 
 function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsProjOverride) {
 	const baseDir = projDir || process.cwd();
-	const cleanBase = baseDir.replace(/\/+$/, '');
-	const marker = markerDisplayOverride || `${cleanBase}/docs/improvement/.audit-active`;
+	const cleanBase = baseDir.replace(/[\\/]+$/, '');
+	const sep = (!markerDisplayOverride && cleanBase.includes('\\') && !cleanBase.includes('/')) ? '\\' : '/';
+	const marker = markerDisplayOverride || `${cleanBase}${sep}docs${sep}improvement${sep}.audit-active`;
 	const fsMarker = markerFsOverride || path.join(toNativeFsPath(baseDir), 'docs', 'improvement', '.audit-active');
 	const markerDir = path.dirname(fsMarker);
 	const fsBaseDir = fsProjOverride || (markerFsOverride ? path.resolve(markerDir, '..', '..') : toNativeFsPath(baseDir));
@@ -626,7 +647,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 		const GUARD_CONTROL_FILES = new Set(['docs/improvement/.audit-active', 'docs/improvement/.guard.log', 'docs/improvement/.guard.stale']);
 		const normBase = normPath(baseDir).replace(/\/$/, '');
 		const normFsBase = normPath(fsBaseDir).replace(/\/$/, '');
-		const normDisplayBase = normPath(marker.replace(/\/docs\/improvement\/\.audit-active$/, '')).replace(/\/$/, '');
+		const normDisplayBase = normPath(marker.replace(/[\\/]docs[\\/]improvement[\\/]\.audit-active$/, '')).replace(/\/$/, '');
 		const normP = normPath(filePath);
 		let rel = normP;
 		if (normBase && normP.startsWith(normBase + '/')) rel = normP.slice(normBase.length + 1);
@@ -664,7 +685,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 
 	let matchedRule = null;
 	for (const line of linesToCheck) {
-		matchedRule = checkCommand(tool, line, marker);
+		matchedRule = checkCommand(tool, line, marker, fsMarker);
 		if (matchedRule) break;
 	}
 
