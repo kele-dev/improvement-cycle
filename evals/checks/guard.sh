@@ -288,6 +288,13 @@ guard_cases_messages_and_logs() {
 		&& [ "$(rule_of './build.sh')" = direct-run ] \
 		|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
 	rm -f "$root/guard/docs/improvement/.guard.log"
+	printf 'KEEP\n' > "$root/guard/sym-target.txt"
+	if ln -s "$root/guard/sym-target.txt" "$root/guard/docs/improvement/.guard.log" 2>/dev/null; then
+		guard_expect 2 'rm -rf src'
+		[ "$(cat "$root/guard/sym-target.txt")" = KEEP ] || { guard_ok=1; echo "  guard: .guard.log symlink target was modified"; }
+		rm -f "$root/guard/docs/improvement/.guard.log"
+	fi
+	rm -f "$root/guard/sym-target.txt"
 	guard_expect 2 'rm -rf SECRETWORD'
 	if [ "$(wc -l < "$root/guard/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
 		|| grep -q SECRETWORD "$root/guard/docs/improvement/.guard.log" \

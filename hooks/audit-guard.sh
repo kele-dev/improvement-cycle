@@ -47,6 +47,7 @@ fi
 input=$(cat)
 # One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
 guard_log() {
+	[ -L "${marker%/*}/.guard.log" ] && return 0
 	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
 	return 0
 }
@@ -59,7 +60,7 @@ if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	# Once per marker: a sentinel newer than the marker means the notice was already shown.
 	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
 		notice "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'"
-		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
+		[ -L "${marker%/*}/.guard.stale" ] || { : >"${marker%/*}/.guard.stale"; } 2>/dev/null
 		guard_log open-stale
 	fi
 	exit 0

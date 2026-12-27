@@ -17,10 +17,17 @@ function guardLog(markerDir, tool, cls) {
 	try {
 		const logPath = path.join(markerDir, '.guard.log');
 		try {
-			if (fs.statSync(logPath).size >= MAX_LOG_BYTES) return;
+			const lst = fs.lstatSync(logPath);
+			if (lst.isSymbolicLink() || lst.size >= MAX_LOG_BYTES) return;
 		} catch {}
 		const safeTool = String(tool || 'Bash').replace(/[^A-Za-z0-9_-]/g, '') || 'Bash';
-		fs.appendFileSync(logPath, `${utcTimestamp()} ${safeTool} ${cls}\n`, 'utf8');
+		const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW || 0);
+		const fd = fs.openSync(logPath, flags, 0o600);
+		try {
+			fs.writeSync(fd, `${utcTimestamp()} ${safeTool} ${cls}\n`, null, 'utf8');
+		} finally {
+			fs.closeSync(fd);
+		}
 	} catch {}
 }
 
@@ -551,7 +558,15 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 			alreadyNotified = fs.statSync(stalePath).mtimeMs > stat.mtimeMs;
 		} catch {}
 		if (!alreadyNotified) {
-			try { fs.writeFileSync(stalePath, '', 'utf8'); } catch {}
+			try {
+				let isSym = false;
+				try { isSym = fs.lstatSync(stalePath).isSymbolicLink(); } catch {}
+				if (!isSym) {
+					const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0);
+					const fd = fs.openSync(stalePath, flags, 0o600);
+					fs.closeSync(fd);
+				}
+			} catch {}
 			guardLog(markerDir, 'Bash', 'open-stale');
 			return {
 				code: 0,

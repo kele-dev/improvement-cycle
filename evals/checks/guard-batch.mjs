@@ -608,6 +608,31 @@ try {
 		symlinkChecked++;
 	} catch {}
 
+	// IC-321: Refuse symlinks on .guard.log and .guard.stale
+	const symLogTarget = path.join(outsideDir, 'sym-log-target.txt');
+	const symStaleTarget = path.join(outsideDir, 'sym-stale-target.txt');
+	fs.writeFileSync(symLogTarget, 'KEEP', 'utf8');
+	fs.writeFileSync(symStaleTarget, 'KEEP', 'utf8');
+	fs.rmSync(logPath, { force: true });
+	fs.rmSync(path.join(stateDir, '.guard.stale'), { force: true });
+	try {
+		fs.symlinkSync(symLogTarget, logPath, 'file');
+		fs.symlinkSync(symStaleTarget, path.join(stateDir, '.guard.stale'), 'file');
+		const oldStaleT = new Date(Date.now() - 250 * 60 * 1000);
+		fs.utimesSync(marker, oldStaleT, oldStaleT);
+		runBatch([{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), projDir: proj }]);
+		fs.writeFileSync(marker, '');
+		runBatch([{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf src' } }), projDir: proj }]);
+		if (fs.readFileSync(symLogTarget, 'utf8') !== 'KEEP' || fs.readFileSync(symStaleTarget, 'utf8') !== 'KEEP') {
+			console.error('  guard-batch FAIL [IC-321 symlink]: target file modified through .guard.log/.guard.stale symlink');
+			fails++;
+		}
+		symlinkChecked += 2;
+	} catch {}
+	fs.rmSync(logPath, { force: true });
+	fs.rmSync(path.join(stateDir, '.guard.stale'), { force: true });
+	fs.writeFileSync(marker, '');
+
 	// IC-210: Running from a nested subdirectory with CLAUDE_PROJECT_DIR unset walks up and finds the marker
 	const nestedDir = path.join(proj, 'src', 'nested');
 	fs.mkdirSync(nestedDir, { recursive: true });
