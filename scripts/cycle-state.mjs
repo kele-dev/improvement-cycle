@@ -519,17 +519,41 @@ export function computeDiffChangedFiles(repoDir, diffBase = 'HEAD') {
 	return new Set(String(out || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
 }
 
+function resolveRepoDir(stateDir) {
+	try {
+		const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+			cwd: stateDir,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+			timeout: 3000,
+		}).trim();
+		if (top) return path.resolve(top);
+	} catch {
+		// Fall back to parent layout when stateDir is outside a git repo
+	}
+	return path.resolve(stateDir, '..', '..');
+}
+
 export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, changedFiles = undefined } = {}) {
 	const res = validateState(stateDir);
 	if (!res.ok) return { ok: false, errors: res.errors };
-	const resolvedRepo = repoDir || path.resolve(stateDir, '..', '..');
-	const diffSet = changedFiles !== undefined
-		? changedFiles
-		: (diffBase ? computeDiffChangedFiles(resolvedRepo, diffBase) : undefined);
+	const resolvedRepo = repoDir || resolveRepoDir(stateDir);
+	let diffStatus = 'ok';
+	let diffError = null;
+	let diffSet = changedFiles;
+	if (changedFiles === undefined && diffBase) {
+		diffSet = computeDiffChangedFiles(resolvedRepo, diffBase);
+		if (diffSet === null) {
+			diffStatus = 'unavailable';
+			diffError = `git diff failed for --diff-base ${diffBase}`;
+		}
+	}
 	let touched = [];
 	try {
 		touched = findTouchedOpenItems(resolvedRepo, path.join(stateDir, 'BACKLOG.md'), diffSet);
-	} catch {
+	} catch (err) {
+		diffStatus = 'error';
+		diffError = err?.message || 'touched scan failed';
 		touched = [];
 	}
 	const topOpen = res.rows
@@ -546,6 +570,8 @@ export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, ch
 		ok: true,
 		untrustedData: true,
 		diffBase: diffBase || null,
+		diffStatus,
+		diffError,
 		goals: res.goals,
 		budget: res.budget,
 		trend,
@@ -583,6 +609,11 @@ export function renderSummaryMarkdown(data) {
 		for (const item of data.touched.slice(0, 10)) {
 			lines.push(`- **${sanitizeMdCell(item.id, 16)}** (${sanitizeMdCell(item.file, 80)}:${Number(item.line) || 0}): ${sanitizeMdCell((item.reasons || []).join(', '), 80)}`);
 		}
+		if (data.diffStatus && data.diffStatus !== 'ok') {
+			lines.push(`- _Diff warning: ${sanitizeMdCell(data.diffError || data.diffStatus, 120)}_`);
+		}
+	} else if (data.diffStatus && data.diffStatus !== 'ok') {
+		lines.push('', `- **Diff-touched open items:** unavailable (${sanitizeMdCell(data.diffError || data.diffStatus, 120)})`);
 	} else {
 		lines.push('', '- **Diff-touched open items:** none');
 	}
