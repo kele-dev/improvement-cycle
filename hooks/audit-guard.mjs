@@ -220,11 +220,11 @@ function stripQuotedForRedirect(cmd, keepDouble = false, isPowerShell = false) {
 
 // Shared regex building blocks (mirror hooks/audit-guard.sh).
 const INAM = '(?:node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(?:\\.exe)?';
-const SYNOK_RE = new RegExp('(?:(?:node|nodejs) +(?:--check|-c)|(?:python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)(?: |$)');
 const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
 const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
+const SYNOK_RE = new RegExp(`^[ \\t]*${KW}${PRE}${GITOPT_PREFIX}(?:(?:node|nodejs)(?:\\.exe)? +(?:--check|-c)|(?:python|pypy)[0-9.]*(?:\\.exe)? +-m +py_compile|perl[0-9.]*(?:\\.exe)? +-c|ruby[0-9.]*(?:\\.exe)? +-c|php[0-9.]*(?:\\.exe)? +-l)(?: |$)`);
 const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +-(?:[a-zA-Z]*[ecErp]|-eval|-print|-require|-import|-experimental-loader|-test)(?:[ ='"]|$)`);
 const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
@@ -321,7 +321,7 @@ const RE_PS_GIT_ENV = new RegExp(`\\$\\{?env:${GITNAMES}\\}?[ \\t]*=`, 'i');
 const RE_SCRIPT_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +[^ -][^ ]*\\.(?:js|mjs|cjs|ts|py|pl|rb|php)(?: |$)`);
 const RE_INTERP_RUN = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:[^ -][^ ]*|-)(?: |$)`);
 const RE_SHELL_SCRIPT = new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh)(?: +-[^ ]+)*(?: *$| *[;&|)]| +[^- ;&|)])`);
-const RE_SHELL_OK = /(?:sh|bash|zsh|dash|ksh) +(?:-[a-z]*n|--version|--help)(?: |$)/;
+const RE_SHELL_OK = new RegExp(`^[ \\t]*${KW}${PRE}${GITOPT_PREFIX}(?:sh|bash|zsh|dash|ksh)(?:\\.exe)? +(?:-[a-z]*n|--version|--help)(?: |$)`);
 const RE_DIRECT = new RegExp(`${CMDPOS}(?:(?:\\.|source)[ \\t]+)?(?:\\.\\.?[/\\\\]|[^ ;&|()<>=]*\\.(?:sh|ps1|bat|cmd)(?:[ ;&|)]|$))`, 'i');
 
 // IC-216: Allowlist of safe read-only inline interpreter calls (all other -e/-c/--eval are denied).

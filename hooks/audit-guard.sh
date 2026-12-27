@@ -187,11 +187,11 @@ fi
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
-# Syntax-only runs that never execute the file.
-synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
+# Syntax-only runs that never execute the file (anchored to command position).
+synok="^[[:space:]]*$kw$pre$pathpre"'((node|nodejs)(\.exe)? +(--check|-c)|(python|pypy)[0-9.]*(\.exe)? +-m +py_compile|perl[0-9.]*(\.exe)? +-c|ruby[0-9.]*(\.exe)? +-c|php[0-9.]*(\.exe)? +-l)( |$)'
 interp="$cmdpos$inam"'( +-[^ ]+)* +(-[a-zA-Z]*[ecErp]|--eval|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
 gitopt="${cmdpos}"'git(\.exe)?( +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
@@ -321,7 +321,8 @@ if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{
 	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax (checked per command part).
-if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)' | grep -q .; then
+shellok="^[[:space:]]*$kw$pre$pathpre"'(sh|bash|zsh|dash|ksh)(\.exe)? +(-[a-z]*n|--version|--help)( |$)'
+if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev "$shellok" | grep -q .; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.

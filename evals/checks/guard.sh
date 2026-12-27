@@ -153,6 +153,11 @@ guard_core_w4() {
 	guard_expect 2 'sh -n x.sh; sh evil.sh'
 	guard_expect 2 'node --check x.js; node evil.js'
 	guard_expect 2 'node --check x.js; node tools/run'
+	guard_expect 2 'node evil.js node --check'
+	guard_expect 2 'python3 evil.py python3 -m py_compile'
+	guard_expect 2 'sh evil.sh sh -n'
+	guard_expect 0 '/usr/bin/node --check a.js'
+	guard_expect 0 'env FOO=1 sh -n a.sh'
 }
 guard_core_w5() {
 	guard_expect 2 'git config --list; git config user.name evil'
