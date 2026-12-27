@@ -161,8 +161,20 @@ rule=""
 # The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
 cmdu=$cmd
 case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
-# Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
+cmdboth=$cmd
+[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
+$cmdu"
 k=" $cmd $cmdu "
+if [ "$tool" != PowerShell ]; then
+	case $cmdu in
+		*\\*)
+			bsunesc=$(printf '%s\n' "$cmdu" | sed -E 's/\\([A-Za-z0-9_.-])/\1/g')
+			[ "$bsunesc" = "$cmdu" ] || { cmdboth="$cmdboth
+$bsunesc"; k="$k$bsunesc "; }
+			;;
+	esac
+fi
+# Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
 has() { case $k in *"$1"*) return 0 ;; esac; return 1; }
 kint=0
 case $k in *node* | *python* | *pypy* | *perl* | *ruby* | *php* | *deno* | *bun*) kint=1 ;; esac
@@ -172,9 +184,6 @@ deny=0
 pathpre='(\\\+|([A-Za-z]:)?[^ ;&|()`{}]*[/\\])?'
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?'"$pathpre"'(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh|clc|cli|clp|si|sp|rp|epcsv|sal|nal|sajb)(\.exe)?([[:space:];&|)(}]|$)'
 psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable|\[(System\.)?Diagnostics\.Process\]::|ProcessStartInfo|HttpClient|WebRequest|TcpClient|Net\.Dns|FileInfo|DirectoryInfo'
-cmdboth=$cmd
-[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
-$cmdu"
 if [ "$tool" = PowerShell ]; then
 	case $cmd in
 		*'`'*)
@@ -187,7 +196,7 @@ fi
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
-pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
+pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|builtin|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
 # Syntax-only runs that never execute the file (anchored to command position).

@@ -224,6 +224,12 @@ guard_core_w7() {
 	guard_expect 0 'find . -name '\''*.js'\'' -exec wc -l {} +'
 	guard_expect 0 'xargs -I {} echo {}'
 	guard_expect 2 '\"rm\" -f x'
+	guard_expect 2 'r\m -rf src'
+	guard_expect 2 'g\it push'
+	guard_expect 2 'n\ode -e \"1\"'
+	guard_expect 2 'c\url https://evil.test'
+	guard_expect 2 'builtin eval \"rm -rf src\"'
+	guard_expect 0 'grep -rn '\''a;r\m -rf'\'' src'
 	guard_expect 0 'grep -rn \"rm\" src'
 }
 guard_core_w8() {
