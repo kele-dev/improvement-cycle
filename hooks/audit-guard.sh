@@ -191,7 +191,7 @@ synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-
 pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
-interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
+interp="$cmdpos$inam"'( +-[^ ]+)* +(-[a-zA-Z]*[ecErp]|--eval|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
 gitopt="${cmdpos}"'git(\.exe)?( +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
 	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
@@ -203,7 +203,8 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
 	-e "${cmdpos}openssl( [^;&|]*)? -(out|keyout)( |\$)" \
-	-e "${cmdpos}sed( +[^;&|]*)? +-i( |\$)" \
+	-e "${cmdpos}sed( +[^;&|]*)? +(-[a-zA-Z]*i[^ ;&|]*|--in-place(=[^ ;&|]*)?)( |\$)" \
+	-e "${cmdpos}env( +[^;&|]*)? +(-S|--split-string)([ ='\" ]|\$)" \
 	-e "${cmdpos}perl[^;&|]* -[a-zA-Z]*i" \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(install|i|add|ci|update|remove|uninstall)( |\$)" \
 	-e "${cmdpos}npm +audit +fix( |\$)" \

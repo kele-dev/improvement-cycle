@@ -218,7 +218,7 @@ const GITOPT_PREFIX = '(?:\\\\+|(?:[A-Za-z]:)?[^ ;&|()`{}\\t]*[/\\\\])?';
 const PRE = '(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command(?: +-p)?|(?:sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)(?: +(?:-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*';
 const KW = '(?:(?:then|do|else|elif|if|while|until|!)[ \\t]+)*';
 const CMDPOS = `(?:^|[;&|(\`{])[ \\t]*${KW}${PRE}${GITOPT_PREFIX}`;
-const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +(?:-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)(?:[ ='"]|$)`);
+const INTERP_RE = new RegExp(`${CMDPOS}${INAM}(?: +-[^ ]+)* +-(?:[a-zA-Z]*[ecErp]|-eval|-print|-require|-import|-experimental-loader|-test)(?:[ ='"]|$)`);
 const GITOPT = `${CMDPOS}git(?:\\.exe)?(?: +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(?:git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(?:=[^ ;&|]+)?)* +`;
 
 const RE_PS_VERB_CMD = new RegExp(`(?:^|[;&|({])[ \\t]*(?:&[ \\t]*)?${GITOPT_PREFIX}(?:Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource)(?:\\.exe)?(?:[ \\t;&|)(}]|$)`, 'i');
@@ -253,7 +253,8 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`${CMDPOS}(?:rm|mv|cp|chmod|chown|truncate|dd|tee) `),
 	new RegExp(`${CMDPOS}(?:rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)(?: |$)`),
 	new RegExp(`${CMDPOS}openssl(?: [^;&|]*)? -(?:out|keyout)(?: |$)`),
-	new RegExp(`${CMDPOS}sed(?: +[^;&|]*)? +-i(?: |$)`),
+	new RegExp(`${CMDPOS}sed(?: +[^;&|]*)? +(?:-[a-zA-Z]*i[^ ;&|]*|--in-place(?:=[^ ;&|]*)?)(?: |$)`),
+	new RegExp(`${CMDPOS}env(?: +[^;&|]*)? +(?:-S|--split-string)(?:[ ='"]|$)`),
 	new RegExp(`${CMDPOS}perl[^;&|]* -[a-zA-Z]*i`),
 	new RegExp(`${CMDPOS}(?:sh|bash|zsh|dash|ksh) +-[a-z]*c(?: |$)`),
 	new RegExp(`\\|[ \\t]*${PRE}(?:/[^ ;&|]*/)?(?:sh|bash|zsh|dash|ksh)(?: |$|;|&|\\|)`),
