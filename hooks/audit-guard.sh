@@ -48,7 +48,9 @@ input=$(cat)
 # One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
 guard_log() {
 	[ -L "${marker%/*}/.guard.log" ] && return 0
-	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
+	tclean=${tool:-Bash}
+	case $tclean in *[!A-Za-z0-9_-]*) tclean=$(printf '%s' "$tclean" | tr -cd 'A-Za-z0-9_-') ;; esac
+	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$tclean" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
 	return 0
 }
 # Exit-0 notices go to stdout as JSON {"systemMessage": ...} so the harness shows them to the user.
@@ -70,6 +72,10 @@ touch "$marker" 2>/dev/null
 tool=""
 path=""
 cmd=""
+nl='
+'
+flat=$input
+case $input in *"$nl"*) flat=$(printf '%s' "$input" | tr '\n' ' ') ;; esac
 # No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII), one hex code per pass.
 jdec() {
 	s=$1
@@ -96,19 +102,31 @@ if command -v node >/dev/null 2>&1; then
 $info
 EOT
 else
-	flat=$(printf '%s' "$input" | tr '\n' ' ')
-	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
-	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+	case $flat in
+		*'"tool_name"'*) tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p') ;;
+	esac
+	case $flat in
+		*'"file_path"'* | *'"notebook_path"'*) path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p') ;;
+	esac
 	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
 fi
-if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
-	tool=file-tool
+if [ -z "$tool" ]; then
+	case $flat in
+		*'"file_path"'* | *'"notebook_path"'*)
+			if printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
+				tool=file-tool
+			fi
+			;;
+	esac
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
 fi
-tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z')
+case "$tool" in
+	"" | Bash | PowerShell) tool_low="" ;;
+	*) tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z') ;;
+esac
 case "$tool_low" in
 	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web|grep_search|list_directory|read_many_files|google_web_search|web_fetch|ask_user|request_user_input|ask_question|askquestions) exit 0 ;;
 	shell|run_shell_command|exec_command|terminal|run_command|beforeshellexecution|shell_command|execute|run_commands) tool=Bash ;;
@@ -135,14 +153,26 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	exit 2
 fi
 
+extract_json_cmd() {
+	case $flat in
+		*'"command"'*) ;;
+		*) return 0 ;;
+	esac
+	c=$(printf '%s\n' "$flat" | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p')
+	case $c in
+		*\\*) c=$(printf '%s\n' "$c" | sed -e 's/\\"/"/g' -e 's/\\n/;/g') ;;
+	esac
+	printf '%s\n' "$c"
+}
+
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
-	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	cmd=$(extract_json_cmd)
 	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
 if [ -z "$cmd" ]; then
 	[ -n "${logged_open:-}" ] || guard_log open-raw
 	# Unparsed payload (for example a bare \x that is not valid JSON): also check the command text on its own line, so command-position rules see it.
-	ex=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	ex=$(extract_json_cmd)
 	cmd=$input
 	[ -z "$ex" ] || cmd="$input
 $ex"
@@ -188,8 +218,8 @@ if [ "$tool" = PowerShell ]; then
 	case $cmd in
 		*'`'*)
 			psunbt=$(printf '%s\n' "$cmdboth" | sed -E 's/`([A-Za-z0-9_.-])/\1/g')
-			[ "$psunbt" = "$cmdboth" ] || cmdboth="$cmdboth
-$psunbt"
+			[ "$psunbt" = "$cmdboth" ] || { cmdboth="$cmdboth
+$psunbt"; k="$k$psunbt "; }
 			;;
 	esac
 fi
@@ -256,12 +286,24 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 fi
 if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # Shell wrappers and other runtimes at command position run arbitrary code.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
-	deny_by shell-wrapper
+if [ "$deny" -eq 0 ]; then
+	case $k in
+		*[cC][mM][dD]*|*[pP][oO][wW][eE][rR]*|*[pP][wW][sS][hH]*|*[lL][uU][aA]*|*[rR][sS][cC][rR][iI][pP][tT]*|*[jJ][aA][vV][aA]*|*[oO][sS][aA][sS][cC]*|*[wW][sS][cC][rR][iI][pP][tT]*|*[cC][sS][cC][rR][iI][pP][tT]*|*[gG][oO]*|*[cC][aA][rR][gG][oO]*|*[dD][oO][tT][nN][eE][tT]*)
+			if printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
+				deny_by shell-wrapper
+			fi
+			;;
+	esac
 fi
 # Network exfiltration tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
-	deny_by network-exfil
+if [ "$deny" -eq 0 ]; then
+	case $k in
+		*[nN][cC]*|*[nN][eE][tT][cC][aA][tT]*|*[sS][oO][cC][aA][tT]*|*[dD][iI][gG]*|*[nN][sS][lL][oO][oO][kK][uU][pP]*|*[hH][oO][sS][tT]*|*[tT][eE][lL][nN][eE][tT]*|*[fF][tT][pP]*)
+			if printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
+				deny_by network-exfil
+			fi
+			;;
+	esac
 fi
 if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
 	curlparts=$(printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -Ei "${cmdpos}curl(\.exe)?( |\$)")
