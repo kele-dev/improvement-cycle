@@ -306,7 +306,7 @@ function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
 export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
 	const absReport = path.resolve(repoDir, reportPath);
 	const md = readBoundedText(absReport, 'cycle report');
-	const doneItems = parseCycleReportItems(md).filter((it) => it.status === 'done' && it.commit);
+	const doneItems = parseCycleReportItems(md).filter((it) => it.status === 'done');
 	const resolvedBacklog = backlogPath
 		? path.resolve(repoDir, backlogPath)
 		: path.resolve(path.dirname(absReport), '..', 'BACKLOG.md');
@@ -316,6 +316,23 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 	const advisoryWarnings = [];
 	for (const item of doneItems) {
 		const effort = efforts.get(item.id) || 'S';
+		if (!item.commit) {
+			results.push({
+				id: item.id,
+				commit: '',
+				effort,
+				fileCount: 0,
+				totalLines: 0,
+				scopeOk: false,
+				missingScope: item.scope.length === 0,
+				outOfScope: [],
+				warnings: ['missing - Commit: field'],
+				guardCmd: item.guard,
+				guard: { ok: false, verdict: 'missing-commit', preExit: null, postExit: null },
+				ok: false,
+			});
+			continue;
+		}
 		const rev = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${item.commit}^{commit}`], { cwd: repoDir, encoding: 'utf8' });
 		if (rev.status !== 0) {
 			results.push({
@@ -325,6 +342,7 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 				fileCount: 0,
 				totalLines: 0,
 				scopeOk: false,
+				missingScope: item.scope.length === 0,
 				outOfScope: [],
 				warnings: [`commit not found: ${item.commit}`],
 				guardCmd: item.guard,
@@ -335,8 +353,9 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 		}
 		const numstatOut = execFileSync('git', ['show', '--numstat', '--no-renames', '--format=', item.commit], { cwd: repoDir, encoding: 'utf8' });
 		const entries = parseNumstat(numstatOut);
-		const diff = evaluateDiff({ entries, effort, scope: item.scope });
-		const scopeOk = diff.outOfScope.length === 0;
+		const diff = evaluateDiff({ entries, effort, scope: item.scope, requireScope: true });
+		const missingScope = item.scope.length === 0;
+		const scopeOk = !missingScope && diff.outOfScope.length === 0;
 		for (const w of diff.warnings) advisoryWarnings.push(`${item.id}: ${w}`);
 
 		let guard;
@@ -359,6 +378,7 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 			fileCount: diff.fileCount,
 			totalLines: diff.totalLines,
 			scopeOk,
+			missingScope,
 			outOfScope: diff.outOfScope,
 			warnings: diff.warnings,
 			guardCmd: item.guard,
@@ -387,7 +407,9 @@ export function formatCycleVerificationMarkdown(summary) {
 		`|----|--------|-------|------|-------|--------|`,
 	];
 	for (const r of summary.items) {
-		const scopeCol = r.scopeOk ? 'ok' : `out-of-scope (${r.outOfScope.join(', ')})`;
+		const scopeCol = r.scopeOk
+			? 'ok'
+			: (r.missingScope ? 'missing scope' : `out-of-scope (${r.outOfScope.join(', ')})`);
 		const diffCol = `${r.fileCount} files / ${r.totalLines} lines (${r.effort})`;
 		const guardCol = r.guard?.verdict || 'unknown';
 		const resCol = r.ok ? 'PASS' : 'FAIL';
@@ -579,6 +601,35 @@ function runSelftest() {
 		const repUnsafe = verifyCycleReport({ repoDir: tmp, reportPath: repUnsafePath });
 		if (repUnsafe.ok || !repUnsafe.items[0].guard.verdict.startsWith('unsafe-guard')) {
 			throw new Error(`expected unsafe-guard failure, got ${JSON.stringify(repUnsafe)}`);
+		}
+
+		// Negative C (IC-347): done item missing - Commit: fails with missing-commit; missing/none Scope fails scopeOk
+		const repNoCommitPath = path.join(stateDir, 'no-commit.md');
+		fs.writeFileSync(repNoCommitPath, [
+			'## Results per item',
+			'### IC-001 Missing commit',
+			'- Scope: `app.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+		].join('\n'));
+		const repNoCommit = verifyCycleReport({ repoDir: tmp, reportPath: repNoCommitPath });
+		if (repNoCommit.ok || repNoCommit.checked !== 1 || repNoCommit.items[0].guard.verdict !== 'missing-commit') {
+			throw new Error(`expected missing-commit failure for done item without Commit, got ${JSON.stringify(repNoCommit)}`);
+		}
+		for (const scopeLine of ['- Scope: none', '']) {
+			const repNoScopePath = path.join(stateDir, 'no-scope.md');
+			fs.writeFileSync(repNoScopePath, [
+				'## Results per item',
+				'### IC-001 Missing scope',
+				`- Commit: \`${head}\``,
+				scopeLine,
+				"- Guard: `git grep -qF 'safe = true' app.mjs`",
+				'- Status: done',
+			].filter(Boolean).join('\n'));
+			const repNoScope = verifyCycleReport({ repoDir: tmp, reportPath: repNoScopePath });
+			if (repNoScope.ok || repNoScope.items[0].scopeOk || !formatCycleVerificationMarkdown(repNoScope).includes('missing scope')) {
+				throw new Error(`expected missing scope failure (${scopeLine || 'omitted'}), got ${JSON.stringify(repNoScope)}`);
+			}
 		}
 
 		// CLI parsing for --from-report, --backlog, --format and invalid combos
