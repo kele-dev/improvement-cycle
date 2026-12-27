@@ -712,6 +712,14 @@ test('cross-harness-mcp-installer', () => {
 			assert((fs.statSync(userClaudeCfg).mode & 0o777) === 0o600, `expected 0600 preserved on ~/.claude.json, got ${(fs.statSync(userClaudeCfg).mode & 0o777).toString(8)}`);
 			assert((fs.statSync(userCursorCfg).mode & 0o077) === 0, `expected private 0600 on new user MCP config, got ${(fs.statSync(userCursorCfg).mode & 0o777).toString(8)}`);
 		}
+
+		// IC-361: Explicit unsupported harness warns clearly for --with-mcp and --with-guard
+		const badMcpNotice = runNoSh(['codex', '--project', proj, '--with-mcp', '--dry-run']);
+		assert(badMcpNotice.status === 0 && badMcpNotice.stderr.includes("--with-mcp is not supported for 'codex'"), `IC-361 codex --with-mcp notice missing: ${badMcpNotice.stderr}`);
+		const badGuardNotice = runNoSh(['claude', '--project', proj, '--with-guard', '--dry-run']);
+		assert(badGuardNotice.status === 0 && badGuardNotice.stderr.includes("--with-guard is not supported for 'claude'"), `IC-361 claude --with-guard notice missing: ${badGuardNotice.stderr}`);
+		const allMcpDry = runNoSh(['all', '--project', proj, '--with-mcp', '--dry-run']);
+		assert(allMcpDry.status === 0 && !allMcpDry.stderr.includes('not supported'), `IC-361 all --with-mcp should not warn unsupported: ${allMcpDry.stderr}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

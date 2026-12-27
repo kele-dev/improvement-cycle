@@ -469,6 +469,15 @@ if (status) {
 	process.exit(0);
 }
 
+if (harness !== 'all' && harness !== 'auto' && !status && !doctor) {
+	if (withGuard && !GUARD_HARNESSES.has(harness)) {
+		process.stderr.write(`note: --with-guard is not supported for '${harness}' (supported: ${[...GUARD_HARNESSES].join(', ')}${harness === 'claude' ? '; Claude Code ships the guard via its plugin hooks.json' : ''})\n`);
+	}
+	if (withMcp && !MCP_HARNESSES.has(harness)) {
+		process.stderr.write(`note: --with-mcp is not supported for '${harness}' (supported: ${[...MCP_HARNESSES].join(', ')})\n`);
+	}
+}
+
 // In --update mode, filter targets down to already-installed folders (still refuse foreign ones).
 const activeTargets = [];
 for (const t of targets) {
