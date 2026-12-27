@@ -158,7 +158,7 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 ## Utility scripts (Node 18+, zero dependencies)
 
 - `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` and `GOALS.md` `## Targets` validator (`validate`, `goals`), budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `summary` (PR & `$GITHUB_STEP_SUMMARY` Markdown/JSON reporter with diff-touched open items), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
-- `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
+- `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (with `partialFingerprints`, `rejected` suppressions, plus differential PR gating `--category`, `--baseline-backlog`, `--only-new`, `--fail-on P0|P1`) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
 - `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
 - `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
