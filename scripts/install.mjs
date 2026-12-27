@@ -404,6 +404,7 @@ function runDoctor() {
 	const mcpStatuses = [...MCP_HARNESSES].map((h) => [h, mcpStatusTag(h)]);
 	const registeredHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp').map(([h]) => h);
 	const invalidMcpHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp?').map(([h]) => h);
+	const invalidMcpConfigs = invalidMcpHarnesses.map((h) => ({ harness: h, configPath: mcpSpecFor(h).configPath }));
 	const ok = nodeOk
 		&& gitOk
 		&& scriptCheck.readable
@@ -432,6 +433,8 @@ function runDoctor() {
 			goalsExists: goalsCheck.exists,
 			goalsReadable: goalsCheck.readable,
 			registeredHarnesses,
+			invalidHarnesses: invalidMcpHarnesses,
+			invalidConfigs: invalidMcpConfigs,
 		},
 	};
 
@@ -445,9 +448,12 @@ function runDoctor() {
 			? 'not initialized'
 			: `ready (BACKLOG=${backlogCheck.exists ? (backlogCheck.readable ? 'ok' : 'unreadable') : 'missing'}, GOALS=${goalsCheck.exists ? (goalsCheck.readable ? 'ok' : 'unreadable') : 'missing'})`;
 		const regSummary = registeredHarnesses.length ? registeredHarnesses.join(',') : 'none';
+		const invalidSummary = invalidMcpConfigs.length
+			? `, invalid=${invalidMcpConfigs.map((x) => `${x.harness} (${x.configPath})`).join(', ')}`
+			: '';
 		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; audit-guard.sh disabled)'}`);
 		console.log(`harnesses (${scope}): ${hSummary}`);
-		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}`);
+		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}${invalidSummary}`);
 		console.log(ok ? 'doctor: ok' : 'doctor: issues found');
 	}
 	process.exit(ok ? 0 : 1);

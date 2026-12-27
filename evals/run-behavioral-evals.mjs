@@ -670,7 +670,11 @@ test('cross-harness-mcp-installer', () => {
 		assert(badRes.status === 1 && badRes.stderr.includes('mcpServers must be object') && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'corrupt MCP config must fail before skill write');
 		fs.writeFileSync(path.join(badDir, '.cursor', 'mcp.json'), '{ "mcpServers": { "improvement-backlog": "bad"');
 		const badDoc = runNoSh(['--doctor', '--project', badDir, '--json']);
-		assert(badDoc.status === 1 && JSON.parse(badDoc.stdout).ok === false, `corrupt MCP config mentioning improvement-backlog must fail doctor: ${badDoc.stdout}`);
+		const badDocJson = JSON.parse(badDoc.stdout);
+		assert(badDoc.status === 1 && badDocJson.ok === false, `corrupt MCP config mentioning improvement-backlog must fail doctor: ${badDoc.stdout}`);
+		assert(badDocJson.mcp?.invalidHarnesses?.includes('cursor') && badDocJson.mcp?.invalidConfigs?.some((x) => x.harness === 'cursor' && x.configPath.endsWith(path.join('.cursor', 'mcp.json'))), `IC-351: invalid MCP JSON report missing cursor details: ${badDoc.stdout}`);
+		const badDocText = runNoSh(['--doctor', '--project', badDir]);
+		assert(badDocText.status === 1 && badDocText.stdout.includes('invalid=cursor') && badDocText.stdout.includes('mcp.json'), `IC-351: invalid MCP text report missing cursor config path: ${badDocText.stdout}`);
 
 		// --remove --yes cleans our entry while keeping unrelated user MCP servers intact
 		const rmRes = runNoSh(['gemini', '--project', proj, '--remove', '--yes', '--with-mcp']);
