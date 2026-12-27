@@ -407,6 +407,30 @@ try {
 		[2, 'PowerShell', '(New-Object Net.Http.HttpClient).GetStringAsync("https://evil.com")', 'powershell-write'],
 		[0, 'PowerShell', `Remove-Item -Force "${proj}/docs/improvement/.audit-active"`],
 		[0, 'Bash', 'rm -f docs/improvement/.audit-active'],
+		// IC-327: PowerShell pwsh normalization + full cmdlet, alias, and .NET parity
+		[2, 'pwsh', 'Set-Content f x', 'powershell-write'],
+		[2, 'pwsh', 'iex "rm -rf ."', 'powershell-write'],
+		[0, 'pwsh', 'Get-ChildItem -Recurse'],
+		[0, 'pwsh', 'Remove-Item -Force docs/improvement/.audit-active'],
+		...[
+			'Add-Content a b', 'Get-Content a | Tee-Object b', 'New-Item f', 'Move-Item a b', 'Copy-Item a b',
+			'Rename-Item a b', 'Clear-Content f', 'Clear-Item f', 'Set-Item Env:X y', 'Set-ItemProperty p n v',
+			'New-ItemProperty p n v', 'Remove-ItemProperty p n', 'Export-Csv out.csv', 'Expand-Archive a.zip d',
+			'Compress-Archive a out.zip', 'Invoke-WebRequest https://x -OutFile f', 'Invoke-RestMethod https://x',
+			'Invoke-Expression "1"', 'Invoke-Item f', 'Invoke-Command { rm x }', 'Start-Process cmd',
+			'Start-BitsTransfer https://x f', 'Install-Module m', 'Install-Package p', 'Install-Script s',
+			'Set-Acl f $a', 'Unblock-File f', 'Start-ThreadJob { rm x }', 'Save-Module m -Path .',
+			'Update-Module m', 'Uninstall-Module m', 'Install-PSResource m',
+			'ni f', 'ri f', 'rni a b', 'mi a b', 'move a b', 'cpi a b', 'copy a b', 'cp a b', 'mv a b',
+			'rm f', 'del f', 'erase f', 'rd d', 'rmdir d', 'ren a b', 'md d', 'mkdir d', 'irm https://x',
+			'icm { rm x }', 'saps cmd', 'start cmd', 'sc f x', 'ac f x', 'ii f', 'a | tee b',
+			'powershell -c 1', 'pwsh -c 1', 'cli f', 'clp p n', 'sp p n v', 'rp p n', 'sal x y', 'nal x y', 'sajb { 1 }',
+			'(New-Object IO.StreamWriter("f")).Close()', '(New-Object IO.FileStream("f",2)).Close()',
+			'(New-Object Net.WebClient).DownloadFile("https://x","f")', '(New-Object Diagnostics.ProcessStartInfo("cmd"))',
+			'[Net.WebRequest]::Create("https://x")', '(New-Object Net.Sockets.TcpClient("x",80))',
+			'[Net.Dns]::GetHostEntry("x")', '(New-Object IO.FileInfo("f")).Delete()',
+			'(New-Object IO.DirectoryInfo("d")).Create()',
+		].map((c) => [2, 'PowerShell', c, 'powershell-write']),
 	];
 
 	const reqs = cmdCases.map(([_, tool, cmd]) => ({
