@@ -101,6 +101,7 @@ while (args.length > 0) {
 	else { process.stderr.write(`error: unknown option '${a}'\n`); usage(2); }
 }
 
+if (doctor && !seenProject && !seenUser) scope = 'user';
 if (seenUser && seenProject) { process.stderr.write('error: --user and --project cannot be combined\n'); usage(2); }
 if (seenProject && (!fs.existsSync(project) || !fs.statSync(project).isDirectory())) {
 	process.stderr.write(`error: --project folder does not exist: ${project}\n`);
@@ -195,27 +196,7 @@ function checkStateReadable(filePath) {
 }
 
 let names;
-if (harness === 'all') {
-	names = [...ALL_HARNESSES];
-} else if (harness === 'auto') {
-	names = detectInstalledHarnesses();
-	if (!doctor) {
-		console.log(`detected harnesses: ${names.length ? names.join(', ') : '(none)'}`);
-		if (names.length === 0) process.exit(0);
-	}
-} else {
-	names = [harness];
-}
-
 const targets = [];
-for (const h of names) {
-	const t = path.join(baseFor(h), 'improvement-cycle');
-	if (!status && !doctor) {
-		console.log(`${h} -> ${t}`);
-		if (h === 'claude') console.log('note: the Claude Code plugin also installs the read-only agents; see README');
-	}
-	if (!targets.includes(t)) targets.push(t);
-}
 
 const GUARD_TAG = 'improvement-cycle-audit-guard.mjs';
 
@@ -315,12 +296,45 @@ function mcpStatusTag(h) {
 	}
 }
 
-function inspectHarnessStatus(h) {
-	const base = baseFor(h);
+function detectProjectHarnesses() {
+	return ALL_HARNESSES.filter((h) => {
+		if ((h === 'claude' || h === 'kiro' || h === 'cline') && existsPath(path.join(baseFor(h), 'improvement-cycle'))) {
+			return true;
+		}
+		return Boolean(guardStatusTag(h) || mcpStatusTag(h));
+	});
+}
+
+if (harness === 'all') {
+	names = [...ALL_HARNESSES];
+} else if (harness === 'auto') {
+	const detected = detectInstalledHarnesses();
+	if (doctor && scope === 'project') {
+		const merged = new Set([...detected, ...detectProjectHarnesses()]);
+		names = ALL_HARNESSES.filter((h) => merged.has(h));
+	} else {
+		names = detected;
+	}
+	if (!doctor) {
+		console.log(`detected harnesses: ${names.length ? names.join(', ') : '(none)'}`);
+		if (names.length === 0) process.exit(0);
+	}
+} else {
+	names = [harness];
+}
+
+for (const h of names) {
+	const t = path.join(baseFor(h), 'improvement-cycle');
+	if (!status && !doctor) {
+		console.log(`${h} -> ${t}`);
+		if (h === 'claude') console.log('note: the Claude Code plugin also installs the read-only agents; see README');
+	}
+	if (!targets.includes(t)) targets.push(t);
+}
+
+function inspectSkillDirStatus(harnessName, base, gTag, mTag) {
 	const t = path.join(base, 'improvement-cycle');
 	const cg = path.join(base, 'cyclegoal');
-	const gTag = guardStatusTag(h);
-	const mTag = mcpStatusTag(h);
 	const hasCg = existsPath(path.join(cg, 'SKILL.md'));
 	let label = 'not installed';
 	let healthy = gTag !== '+guard?' && mTag !== '+mcp?';
@@ -344,7 +358,11 @@ function inspectHarnessStatus(h) {
 	} else if (gTag || mTag) {
 		label = `not installed (${[gTag, mTag].filter(Boolean).join(', ')})`;
 	}
-	return { harness: h, target: t, status: label, healthy, cyclegoal: hasCg, guardStatus: gTag, mcpStatus: mTag };
+	return { harness: harnessName, target: t, status: label, healthy, cyclegoal: hasCg, guardStatus: gTag, mcpStatus: mTag };
+}
+
+function inspectHarnessStatus(h) {
+	return inspectSkillDirStatus(h, baseFor(h), guardStatusTag(h), mcpStatusTag(h));
 }
 
 function runDoctor() {
@@ -367,10 +385,16 @@ function runDoctor() {
 		ok: shOnPath,
 		status: shOnPath ? 'ok' : 'advisory',
 		gitBashFound,
-		note: shOnPath ? null : 'sh missing from PATH (audit-guard.sh disabled; Node installer and scripts work without sh)',
+		note: shOnPath ? null : 'sh missing from PATH (optional: Node plugin hooks, installer, and scripts work without sh; sh is only needed for shell evals)',
 	};
 
 	const harnesses = names.map(inspectHarnessStatus);
+	if (scope === 'project') {
+		const sharedBase = path.join(project, '.agents', 'skills');
+		if (existsPath(path.join(sharedBase, 'improvement-cycle')) && !harnesses.some((x) => path.dirname(x.target) === sharedBase)) {
+			harnesses.push(inspectSkillDirStatus('.agents', sharedBase, '', ''));
+		}
+	}
 	const mcpScript = srcMcpServer;
 	const scriptCheck = checkStateReadable(mcpScript);
 	const stateDir = path.join(seenProject ? path.resolve(project) : process.cwd(), 'docs', 'improvement');
@@ -380,6 +404,7 @@ function runDoctor() {
 	const mcpStatuses = [...MCP_HARNESSES].map((h) => [h, mcpStatusTag(h)]);
 	const registeredHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp').map(([h]) => h);
 	const invalidMcpHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp?').map(([h]) => h);
+	const invalidMcpConfigs = invalidMcpHarnesses.map((h) => ({ harness: h, configPath: mcpSpecFor(h).configPath }));
 	const ok = nodeOk
 		&& gitOk
 		&& scriptCheck.readable
@@ -408,6 +433,8 @@ function runDoctor() {
 			goalsExists: goalsCheck.exists,
 			goalsReadable: goalsCheck.readable,
 			registeredHarnesses,
+			invalidHarnesses: invalidMcpHarnesses,
+			invalidConfigs: invalidMcpConfigs,
 		},
 	};
 
@@ -421,9 +448,12 @@ function runDoctor() {
 			? 'not initialized'
 			: `ready (BACKLOG=${backlogCheck.exists ? (backlogCheck.readable ? 'ok' : 'unreadable') : 'missing'}, GOALS=${goalsCheck.exists ? (goalsCheck.readable ? 'ok' : 'unreadable') : 'missing'})`;
 		const regSummary = registeredHarnesses.length ? registeredHarnesses.join(',') : 'none';
-		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; audit-guard.sh disabled)'}`);
+		const invalidSummary = invalidMcpConfigs.length
+			? `, invalid=${invalidMcpConfigs.map((x) => `${x.harness} (${x.configPath})`).join(', ')}`
+			: '';
+		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; Node hooks and scripts work without sh)'}`);
 		console.log(`harnesses (${scope}): ${hSummary}`);
-		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}`);
+		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}${invalidSummary}`);
 		console.log(ok ? 'doctor: ok' : 'doctor: issues found');
 	}
 	process.exit(ok ? 0 : 1);
@@ -437,6 +467,15 @@ if (status) {
 		console.log(`${info.harness.padEnd(12)} ${info.status.padEnd(28)} ${info.target}`);
 	}
 	process.exit(0);
+}
+
+if (harness !== 'all' && harness !== 'auto' && !status && !doctor) {
+	if (withGuard && !GUARD_HARNESSES.has(harness)) {
+		process.stderr.write(`note: --with-guard is not supported for '${harness}' (supported: ${[...GUARD_HARNESSES].join(', ')}${harness === 'claude' ? '; Claude Code ships the guard via its plugin hooks.json' : ''})\n`);
+	}
+	if (withMcp && !MCP_HARNESSES.has(harness)) {
+		process.stderr.write(`note: --with-mcp is not supported for '${harness}' (supported: ${[...MCP_HARNESSES].join(', ')})\n`);
+	}
 }
 
 // In --update mode, filter targets down to already-installed folders (still refuse foreign ones).
@@ -483,9 +522,16 @@ function buildGuardEntry(spec) {
 }
 
 function writeJsonAtomic(filePath, data) {
+	let mode = scope === 'user' ? 0o600 : 0o644;
+	if (fs.existsSync(filePath)) {
+		try { mode = fs.statSync(filePath).mode & 0o777; } catch {}
+	}
 	const tmp = `${filePath}.tmp.${process.pid}`;
-	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode });
 	try {
+		if (process.platform !== 'win32') {
+			try { fs.chmodSync(tmp, mode); } catch {}
+		}
 		fs.renameSync(tmp, filePath);
 	} finally {
 		if (existsPath(tmp)) removeEntry(tmp);
@@ -682,6 +728,22 @@ function readLineSync() {
 	return line.trim();
 }
 
+function runSteps(steps, doneVerb) {
+	const done = [];
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i];
+		try {
+			const didWork = step.run();
+			if (didWork !== false) done.push(step.label);
+		} catch (e) {
+			const remaining = steps.slice(i + 1).map((s) => s.label);
+			process.stderr.write(`error: failed on ${step.label}: ${e.message}\n`);
+			process.stderr.write(`summary: ${doneVerb}=[${done.join(', ') || 'none'}] failed=[${step.label}] remaining=[${remaining.join(', ') || 'none'}]\n`);
+			process.exit(1);
+		}
+	}
+}
+
 if (remove) {
 	checkOwned('remove');
 	for (const gs of guardSpecs) {
@@ -709,17 +771,31 @@ if (remove) {
 			process.exit(1);
 		}
 	}
+	const rmSteps = [];
 	for (const t of activeTargets) {
-		if (existsPath(t)) { removeEntry(t); console.log(`removed ${t}`); }
-		else console.log(`not installed: ${t}`);
+		rmSteps.push({
+			label: t,
+			run: () => {
+				if (existsPath(t)) { removeEntry(t); console.log(`removed ${t}`); return true; }
+				console.log(`not installed: ${t}`);
+				return false;
+			},
+		});
 		if (shouldTouchCg(t)) {
 			const cgt = path.join(path.dirname(t), 'cyclegoal');
-			if (existsPath(cgt)) { removeEntry(cgt); console.log(`removed ${cgt}`); }
-			else console.log(`not installed: ${cgt}`);
+			rmSteps.push({
+				label: cgt,
+				run: () => {
+					if (existsPath(cgt)) { removeEntry(cgt); console.log(`removed ${cgt}`); return true; }
+					console.log(`not installed: ${cgt}`);
+					return false;
+				},
+			});
 		}
 	}
-	for (const gs of guardSpecs) applyGuardConfig(gs, 'remove');
-	for (const ms of mcpSpecs) applyMcpConfig(ms, 'remove');
+	for (const gs of guardSpecs) rmSteps.push({ label: gs.configPath, run: () => applyGuardConfig(gs, 'remove') });
+	for (const ms of mcpSpecs) rmSteps.push({ label: ms.configPath, run: () => applyMcpConfig(ms, 'remove') });
+	runSteps(rmSteps, 'removed');
 	process.exit(0);
 }
 
@@ -743,8 +819,7 @@ function installOne(from, dest) {
 			fs.symlinkSync(from, staged, linkType);
 		} catch (e) {
 			if (e && (e.code === 'EPERM' || e.code === 'EACCES')) {
-				process.stderr.write(`error: cannot create link at ${dest} (${e.code}); run without --link to copy instead\n`);
-				process.exit(1);
+				throw new Error(`cannot create link at ${dest} (${e.code}); run without --link to copy instead`);
 			}
 			throw e;
 		}
@@ -772,14 +847,17 @@ function installOne(from, dest) {
 	console.log(`${linkMode ? 'linked' : 'installed'} ${dest}${linkMode ? ` -> ${from}` : ''}`);
 }
 
+const installSteps = [];
 for (const t of activeTargets) {
-	installOne(srcSkill, t);
+	installSteps.push({ label: t, run: () => installOne(srcSkill, t) });
 	if (shouldTouchCg(t) && fs.existsSync(srcCyclegoal)) {
-		installOne(srcCyclegoal, path.join(path.dirname(t), 'cyclegoal'));
+		const cgt = path.join(path.dirname(t), 'cyclegoal');
+		installSteps.push({ label: cgt, run: () => installOne(srcCyclegoal, cgt) });
 	}
 }
-for (const gs of guardSpecs) applyGuardConfig(gs, 'install');
-for (const ms of mcpSpecs) applyMcpConfig(ms, 'install');
+for (const gs of guardSpecs) installSteps.push({ label: gs.configPath, run: () => applyGuardConfig(gs, 'install') });
+for (const ms of mcpSpecs) installSteps.push({ label: ms.configPath, run: () => applyMcpConfig(ms, 'install') });
+runSteps(installSteps, 'installed');
 
 if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 'claude')) {
 	const claudePlugins = path.join(getHome(), '.claude', 'plugins');

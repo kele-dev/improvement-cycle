@@ -57,12 +57,28 @@ export function lintSkillDir(skillDir) {
 
 	// Collect all markdown corpus inside the skill dir to check broken & orphan refs/templates
 	const allMdTexts = [text];
+	let refChars = 0;
+	let refFiles = 0;
 	for (const sub of ['references', 'templates']) {
 		const subDir = path.join(skillDir, sub);
 		if (!fs.existsSync(subDir)) continue;
 		for (const f of fs.readdirSync(subDir)) {
-			if (f.endsWith('.md')) allMdTexts.push(fs.readFileSync(path.join(subDir, f), 'utf8'));
+			if (!f.endsWith('.md')) continue;
+			const content = fs.readFileSync(path.join(subDir, f), 'utf8');
+			allMdTexts.push(content);
+			if (sub === 'references') {
+				refFiles++;
+				refChars += content.length;
+				if (content.length > 25000) {
+					warnings.push(`references/${f} exceeds 25,000 chars (${content.length})`);
+				}
+			}
 		}
+	}
+	if (refChars > 150000) {
+		errors.push(`references/ total size exceeds 150,000 chars (${refChars})`);
+	} else if (refChars > 100000) {
+		warnings.push(`references/ total size exceeds 100,000 chars (${refChars})`);
 	}
 	const combined = allMdTexts.join('\n');
 
@@ -96,6 +112,9 @@ export function lintSkillDir(skillDir) {
 			estTokens,
 			maxLine,
 			phasesChecked: Object.keys(phaseRefs).length,
+			refFiles,
+			refChars,
+			refEstTokens: Math.ceil(refChars / 4),
 		},
 	};
 }
@@ -122,10 +141,30 @@ function runSelftest() {
 			throw new Error(`expected broken-link, duplicate-heading, unclosed-fence, orphan-warning; got ${JSON.stringify(bad)}`);
 		}
 		const real = lintSkillDir(DEFAULT_SKILL_DIR);
-		if (!real.ok) throw new Error(`repo skill failed lint: ${JSON.stringify(real.errors)}`);
+		if (!real.ok || real.warnings.length > 0) throw new Error(`repo skill failed lint: ${JSON.stringify({ errors: real.errors, warnings: real.warnings })}`);
 		const siblingDir = path.resolve(DEFAULT_SKILL_DIR, '..', 'cyclegoal');
 		const cg = lintSkillDir(siblingDir);
-		if (!cg.ok) throw new Error(`cyclegoal skill failed lint: ${JSON.stringify(cg.errors)}`);
+		if (!cg.ok || cg.warnings.length > 0) throw new Error(`cyclegoal skill failed lint: ${JSON.stringify({ errors: cg.errors, warnings: cg.warnings })}`);
+		const budgetTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-lint-budget-'));
+		try {
+			fs.mkdirSync(path.join(budgetTmp, 'references'), { recursive: true });
+			fs.writeFileSync(path.join(budgetTmp, 'SKILL.md'), 'See `references/big.md`.\n');
+			fs.writeFileSync(path.join(budgetTmp, 'references', 'big.md'), 'x'.repeat(26000));
+			const warnRes = lintSkillDir(budgetTmp);
+			if (!warnRes.ok || !warnRes.warnings.some((w) => w.includes('exceeds 25,000 chars'))) {
+				throw new Error(`expected >25k ref file warning, got ${JSON.stringify(warnRes)}`);
+			}
+			for (let i = 0; i < 6; i++) {
+				fs.writeFileSync(path.join(budgetTmp, 'references', `p${i}.md`), 'x'.repeat(22000));
+			}
+			fs.writeFileSync(path.join(budgetTmp, 'SKILL.md'), 'See `references/big.md` `references/p0.md` `references/p1.md` `references/p2.md` `references/p3.md` `references/p4.md` `references/p5.md`.\n');
+			const errRes = lintSkillDir(budgetTmp);
+			if (errRes.ok || !errRes.errors.some((e) => e.includes('total size exceeds 150,000 chars'))) {
+				throw new Error(`expected >150k total ref error, got ${JSON.stringify(errRes)}`);
+			}
+		} finally {
+			fs.rmSync(budgetTmp, { recursive: true, force: true });
+		}
 		const sibTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-lint-sib-'));
 		try {
 			fs.mkdirSync(path.join(sibTmp, 'main', 'references'), { recursive: true });
@@ -162,7 +201,7 @@ function main() {
 		for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`);
 		process.exit(1);
 	}
-	console.log(`PASS lint-skill: ${res.metrics.lines} lines, ${res.metrics.chars} chars (~${res.metrics.estTokens} tokens), ${res.warnings.length} warnings`);
+	console.log(`PASS lint-skill: ${res.metrics.lines} lines, ${res.metrics.chars} chars (~${res.metrics.estTokens} tokens), ${res.metrics.refChars} ref chars, ${res.warnings.length} warnings`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

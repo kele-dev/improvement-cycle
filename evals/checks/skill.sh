@@ -247,6 +247,11 @@ if command -v node >/dev/null 2>&1; then
 	wf_rc=$?
 	[ "$wf_rc" -eq 0 ] || printf '%s\n' "$wf_out" >&2
 	check "ci-workflow-lint" "$wf_rc" "scripts/lint-workflow.mjs failed on .github/workflows/check.yml (IC-152)"
+	sk_out=$(node scripts/lint-skill.mjs --selftest 2>&1)
+	sk_rc=$?
+	[ "$sk_rc" -eq 0 ] || printf '%s\n' "$sk_out" >&2
+	check "skill-lint" "$sk_rc" "scripts/lint-skill.mjs --selftest failed (IC-328)"
 else
 	skip ci-workflow-lint "node not found"
+	skip skill-lint "node not found"
 fi

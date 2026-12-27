@@ -47,7 +47,10 @@ fi
 input=$(cat)
 # One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
 guard_log() {
-	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$(printf '%s' "${tool:-Bash}" | tr -cd 'A-Za-z0-9_-')" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
+	[ -L "${marker%/*}/.guard.log" ] && return 0
+	tclean=${tool:-Bash}
+	case $tclean in *[!A-Za-z0-9_-]*) tclean=$(printf '%s' "$tclean" | tr -cd 'A-Za-z0-9_-') ;; esac
+	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$tclean" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
 	return 0
 }
 # Exit-0 notices go to stdout as JSON {"systemMessage": ...} so the harness shows them to the user.
@@ -59,7 +62,7 @@ if [ -n "$(find "$marker" -mmin +240 2>/dev/null)" ]; then
 	# Once per marker: a sentinel newer than the marker means the notice was already shown.
 	if [ -z "$(find "${marker%/*}/.guard.stale" -newer "$marker" 2>/dev/null)" ]; then
 		notice "improvement-cycle audit guard: $marker has had no hooked call for 4 hours, so the guard is OFF. If the audit is still running, re-create it with: touch '$marker'"
-		{ : >"${marker%/*}/.guard.stale"; } 2>/dev/null
+		[ -L "${marker%/*}/.guard.stale" ] || { : >"${marker%/*}/.guard.stale"; } 2>/dev/null
 		guard_log open-stale
 	fi
 	exit 0
@@ -69,6 +72,10 @@ touch "$marker" 2>/dev/null
 tool=""
 path=""
 cmd=""
+nl='
+'
+flat=$input
+case $input in *"$nl"*) flat=$(printf '%s' "$input" | tr '\n' ' ') ;; esac
 # No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII), one hex code per pass.
 jdec() {
 	s=$1
@@ -95,19 +102,31 @@ if command -v node >/dev/null 2>&1; then
 $info
 EOT
 else
-	flat=$(printf '%s' "$input" | tr '\n' ' ')
-	tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')
-	path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p')
+	case $flat in
+		*'"tool_name"'*) tool=$(printf '%s\n' "$flat" | sed -n -E 's/.*"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p') ;;
+	esac
+	case $flat in
+		*'"file_path"'* | *'"notebook_path"'*) path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p') ;;
+	esac
 	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
 fi
-if [ -z "$tool" ] && printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
-	tool=file-tool
+if [ -z "$tool" ]; then
+	case $flat in
+		*'"file_path"'* | *'"notebook_path"'*)
+			if printf '%s' "$input" | grep -Eq '"(file_path|notebook_path)"[[:space:]]*:'; then
+				tool=file-tool
+			fi
+			;;
+	esac
 fi
 if [ -z "$tool" ] && [ -z "$cmd" ] && command -v node >/dev/null 2>&1; then
 	notice "improvement-cycle audit guard: could not parse the tool payload; checking the raw text instead."
 	guard_log open-unparsed; logged_open=1
 fi
-tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z')
+case "$tool" in
+	"" | Bash | PowerShell) tool_low="" ;;
+	*) tool_low=$(printf '%s' "$tool" | tr 'A-Z' 'a-z') ;;
+esac
 case "$tool_low" in
 	read|grep|glob|ls|view|webfetch|websearch|toolsearch|taskoutput|todoread|listmcpresourcestool|readmcpresourcetool|askuserquestion|read_file|search_web|grep_search|list_directory|read_many_files|google_web_search|web_fetch|ask_user|request_user_input|ask_question|askquestions) exit 0 ;;
 	shell|run_shell_command|exec_command|terminal|run_command|beforeshellexecution|shell_command|execute|run_commands) tool=Bash ;;
@@ -134,14 +153,26 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	exit 2
 fi
 
+extract_json_cmd() {
+	case $flat in
+		*'"command"'*) ;;
+		*) return 0 ;;
+	esac
+	c=$(printf '%s\n' "$flat" | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p')
+	case $c in
+		*\\*) c=$(printf '%s\n' "$c" | sed -e 's/\\"/"/g' -e 's/\\n/;/g') ;;
+	esac
+	printf '%s\n' "$c"
+}
+
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
-	cmd=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	cmd=$(extract_json_cmd)
 	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
 if [ -z "$cmd" ]; then
 	[ -n "${logged_open:-}" ] || guard_log open-raw
 	# Unparsed payload (for example a bare \x that is not valid JSON): also check the command text on its own line, so command-position rules see it.
-	ex=$(printf '%s' "$input" | tr '\n' ' ' | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p' | sed -e 's/\\"/"/g' -e 's/\\n/;/g')
+	ex=$(extract_json_cmd)
 	cmd=$input
 	[ -z "$ex" ] || cmd="$input
 $ex"
@@ -160,8 +191,20 @@ rule=""
 # The shell drops quotes inside a command name ("rm", 'cp', r''m): command-position checks also read this copy without quotes.
 cmdu=$cmd
 case $cmd in *\"* | *\'*) cmdu=$(printf '%s\n' "$cmd" | sed -E -e 's/\\\\/B/g' -e 's/\\"/E/g' -e ':a' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*)\"([^\"']*)'/\1\"\3/" -e 'ta' -e ':b' -e "s/^(([^\"']|\"[^\"]*\"|'[^']*')*(\"[^\"]*|'[^']*))[ ;&|()<>{}\`]/\1_/" -e 'tb' | tr -d "\"'") ;; esac
-# Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
+cmdboth=$cmd
+[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
+$cmdu"
 k=" $cmd $cmdu "
+if [ "$tool" != PowerShell ]; then
+	case $cmdu in
+		*\\*)
+			bsunesc=$(printf '%s\n' "$cmdu" | sed -E 's/\\([A-Za-z0-9_.-])/\1/g')
+			[ "$bsunesc" = "$cmdu" ] || { cmdboth="$cmdboth
+$bsunesc"; k="$k$bsunesc "; }
+			;;
+	esac
+fi
+# Speed: a check below runs grep only when its key word occurs in the command (shell case, no subprocess).
 has() { case $k in *"$1"*) return 0 ;; esac; return 1; }
 kint=0
 case $k in *node* | *python* | *pypy* | *perl* | *ruby* | *php* | *deno* | *bun*) kint=1 ;; esac
@@ -171,27 +214,24 @@ deny=0
 pathpre='(\\\+|([A-Za-z]:)?[^ ;&|()`{}]*[/\\])?'
 psc='(^|[;&|({])[[:space:]]*(&[[:space:]]*)?'"$pathpre"'(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Clear-Item|Set-Item|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Export-[A-Za-z]+|Expand-Archive|Compress-Archive|Invoke-WebRequest|Invoke-RestMethod|Invoke-Expression|Invoke-Item|Invoke-Command|Start-Process|Start-BitsTransfer|Install-Module|Install-Package|Install-Script|Add-Type|Set-Acl|Unblock-File|Start-Job|Start-ThreadJob|Save-Module|Update-Module|Uninstall-Module|Install-PSResource|ni|ri|rni|mi|move|cpi|copy|cp|mv|rm|del|erase|rd|rmdir|ren|md|mkdir|iex|iwr|irm|icm|saps|start|sc|ac|ii|tee|cmd|powershell|pwsh|clc|cli|clp|si|sp|rp|epcsv|sal|nal|sajb)(\.exe)?([[:space:];&|)(}]|$)'
 psn='\[(System\.)?IO\.[A-Za-z]+\]::|StreamWriter|FileStream|WebClient|SetEnvironmentVariable|\[(System\.)?Diagnostics\.Process\]::|ProcessStartInfo|HttpClient|WebRequest|TcpClient|Net\.Dns|FileInfo|DirectoryInfo'
-cmdboth=$cmd
-[ "$cmdu" = "$cmd" ] || cmdboth="$cmd
-$cmdu"
 if [ "$tool" = PowerShell ]; then
 	case $cmd in
 		*'`'*)
 			psunbt=$(printf '%s\n' "$cmdboth" | sed -E 's/`([A-Za-z0-9_.-])/\1/g')
-			[ "$psunbt" = "$cmdboth" ] || cmdboth="$cmdboth
-$psunbt"
+			[ "$psunbt" = "$cmdboth" ] || { cmdboth="$cmdboth
+$psunbt"; k="$k$psunbt "; }
 			;;
 	esac
 fi
 if [ "$tool" = PowerShell ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "$psc" -e "$psn"; then deny_by powershell-write; fi
 # Interpreter names, also versioned (python3.12, perl5.36) and alternate builds (nodejs, pypy3).
 inam='(node|nodejs|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|php[0-9.]*|deno|bun)(\.exe)?'
-# Syntax-only runs that never execute the file.
-synok='((node|nodejs) +(--check|-c)|(python|pypy)[0-9.]* +-m +py_compile|perl[0-9.]* +-c|ruby[0-9.]* +-c|php[0-9.]* +-l)( |$)'
-pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
+pre='(([A-Za-z_][A-Za-z0-9_]*=[^ ;&|]*|command( +-p)?|builtin|(sudo|doas|env|nohup|time|exec|xargs|nice|timeout|setsid|stdbuf|ionice|chrt|taskset)( +(-[nugskcCILdEPJ] +[^ ;&|-][^ ;&|]*|-[^ ;&|]+|[0-9][^ ;&|]*))*) +)*'
 kw='((then|do|else|elif|if|while|until|!)[[:space:]]+)*'
 cmdpos='(^|[;&|(`{])[[:space:]]*'"$kw$pre$pathpre"
-interp="$cmdpos$inam"'( +-[^ ]+)* +(-e|-c|--eval|-r|-E|-p|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
+# Syntax-only runs that never execute the file (anchored to command position).
+synok="^[[:space:]]*$kw$pre$pathpre"'((node|nodejs)(\.exe)? +(--check|-c)|(python|pypy)[0-9.]*(\.exe)? +-m +py_compile|perl[0-9.]*(\.exe)? +-c|ruby[0-9.]*(\.exe)? +-c|php[0-9.]*(\.exe)? +-l)( |$)'
+interp="$cmdpos$inam"'( +-[^ ]+)* +(-[a-zA-Z]*[ecErp]|--eval|--print|--require|--import|--experimental-loader|--test)([ ='\''"]|$)'
 gitopt="${cmdpos}"'git(\.exe)?( +-[pP]| +-C[^ ;&|]+| +-[Cc] +[^ ;&|]+| +--(git-dir|work-tree|namespace|super-prefix|config-env|exec-path) +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)* +'
 if has find && { has -exec || has -ok; } && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}find( |\$)"; then
 	fexec=$(printf '%s\n' "$cmdboth" | grep -E "${cmdpos}find( |\$)" | sed -E 's/[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]+/\
@@ -203,7 +243,8 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
 	-e "${cmdpos}openssl( [^;&|]*)? -(out|keyout)( |\$)" \
-	-e "${cmdpos}sed( +[^;&|]*)? +-i( |\$)" \
+	-e "${cmdpos}sed( +[^;&|]*)? +(-[a-zA-Z]*i[^ ;&|]*|--in-place(=[^ ;&|]*)?)( |\$)" \
+	-e "${cmdpos}env( +[^;&|]*)? +(-S|--split-string)([ ='\" ]|\$)" \
 	-e "${cmdpos}perl[^;&|]* -[a-zA-Z]*i" \
 	-e "${cmdpos}(npm|pnpm|yarn|bun) +(install|i|add|ci|update|remove|uninstall)( |\$)" \
 	-e "${cmdpos}npm +audit +fix( |\$)" \
@@ -226,13 +267,13 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?(sh|bash|zsh|dash|ksh)( |$|;|&|\|)' \
 	-e '\|[[:space:]]*'"$pre"'(/[^ ;&|]*/)?'"$inam"'( *$| +-( |$)| +[^ -])' \
 	-e "${cmdpos}eval " \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))" \
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[oODc]|--(output|remote-name|remote-name-all|output-dir|dump-header|cookie-jar|trace|trace-ascii|stderr|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))" \
 	-e "${cmdpos}wget " \
 	-e "${cmdpos}find[^;&|]* -(delete|fprint|fprintf|fls)( |\$)" \
 	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
 	-e "${cmdpos}sed .*(/[gpIiM0-9]*[wWe]( |'|"'"'"'|\$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)" \
 	-e "${cmdpos}sort( .*)? (-[a-zA-Z]*o|--output)" \
-	-e "${cmdpos}tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |\$)" \
+	-e "${cmdpos}tar +(-?[a-zA-Z]*[xc][a-zA-Z]*|[^;&|]* +-[a-zA-Z]*[xc][a-zA-Z]*)( |\$)" \
 	-e "${cmdpos}tar .*--(extract|get|create)" \
 	-e '(^|[ :])migrate([ :]|$)' \
 	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
@@ -245,17 +286,30 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 fi
 if [ "$deny" -eq 0 ] && [ "$cmdu" != "$cmd" ] && printf '%s\n' "$cmdu" | grep -Eq "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee|rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename|make|gmake|npx|bunx|uvx|patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl|eval|wget)( |\$)"; then deny_by write-command; fi
 # Shell wrappers and other runtimes at command position run arbitrary code.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
-	deny_by shell-wrapper
+if [ "$deny" -eq 0 ]; then
+	case $k in
+		*[cC][mM][dD]*|*[pP][oO][wW][eE][rR]*|*[pP][wW][sS][hH]*|*[lL][uU][aA]*|*[rR][sS][cC][rR][iI][pP][tT]*|*[jJ][aA][vV][aA]*|*[oO][sS][aA][sS][cC]*|*[wW][sS][cC][rR][iI][pP][tT]*|*[cC][sS][cC][rR][iI][pP][tT]*|*[gG][oO]*|*[cC][aA][rR][gG][oO]*|*[dD][oO][tT][nN][eE][tT]*)
+			if printf '%s\n' "$cmdboth" | grep -Eiq -e "${cmdpos}(cmd|powershell|pwsh|lua|rscript|java|osascript|wscript|cscript)(\.exe)?([ <]|\$)" -e "${cmdpos}(go|cargo|dotnet)(\.exe)? +(run|test|generate|build|bench)([ <]|\$)"; then
+				deny_by shell-wrapper
+			fi
+			;;
+	esac
 fi
 # Network exfiltration tools (nc, ncat, socat, dig, nslookup, etc.) and non-header/dynamic curl.
-if [ "$deny" -eq 0 ] && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
-	deny_by network-exfil
+if [ "$deny" -eq 0 ]; then
+	case $k in
+		*[nN][cC]*|*[nN][eE][tT][cC][aA][tT]*|*[sS][oO][cC][aA][tT]*|*[dD][iI][gG]*|*[nN][sS][lL][oO][oO][kK][uU][pP]*|*[hH][oO][sS][tT]*|*[tT][eE][lL][nN][eE][tT]*|*[fF][tT][pP]*)
+			if printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}(nc|ncat|netcat|socat|dig|nslookup|host|telnet|ftp|sftp|tftp)(\.exe)?( |\$)"; then
+				deny_by network-exfil
+			fi
+			;;
+	esac
 fi
 if [ "$deny" -eq 0 ] && has curl && printf '%s\n' "$cmdboth" | grep -Eiq "${cmdpos}curl(\.exe)?( |\$)"; then
-	if ! printf '%s\n' "$cmdu" | grep -Eq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
-		|| printf '%s\n' "$cmdboth" | grep -Eq '[?$`]' \
-		|| printf '%s\n' "$cmdboth" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcK]|--(output|remote-name|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))'; then
+	curlparts=$(printf '%s\n' "$cmdboth" | tr ';&|' '\n\n\n' | grep -Ei "${cmdpos}curl(\.exe)?( |\$)")
+	if printf '%s\n' "$curlparts" | grep -Evq '(^| )(-[a-zA-Z]*I[a-zA-Z]*|--head)( |$)' \
+		|| printf '%s\n' "$curlparts" | grep -Eq '[?$`]' \
+		|| printf '%s\n' "$curlparts" | grep -Eq ' (-[a-zA-Z]*[oOXdTFbHuADcKe]|--(output|remote-name|remote-name-all|output-dir|request|data[a-z-]*|form[a-z-]*|upload-file|json|url|url-query|header|proxy-header|cookie|user|user-agent|referer|dump-header|cookie-jar|config|trace|trace-ascii|stderr|next|libcurl|etag-save|hsts|alt-svc|ssl-sessions)([ =]|$))'; then
 		deny_by network-exfil
 	fi
 fi
@@ -318,7 +372,8 @@ if [ "$deny" -eq 0 ] && [ "$kint" = 1 ] && printf '%s\n' "$cmdboth" | tr ';&|(`{
 	deny_by interpreter-run
 fi
 # A shell at command position running a script file or reading stdin; sh -n only checks syntax (checked per command part).
-if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev '(sh|bash|zsh|dash|ksh) +(-[a-z]*n|--version|--help)( |$)' | grep -q .; then
+shellok="^[[:space:]]*$kw$pre$pathpre"'(sh|bash|zsh|dash|ksh)(\.exe)? +(-[a-z]*n|--version|--help)( |$)'
+if [ "$deny" -eq 0 ] && has sh && printf '%s\n' "$cmdboth" | tr ';&|(`{' '\n\n\n\n\n\n' | grep -E "${cmdpos}(sh|bash|zsh|dash|ksh)( +-[^ ]+)*( *\$| *[;&|)]| +[^- ;&|)])" | grep -Ev "$shellok" | grep -q .; then
 	deny_by shell-script
 fi
 # Running a file directly at command position: ./x, ../x, .\x (also after PowerShell &), a name ending in .sh, .ps1, .bat or .cmd, or sourcing a file with . or source.
@@ -357,7 +412,7 @@ if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	fi
 fi
 if [ "$deny" -eq 1 ]; then
-	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
+	guard_log "${rule:-write-command}"
 	unmark="rm -f '$marker'"
 	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
 	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark (the user can also delete that file in a file manager)" >&2

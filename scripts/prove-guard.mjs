@@ -155,8 +155,13 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 	const preDir = path.join(tmpRoot, 'pre');
 	const postDir = path.join(tmpRoot, 'post');
 	try {
-		execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
-		execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		try {
+			execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
+			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		} catch (err) {
+			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
+			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
+		}
 
 		// Overlay co-authored test/guard files from <commit> onto <commit>~1 when requested.
 		for (const rel of overlays) {
@@ -266,9 +271,12 @@ export function parseCycleReportItems(markdown) {
 	return items;
 }
 
-export function loadBacklogEfforts(backlogPath) {
+export function loadBacklogEfforts(backlogPath, { required = false } = {}) {
 	const map = new Map();
-	if (!backlogPath || !fs.existsSync(backlogPath)) return map;
+	if (!backlogPath || !fs.existsSync(backlogPath)) {
+		if (required) throw new Error(`backlog not found: ${backlogPath}`);
+		return map;
+	}
 	const text = readBoundedText(backlogPath, 'backlog');
 	for (const line of text.replace(/\r/g, '').split('\n')) {
 		if (!/^\| IC-\d+\s*\|/i.test(line)) continue;
@@ -285,7 +293,12 @@ function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
 	const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-post-'));
 	const postDir = path.join(tmpRoot, 'post');
 	try {
-		execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		try {
+			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		} catch (err) {
+			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
+			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
+		}
 		const post = runTokens(tokens, postDir, timeoutMs);
 		if (post.error || post.signal) {
 			const why = post.error || post.signal;
@@ -306,16 +319,35 @@ function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
 export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
 	const absReport = path.resolve(repoDir, reportPath);
 	const md = readBoundedText(absReport, 'cycle report');
-	const doneItems = parseCycleReportItems(md).filter((it) => it.status === 'done' && it.commit);
+	const doneItems = parseCycleReportItems(md).filter((it) => it.status === 'done');
 	const resolvedBacklog = backlogPath
 		? path.resolve(repoDir, backlogPath)
 		: path.resolve(path.dirname(absReport), '..', 'BACKLOG.md');
-	const efforts = fs.existsSync(resolvedBacklog) ? loadBacklogEfforts(resolvedBacklog) : new Map();
+	const efforts = backlogPath
+		? loadBacklogEfforts(resolvedBacklog, { required: true })
+		: (fs.existsSync(resolvedBacklog) ? loadBacklogEfforts(resolvedBacklog) : new Map());
 
 	const results = [];
 	const advisoryWarnings = [];
 	for (const item of doneItems) {
 		const effort = efforts.get(item.id) || 'S';
+		if (!item.commit) {
+			results.push({
+				id: item.id,
+				commit: '',
+				effort,
+				fileCount: 0,
+				totalLines: 0,
+				scopeOk: false,
+				missingScope: item.scope.length === 0,
+				outOfScope: [],
+				warnings: ['missing - Commit: field'],
+				guardCmd: item.guard,
+				guard: { ok: false, verdict: 'missing-commit', preExit: null, postExit: null },
+				ok: false,
+			});
+			continue;
+		}
 		const rev = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${item.commit}^{commit}`], { cwd: repoDir, encoding: 'utf8' });
 		if (rev.status !== 0) {
 			results.push({
@@ -325,6 +357,7 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 				fileCount: 0,
 				totalLines: 0,
 				scopeOk: false,
+				missingScope: item.scope.length === 0,
 				outOfScope: [],
 				warnings: [`commit not found: ${item.commit}`],
 				guardCmd: item.guard,
@@ -335,8 +368,9 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 		}
 		const numstatOut = execFileSync('git', ['show', '--numstat', '--no-renames', '--format=', item.commit], { cwd: repoDir, encoding: 'utf8' });
 		const entries = parseNumstat(numstatOut);
-		const diff = evaluateDiff({ entries, effort, scope: item.scope });
-		const scopeOk = diff.outOfScope.length === 0;
+		const diff = evaluateDiff({ entries, effort, scope: item.scope, requireScope: true });
+		const missingScope = item.scope.length === 0;
+		const scopeOk = !missingScope && diff.outOfScope.length === 0;
 		for (const w of diff.warnings) advisoryWarnings.push(`${item.id}: ${w}`);
 
 		let guard;
@@ -359,6 +393,7 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 			fileCount: diff.fileCount,
 			totalLines: diff.totalLines,
 			scopeOk,
+			missingScope,
 			outOfScope: diff.outOfScope,
 			warnings: diff.warnings,
 			guardCmd: item.guard,
@@ -387,7 +422,9 @@ export function formatCycleVerificationMarkdown(summary) {
 		`|----|--------|-------|------|-------|--------|`,
 	];
 	for (const r of summary.items) {
-		const scopeCol = r.scopeOk ? 'ok' : `out-of-scope (${r.outOfScope.join(', ')})`;
+		const scopeCol = r.scopeOk
+			? 'ok'
+			: (r.missingScope ? 'missing scope' : `out-of-scope (${r.outOfScope.join(', ')})`);
 		const diffCol = `${r.fileCount} files / ${r.totalLines} lines (${r.effort})`;
 		const guardCol = r.guard?.verdict || 'unknown';
 		const resCol = r.ok ? 'PASS' : 'FAIL';
@@ -581,6 +618,125 @@ function runSelftest() {
 			throw new Error(`expected unsafe-guard failure, got ${JSON.stringify(repUnsafe)}`);
 		}
 
+		// Negative C (IC-347): done item missing - Commit: fails with missing-commit; missing/none Scope fails scopeOk
+		const repNoCommitPath = path.join(stateDir, 'no-commit.md');
+		fs.writeFileSync(repNoCommitPath, [
+			'## Results per item',
+			'### IC-001 Missing commit',
+			'- Scope: `app.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+		].join('\n'));
+		const repNoCommit = verifyCycleReport({ repoDir: tmp, reportPath: repNoCommitPath });
+		if (repNoCommit.ok || repNoCommit.checked !== 1 || repNoCommit.items[0].guard.verdict !== 'missing-commit') {
+			throw new Error(`expected missing-commit failure for done item without Commit, got ${JSON.stringify(repNoCommit)}`);
+		}
+		for (const scopeLine of ['- Scope: none', '']) {
+			const repNoScopePath = path.join(stateDir, 'no-scope.md');
+			fs.writeFileSync(repNoScopePath, [
+				'## Results per item',
+				'### IC-001 Missing scope',
+				`- Commit: \`${head}\``,
+				scopeLine,
+				"- Guard: `git grep -qF 'safe = true' app.mjs`",
+				'- Status: done',
+			].filter(Boolean).join('\n'));
+			const repNoScope = verifyCycleReport({ repoDir: tmp, reportPath: repNoScopePath });
+			if (repNoScope.ok || repNoScope.items[0].scopeOk || !formatCycleVerificationMarkdown(repNoScope).includes('missing scope')) {
+				throw new Error(`expected missing scope failure (${scopeLine || 'omitted'}), got ${JSON.stringify(repNoScope)}`);
+			}
+		}
+
+		// Negative D (IC-354): explicit missing --backlog throws; non-git/invalid worktree returns cleanly
+		let missBlErr = '';
+		try {
+			verifyCycleReport({ repoDir: tmp, reportPath: reportOkPath, backlogPath: path.join(tmp, 'no-such-backlog.md') });
+		} catch (e) {
+			missBlErr = e.message;
+		}
+		if (!missBlErr.includes('backlog not found')) {
+			throw new Error(`expected backlog not found error for explicit --backlog, got "${missBlErr}"`);
+		}
+		const nonGitDir = path.join(tmp, 'non-git-dir');
+		fs.mkdirSync(nonGitDir, { recursive: true });
+		const badWt = proveGuard({ repoDir: nonGitDir, commit: 'HEAD', guardCmd: 'git status' });
+		if (badWt.ok || !badWt.verdict) {
+			throw new Error(`expected clean failure on non-git proveGuard, got ${JSON.stringify(badWt)}`);
+		}
+
+		// IC-357: --from-report - Overlay:, failing co-authored guard, nonexistent commit, empty report, CLI subprocesses
+		const repOverlayPath = path.join(stateDir, 'overlay.md');
+		fs.writeFileSync(repOverlayPath, [
+			'## Results per item',
+			'### IC-001 Overlay proof',
+			`- Commit: \`${head}\``,
+			'- Scope: `app.mjs`, `test-guard.mjs`, `vacuous.mjs`',
+			'- Overlay: `test-guard.mjs`',
+			'- Guard: `node test-guard.mjs`',
+			'- Status: done',
+		].join('\n'));
+		const repOverlay = verifyCycleReport({ repoDir: tmp, reportPath: repOverlayPath });
+		if (!repOverlay.ok || repOverlay.items[0].guard.verdict !== 'proven-red-green') {
+			throw new Error(`expected overlay proven-red-green, got ${JSON.stringify(repOverlay)}`);
+		}
+
+		fs.writeFileSync(path.join(tmp, 'bad-guard.mjs'), 'process.exit(1);\n');
+		git(['add', 'bad-guard.mjs']);
+		git(['commit', '-m', 'add failing guard']);
+		const badHead = git(['rev-parse', 'HEAD']).trim();
+		const repFailCoPath = path.join(stateDir, 'fail-co.md');
+		fs.writeFileSync(repFailCoPath, [
+			'## Results per item',
+			'### IC-003 Fail coauthored',
+			`- Commit: \`${badHead}\``,
+			'- Scope: `bad-guard.mjs`',
+			'- Guard: `node bad-guard.mjs`',
+			'- Status: done',
+		].join('\n'));
+		const repFailCo = verifyCycleReport({ repoDir: tmp, reportPath: repFailCoPath });
+		if (repFailCo.ok || repFailCo.items[0].guard.verdict !== 'fail-on-commit') {
+			throw new Error(`expected fail-on-commit for failing co-authored guard, got ${JSON.stringify(repFailCo)}`);
+		}
+
+		const repMissCommitPath = path.join(stateDir, 'miss-commit.md');
+		fs.writeFileSync(repMissCommitPath, [
+			'## Results per item',
+			'### IC-004 Missing hash',
+			'- Commit: `deadbeef1234`',
+			'- Scope: `app.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+		].join('\n'));
+		const repMissCommit = verifyCycleReport({ repoDir: tmp, reportPath: repMissCommitPath });
+		if (repMissCommit.ok || repMissCommit.items[0].guard.verdict !== 'missing-commit') {
+			throw new Error(`expected missing-commit for deadbeef1234, got ${JSON.stringify(repMissCommit)}`);
+		}
+
+		const repEmptyPath = path.join(stateDir, 'empty.md');
+		fs.writeFileSync(repEmptyPath, '## Results per item\n## After metrics vs baseline\n');
+		const repEmpty = verifyCycleReport({ repoDir: tmp, reportPath: repEmptyPath });
+		if (repEmpty.ok || repEmpty.checked !== 0) {
+			throw new Error(`expected empty report failure with checked=0, got ${JSON.stringify(repEmpty)}`);
+		}
+
+		const selfPath = fileURLToPath(import.meta.url);
+		const cliPass = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', backlogFile, '--format', 'md'], { cwd: tmp, encoding: 'utf8' });
+		if (cliPass.status !== 0 || !cliPass.stdout.includes('Result: PASS')) {
+			throw new Error(`expected CLI PASS for --from-report, got status=${cliPass.status} stdout=${cliPass.stdout} stderr=${cliPass.stderr}`);
+		}
+		const cliOos = spawnSync(process.execPath, [selfPath, '--from-report', repOosPath], { cwd: tmp, encoding: 'utf8' });
+		if (cliOos.status !== 1) {
+			throw new Error(`expected CLI exit 1 for out-of-scope report, got ${cliOos.status}`);
+		}
+		const cliMissBl = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', path.join(tmp, 'missing-bl.md')], { cwd: tmp, encoding: 'utf8' });
+		if (cliMissBl.status !== 1 || !cliMissBl.stderr.includes('error:')) {
+			throw new Error(`expected CLI exit 1 with error: for missing --backlog, got status=${cliMissBl.status} stderr=${cliMissBl.stderr}`);
+		}
+		const cliUnk = spawnSync(process.execPath, [selfPath, '--unknown'], { cwd: tmp, encoding: 'utf8' });
+		if (cliUnk.status !== 2) {
+			throw new Error(`expected CLI exit 2 for --unknown, got ${cliUnk.status}`);
+		}
+
 		// CLI parsing for --from-report, --backlog, --format and invalid combos
 		const repCli = parseCliArgs(['--from-report', 'r.md', '--backlog', 'b.md', '--format', 'md', '--timeout', '9000']);
 		if (repCli.fromReport !== 'r.md' || repCli.backlogPath !== 'b.md' || repCli.format !== 'md' || repCli.timeoutMs !== 9000) {
@@ -676,9 +832,14 @@ function main() {
 		process.stderr.write(`error: --guard "<cmd>" or --from-report <path> is required\n${PROVE_USAGE}\n`);
 		process.exit(2);
 	}
-	const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
-	console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
-	process.exit(res.ok ? 0 : 1);
+	try {
+		const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
+		console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
+		process.exit(res.ok ? 0 : 1);
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n`);
+		process.exit(1);
+	}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -24,6 +24,7 @@ guard_file_expect() { # guard_file_expect <exit code> <tool_name, or - to omit> 
 	[ "$rc" -eq "$1" ] || { guard_ok=1; echo "  guard: expected exit $1 for: $2 $3 $4"; }
 }
 guard_drive_cases() { # drive-letter payloads need a Windows form of the temp root: Git Bash /x/... or cygpath -m
+	drv=${1:-guard}
 	wroot=""
 	case $root in
 	/[a-zA-Z]/*) wroot=$(printf '%s' "$root" | sed -E 's#^/([a-zA-Z])/#\1:/#') ;;
@@ -33,12 +34,12 @@ guard_drive_cases() { # drive-letter payloads need a Windows form of the temp ro
 	[a-zA-Z]:/*)
 		dl=$(printf '%s' "$wroot" | cut -c1 | tr 'a-z' 'A-Z')
 		dp=$(printf '%s' "${wroot#?:}" | sed 's#/#\\\\#g')
-		GUARD_PROJ="$wroot/guard"
-		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
-		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
-		GUARD_PROJ="$dl:$(printf '%s' "${wroot#?:}" | tr '/' '\\')\\guard"
-		guard_file_expect 0 Write file_path "$dl:${dp}\\\\guard\\\\docs\\\\improvement\\\\BACKLOG.md"
-		guard_file_expect 2 Write file_path "$dl:${dp}\\\\guard\\\\src\\\\a.js"
+		GUARD_PROJ="$wroot/$drv"
+		guard_file_expect 0 Write file_path "$dl:${dp}\\\\${drv}\\\\docs\\\\improvement\\\\BACKLOG.md"
+		guard_file_expect 2 Write file_path "$dl:${dp}\\\\${drv}\\\\src\\\\a.js"
+		GUARD_PROJ="$dl:$(printf '%s' "${wroot#?:}" | tr '/' '\\')\\$drv"
+		guard_file_expect 0 Write file_path "$dl:${dp}\\\\${drv}\\\\docs\\\\improvement\\\\BACKLOG.md"
+		guard_file_expect 2 Write file_path "$dl:${dp}\\\\${drv}\\\\src\\\\a.js"
 		unset GUARD_PROJ
 		;;
 	*)
@@ -115,10 +116,11 @@ guard_core_w3() {
 	guard_expect 2 'curl -sI --hsts h.txt https://example.com'
 	guard_expect 2 'curl -sI --alt-svc=a.txt https://example.com'
 	guard_expect 2 'curl -sI --ssl-sessions s.txt https://example.com'
-	guard_expect 0 'curl -sI https://example.com'
-	guard_expect 2 'node - <<EOF\nrequire(1)\nEOF'
-	guard_expect 2 'cat x | bash'
-	guard_expect 2 'node --eval="console.log(1)"'
+	guard_expect 2 'curl -sI --remote-name-all https://example.com'
+	guard_expect 2 'curl -sI --header \"X: 1\" https://example.com'
+	guard_expect 2 'curl -sI --user a:b https://example.com'
+	guard_expect 2 'curl -sI -e https://leak.test https://example.com'
+	guard_expect 2 'curl -sI --url-query a=1 https://example.com'
 }
 guard_core_w4() {
 	guard_expect 2 'node --print="1+1"'
@@ -126,6 +128,12 @@ guard_core_w4() {
 	guard_expect 2 'node --import=./x.mjs'
 	guard_expect 2 'node --test'
 	guard_expect 2 'python -c"print(1)"'
+	guard_expect 2 'python3 -uc"import os"'
+	guard_expect 2 'env -S \"rm -rf src\"'
+	guard_expect 2 'sed -i.bak s/a/b/ f'
+	guard_expect 2 'sed -Ei s/a/b/ f'
+	guard_expect 0 'sed -E '\''s/a/b/'\'' f'
+	guard_expect 0 'env FOO=1 git status'
 	guard_expect 0 'node --check x.js'
 	guard_expect 2 'sh install'
 	guard_expect 2 'make all'
@@ -136,11 +144,6 @@ guard_core_w4() {
 	guard_expect 0 'git grep -n foo'
 	guard_expect 2 'cmd /c x'
 	guard_expect 2 'go run x.go'
-	guard_expect 0 'sh -n x.sh'
-	guard_expect 2 'sh -n x.sh; sh'
-	guard_expect 2 'sh -n x.sh; sh evil.sh'
-	guard_expect 2 'node --check x.js; node evil.js'
-	guard_expect 2 'node --check x.js; node tools/run'
 }
 guard_core_w5() {
 	guard_expect 2 'git config --list; git config user.name evil'
@@ -185,6 +188,7 @@ guard_core_w6() {
 	guard_expect 2 '{ touch x; }'
 	guard_expect 2 'GIT_EXEC_PATH=x git status'
 	guard_expect 0 'GIT_PAGER=cat git log'
+	guard_expect 2 'tar -f a.tar -x'
 }
 guard_core_w7() {
 	guard_expect 2 'python3.12 x.py'
@@ -207,7 +211,8 @@ guard_core_w7() {
 	guard_expect 0 'find . -name '\''*.js'\'' -exec wc -l {} +'
 	guard_expect 0 'xargs -I {} echo {}'
 	guard_expect 2 '\"rm\" -f x'
-	guard_expect 0 'grep -rn \"rm\" src'
+	guard_expect 2 'r\m -rf src'
+	guard_expect 2 'g\it push'
 }
 guard_core_w8() {
 	guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
@@ -226,6 +231,33 @@ guard_core_w8() {
 	guard_expect 0 'rm -f docs/improvement/.audit-active'
 	guard_expect 0 "rm -f \\\"$GUARD_DIR/docs/improvement/.audit-active\\\""
 	guard_expect 0 "rm -f '$GUARD_DIR/docs/improvement/.audit-active'"
+	guard_expect 2 'tar -f a.tar -c src'
+	guard_expect 2 'tar -zf a.tar -xv'
+	guard_expect 0 'tar -tf foo_x.tar'
+	guard_expect 0 'tar -tf a.tar --exclude=x'
+	guard_expect 0 'tar -tf a.tar -C dir'
+}
+guard_core_w9() {
+	guard_expect 2 'curl -sI https://example.com; curl https://evil.test'
+	guard_expect 0 'curl -sI https://example.com'
+	guard_expect 2 'node - <<EOF\nrequire(1)\nEOF'
+	guard_expect 2 'cat x | bash'
+	guard_expect 2 'node --eval="console.log(1)"'
+	guard_expect 0 'sh -n x.sh'
+	guard_expect 2 'sh -n x.sh; sh'
+	guard_expect 2 'sh -n x.sh; sh evil.sh'
+	guard_expect 2 'node --check x.js; node evil.js'
+	guard_expect 2 'node --check x.js; node tools/run'
+	guard_expect 2 'node evil.js node --check'
+	guard_expect 2 'python3 evil.py python3 -m py_compile'
+	guard_expect 2 'sh evil.sh sh -n'
+	guard_expect 0 '/usr/bin/node --check a.js'
+	guard_expect 0 'env FOO=1 sh -n a.sh'
+	guard_expect 2 'n\ode -e \"1\"'
+	guard_expect 2 'c\url https://evil.test'
+	guard_expect 2 'builtin eval \"rm -rf src\"'
+	guard_expect 0 'grep -rn '\''a;r\m -rf'\'' src'
+	guard_expect 0 'grep -rn \"rm\" src'
 }
 guard_run_worker() {
 	GUARD_DIR="$root/guard-w$1"
@@ -234,65 +266,90 @@ guard_run_worker() {
 	exit "$guard_ok"
 }
 
-# Shared core cases for the POSIX shell fallback (used by both no-node CI/local pass and non-node guard_cases).
-guard_cases_core() {
-	: > "$root/guard/docs/improvement/.audit-active"
-	for w in 1 2 3 4 5 6 7 8; do
+guard_launch_core_workers() {
+	for w in 1 2 3 4 5 6 7 8 9; do
 		mkdir -p "$root/guard-w$w/docs/improvement"
 		: > "$root/guard-w$w/docs/improvement/.audit-active"
 	done
-	guard_run_worker 1 guard_core_w1 >"$root/guard-w1.out" 2>&1 & p1=$!
-	guard_run_worker 2 guard_core_w2 >"$root/guard-w2.out" 2>&1 & p2=$!
-	guard_run_worker 3 guard_core_w3 >"$root/guard-w3.out" 2>&1 & p3=$!
-	guard_run_worker 4 guard_core_w4 >"$root/guard-w4.out" 2>&1 & p4=$!
-	guard_run_worker 5 guard_core_w5 >"$root/guard-w5.out" 2>&1 & p5=$!
-	guard_run_worker 6 guard_core_w6 >"$root/guard-w6.out" 2>&1 & p6=$!
-	guard_run_worker 7 guard_core_w7 >"$root/guard-w7.out" 2>&1 & p7=$!
-	guard_run_worker 8 guard_core_w8 >"$root/guard-w8.out" 2>&1 & p8=$!
-	for p in "$p1" "$p2" "$p3" "$p4" "$p5" "$p6" "$p7" "$p8"; do
+	guard_run_worker 1 guard_core_w1 >"$root/guard-w1.out" 2>&1 & pw1=$!
+	guard_run_worker 2 guard_core_w2 >"$root/guard-w2.out" 2>&1 & pw2=$!
+	guard_run_worker 3 guard_core_w3 >"$root/guard-w3.out" 2>&1 & pw3=$!
+	guard_run_worker 4 guard_core_w4 >"$root/guard-w4.out" 2>&1 & pw4=$!
+	guard_run_worker 5 guard_core_w5 >"$root/guard-w5.out" 2>&1 & pw5=$!
+	guard_run_worker 6 guard_core_w6 >"$root/guard-w6.out" 2>&1 & pw6=$!
+	guard_run_worker 7 guard_core_w7 >"$root/guard-w7.out" 2>&1 & pw7=$!
+	guard_run_worker 8 guard_core_w8 >"$root/guard-w8.out" 2>&1 & pw8=$!
+	guard_run_worker 9 guard_core_w9 >"$root/guard-w9.out" 2>&1 & pw9=$!
+}
+
+guard_collect_core_workers() {
+	for p in "$pw1" "$pw2" "$pw3" "$pw4" "$pw5" "$pw6" "$pw7" "$pw8" "$pw9"; do
 		wait "$p" || guard_ok=1
 	done
-	for w in 1 2 3 4 5 6 7 8; do
+	for w in 1 2 3 4 5 6 7 8 9; do
 		[ -s "$root/guard-w$w.out" ] && cat "$root/guard-w$w.out"
 	done
+}
+
+# Shared core cases for the POSIX shell fallback (used when no node is installed).
+guard_cases_core() {
+	: > "$root/guard/docs/improvement/.audit-active"
+	guard_launch_core_workers
+	guard_collect_core_workers
 	guard_drive_cases
 }
 
 # Shared end-to-end checks for recovery messages, rule names, guard logging and marker mtime refresh.
 guard_cases_messages_and_logs() {
-	: > "$root/guard/docs/improvement/.audit-active"
-	guard_expect 0 "rm -f $root/guard/docs/improvement/.audit-active"
-	guard_expect 2 "rm -f $root/guard/docs/improvement/.audit-active other.txt"
-	: > "$root/guard/docs/improvement/.audit-active"
-	msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
-	case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
-	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
-	case $fmsg in *"Remove-Item -Force '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
+	gd=${GUARD_DIR:-$root/guard}
+	mkdir -p "$gd/docs/improvement"
+	: > "$gd/docs/improvement/.audit-active"
+	guard_expect 0 "rm -f $gd/docs/improvement/.audit-active"
+	guard_expect 2 "rm -f $gd/docs/improvement/.audit-active other.txt"
+	: > "$gd/docs/improvement/.audit-active"
+	msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$gd" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
+	case $msg in *"rm -f '$gd/docs/improvement/.audit-active'"*) ;; *) guard_ok=1; echo "  guard: recovery command not single-quoted: $msg" ;; esac
+	fmsg=$(printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"src/a.js"}}' | CLAUDE_PROJECT_DIR="$gd" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
+	case $fmsg in *"Remove-Item -Force '$gd/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: file-tool block message lacks the PowerShell or file-manager alternative" ;; esac
 	case $msg in *"in a file manager"*) ;; *) guard_ok=1; echo "  guard: block message lacks the file-manager alternative" ;; esac
-	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
+	rule_of() { printf '%s' "{\"tool_name\":\"${2:-Bash}\",\"tool_input\":{\"command\":\"$1\"}}" | CLAUDE_PROJECT_DIR="$gd" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null | sed -n 's/^Blocked (rule: \([a-z-]*\)).*/\1/p'; }
 	[ "$(rule_of 'echo x > out.txt')" = redirect ] && [ "$(rule_of 'git commit -m x')" = git-write ] \
 		&& [ "$(rule_of 'npm install x')" = package-or-build ] && [ "$(rule_of 'node tools/run.js a')" = script-run ] \
 		&& [ "$(rule_of 'Set-Content f x' PowerShell)" = powershell-write ] \
 		&& [ "$(rule_of './build.sh')" = direct-run ] \
 		|| { guard_ok=1; echo "  guard: deny message does not name the expected rule"; }
-	rm -f "$root/guard/docs/improvement/.guard.log"
+	rm -f "$gd/docs/improvement/.guard.log"
+	printf 'KEEP\n' > "$gd/sym-target.txt"
+	if ln -s "$gd/sym-target.txt" "$gd/docs/improvement/.guard.log" 2>/dev/null; then
+		guard_expect 2 'rm -rf src'
+		[ "$(cat "$gd/sym-target.txt")" = KEEP ] || { guard_ok=1; echo "  guard: .guard.log symlink target was modified"; }
+		rm -f "$gd/docs/improvement/.guard.log"
+	fi
+	rm -f "$gd/sym-target.txt"
 	guard_expect 2 'rm -rf SECRETWORD'
-	if [ "$(wc -l < "$root/guard/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
-		|| grep -q SECRETWORD "$root/guard/docs/improvement/.guard.log" \
-		|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ bash-mutation$' "$root/guard/docs/improvement/.guard.log"; then
+	if [ "$(wc -l < "$gd/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
+		|| grep -q SECRETWORD "$gd/docs/improvement/.guard.log" \
+		|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ write-command$' "$gd/docs/improvement/.guard.log"; then
 		guard_ok=1; echo "  guard: denial did not log exactly one command-free line"
 	fi
 	guard_expect 0 'git status'
-	[ "$(wc -l < "$root/guard/docs/improvement/.guard.log" | tr -d ' ')" = 1 ] || { guard_ok=1; echo "  guard: an allowed call wrote to the guard log"; }
-	rm -f "$root/guard/docs/improvement/.guard.log"
-	m230="$root/guard/docs/improvement/.audit-active"
+	[ "$(wc -l < "$gd/docs/improvement/.guard.log" | tr -d ' ')" = 1 ] || { guard_ok=1; echo "  guard: an allowed call wrote to the guard log"; }
+	rm -f "$gd/docs/improvement/.guard.log"
+	guard_expect 2 'npm install x; echo git status'
+	if ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ package-or-build$' "$gd/docs/improvement/.guard.log"; then
+		guard_ok=1; echo "  guard: denial logged wrong rule token for non-git block mentioning git"
+	fi
+	rm -f "$gd/docs/improvement/.guard.log"
+	m230="$gd/docs/improvement/.audit-active"
 	if { command -v node >/dev/null 2>&1 && node -e 'const t=new Date(Date.now()-230*60000);require("fs").utimesSync(process.argv[1],t,t)' "$m230" 2>/dev/null; } || touch -d '230 minutes ago' "$m230" 2>/dev/null; then
 		guard_expect 2 'npm install left-pad'
-		[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
+		[ -n "$(find "$gd/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: marker mtime not refreshed by a guarded call"; }
+	elif [ -n "${guard_skip_file:-}" ]; then
+		: > "$guard_skip_file"
 	else
 		skip audit-guard-marker-age "cannot set a 230-minute-old marker time (no node and no GNU touch -d)"
 	fi
-	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale" "$root/guard/docs/improvement/.audit-active"
+	rm -f "$gd/docs/improvement/.guard.log" "$gd/docs/improvement/.guard.stale" "$gd/docs/improvement/.audit-active"
 	guard_expect 0 'npm install left-pad'
 	guard_file_expect 0 Edit file_path src/a.js
 }
@@ -300,18 +357,23 @@ guard_cases_messages_and_logs() {
 guard_cases() {
 	: > "$root/guard/docs/improvement/.audit-active"
 	if command -v node >/dev/null 2>&1; then
-		node evals/checks/guard-batch.mjs >/dev/null || { guard_ok=1; echo "  guard: guard-batch.mjs failed"; }
-		# End-to-end shell wrapper smoke tests (sh -> audit-guard.mjs delegation)
+		node evals/checks/guard-batch.mjs >"$root/guard-batch.out" 2>&1 & pg_batch=$!
+		# Trimmed end-to-end shell wrapper smoke tests (sh -> audit-guard.mjs delegation)
 		guard_expect 2 'npm install left-pad'
 		guard_expect 0 'git status'
-		# Verify basename invocation (no / in $0) also delegates cleanly to audit-guard.mjs (IC-119)
 		base_rc=0
 		(cd hooks && printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" sh audit-guard.sh >/dev/null 2>&1) || base_rc=$?
 		[ "$base_rc" -eq 2 ] || { guard_ok=1; echo "  guard: basename sh audit-guard.sh did not block (got $base_rc)"; }
 		guard_file_expect 0 Write file_path docs/improvement/BACKLOG.md
 		guard_file_expect 2 Edit file_path src/a.js
 		guard_drive_cases
-		guard_cases_messages_and_logs
+		msg=$(printf '%s' '{"tool_input":{"command":"rm -rf src"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>&1 >/dev/null)
+		case $msg in *"rm -f '$root/guard/docs/improvement/.audit-active'"*"in a file manager"*) ;; *) guard_ok=1; echo "  guard: node wrapper recovery message invalid: $msg" ;; esac
+		m230="$root/guard/docs/improvement/.audit-active"
+		node -e 'const t=new Date(Date.now()-230*60000);require("fs").utimesSync(process.argv[1],t,t)' "$m230" 2>/dev/null
+		guard_expect 2 'npm install left-pad'
+		[ -n "$(find "$root/guard/docs/improvement/.audit-active" -mmin -5 2>/dev/null)" ] || { guard_ok=1; echo "  guard: node wrapper marker mtime not refreshed"; }
+		wait "$pg_batch" || { guard_ok=1; echo "  guard: guard-batch.mjs failed"; cat "$root/guard-batch.out"; }
 		return 0
 	fi
 	guard_cases_core
@@ -320,38 +382,68 @@ guard_cases() {
 
 guard_cases
 
-# Exercise the POSIX shell fallback with node absent from PATH.
-guard_cases_nonode() {
-	guard_cases_core
-	guard_cases_messages_and_logs
-	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale"
-	touch -t 202001010000 "$root/guard/docs/improvement/.audit-active"
-	stale_out1=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+guard_nonode_misc_worker() {
+	guard_ok=0
+	GUARD_DIR="$root/guard_drv"; guard_drive_cases guard_drv
+	GUARD_DIR="$root/guard_msg"; guard_skip_file="$root/guard-msg.skip"; guard_cases_messages_and_logs
+	unset GUARD_DIR guard_skip_file
+	gs="$root/guard_stale"
+	mkdir -p "$gs/docs/improvement"
+	rm -f "$gs/docs/improvement/.guard.log" "$gs/docs/improvement/.guard.stale"
+	touch -t 202001010000 "$gs/docs/improvement/.audit-active"
+	stale_out1=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$gs" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
 	stale_rc1=$?
-	stale_out2=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$root/guard" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
+	stale_out2=$(printf '%s' '{"tool_input":{"command":"npm install left-pad"}}' | CLAUDE_PROJECT_DIR="$gs" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh 2>/dev/null)
 	stale_rc2=$?
 	[ "$stale_rc1" -eq 0 ] && [ "$stale_rc2" -eq 0 ] || { guard_ok=1; echo "  guard: no-node stale marker should allow calls ($stale_rc1, $stale_rc2)"; }
 	case $stale_out1 in
 	*'"systemMessage"'*'guard is OFF'*) ;;
 	*) guard_ok=1; echo "  guard: no-node stale notice missing systemMessage/guard is OFF: $stale_out1" ;;
 	esac
-	if command -v node >/dev/null 2>&1; then
-		node -e 'const j=JSON.parse(process.argv[1]); if (!j.systemMessage || !j.systemMessage.includes("guard is OFF")) process.exit(1)' "$stale_out1" || { guard_ok=1; echo "  guard: no-node stale notice is invalid JSON: $stale_out1"; }
-	fi
 	[ -z "$stale_out2" ] || { guard_ok=1; echo "  guard: no-node stale notice fired twice: $stale_out2"; }
-	[ -f "$root/guard/docs/improvement/.guard.stale" ] && grep -q 'open-stale' "$root/guard/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: no-node stale call did not create .guard.stale or log open-stale"; }
-	rm -f "$root/guard/docs/improvement/.guard.log" "$root/guard/docs/improvement/.guard.stale" "$root/guard/docs/improvement/.audit-active"
+	[ -f "$gs/docs/improvement/.guard.stale" ] && grep -q 'open-stale' "$gs/docs/improvement/.guard.log" || { guard_ok=1; echo "  guard: no-node stale call did not create .guard.stale or log open-stale"; }
+	printf '%s\n' "$stale_out1" > "$gs/stale_out1"
+	rm -f "$gs/docs/improvement/.guard.log" "$gs/docs/improvement/.guard.stale" "$gs/docs/improvement/.audit-active"
+	exit "$guard_ok"
 }
 
-mkdir -p "$root/nonode"
-for t in sh cat find tr sed grep touch rm date; do
-	s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
-done
-[ -x "$root/nonode/node" ] && guard_ok=1
-# On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
+guard_cases_nonode() {
+	guard_launch_core_workers
+	mkdir -p "$root/guard_drv/docs/improvement" "$root/guard_msg/docs/improvement" "$root/guard_stale/docs/improvement"
+	: > "$root/guard_drv/docs/improvement/.audit-active"
+	(guard_nonode_misc_worker) >"$root/guard-misc.out" 2>&1 & p_misc=$!
+	guard_collect_core_workers
+	wait "$p_misc" || guard_ok=1
+	[ -s "$root/guard-misc.out" ] && cat "$root/guard-misc.out"
+	if [ -f "$root/guard-msg.skip" ]; then
+		skip audit-guard-marker-age "cannot set a 230-minute-old marker time (no node and no GNU touch -d)"
+	fi
+	if command -v node >/dev/null 2>&1 && [ -s "$root/guard_stale/stale_out1" ]; then
+		node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim()); if (!j.systemMessage || !j.systemMessage.includes("guard is OFF")) process.exit(1)' "$root/guard_stale/stale_out1" || { guard_ok=1; echo "  guard: no-node stale notice is invalid JSON"; }
+	fi
+}
+
 guard_extra=""
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
-GUARD_PATH="$root/nonode$guard_extra" GUARD_SH="$root/nonode/sh" guard_cases_nonode
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+	if ! PATH="/usr/bin" command -v node >/dev/null 2>&1; then
+		GUARD_PATH="/usr/bin"
+		GUARD_SH="/usr/bin/sh"
+	fi
+	;;
+esac
+if [ -z "${GUARD_PATH:-}" ]; then
+	mkdir -p "$root/nonode"
+	for t in sh cat find tr sed grep touch rm date; do
+		s=$(command -v "$t") && ln -sf "$s" "$root/nonode/$t"
+	done
+	[ -x "$root/nonode/node" ] && guard_ok=1
+	# On MSYS/Git Bash `ln -sf` makes .exe copies that cannot load msys-2.0.dll when PATH holds only nonode/, so add the MSYS system dir (it has no node).
+	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) guard_extra=":/usr/bin" ;; esac
+	GUARD_PATH="$root/nonode$guard_extra"
+	GUARD_SH="$root/nonode/sh"
+fi
+GUARD_PATH="$GUARD_PATH" GUARD_SH="$GUARD_SH" guard_cases_nonode
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1

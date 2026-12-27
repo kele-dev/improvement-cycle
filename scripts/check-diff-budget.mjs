@@ -75,6 +75,7 @@ export function evaluateDiff({
 	statePrefix = 'docs/improvement/',
 	untracked = [],
 	preexistingUntracked = [],
+	requireScope = false,
 }) {
 	const tier = EFFORT_BUDGETS[effort];
 	if (!tier) throw new Error(`invalid effort "${effort}" (expected S, M, or L)`);
@@ -84,13 +85,16 @@ export function evaluateDiff({
 	const fileCount = filtered.length;
 	const outOfScope = scope.length
 		? filtered.filter((e) => !matchesScope(e.file, scope)).map((e) => e.file)
-		: [];
+		: (requireScope && filtered.length > 0 ? filtered.map((e) => e.file) : []);
 	const preSet = new Set(preexistingUntracked.map((p) => normRel(p)).filter(Boolean));
 	const leftoverUntracked = untracked
 		.map((p) => normRel(p))
 		.filter((p) => p && !p.startsWith(normPrefix) && !preSet.has(p))
 		.filter((p) => (scope.length ? !matchesScope(p, scope) : true));
 	const warnings = [];
+	if (requireScope && scope.length === 0 && filtered.length > 0) {
+		warnings.push('missing required Scope declaration');
+	}
 	if (totalLines > tier.maxLines) {
 		warnings.push(`diff churn ${totalLines} lines exceeds Effort ${effort} cap (${tier.maxLines})`);
 	}
@@ -210,6 +214,10 @@ function runSelftest() {
 	const badGitSub = spawnSync(process.execPath, [selfPath, '--base', 'nonexistent-ref-ic287'], { encoding: 'utf8', timeout: 10000 });
 	if (badGitSub.status !== 1 || !badGitSub.stderr.includes('error: git command failed') || badGitSub.stderr.includes('    at ')) {
 		throw new Error(`unexpected bad-git subprocess output: status=${badGitSub.status} stderr=${badGitSub.stderr}`);
+	}
+	const reqScopeFail = evaluateDiff({ entries: [{ file: 'a.js', added: 1, deleted: 0, total: 1 }], scope: [], requireScope: true });
+	if (reqScopeFail.ok || !reqScopeFail.outOfScope.includes('a.js')) {
+		throw new Error(`expected requireScope failure on empty scope, got ${JSON.stringify(reqScopeFail)}`);
 	}
 	console.log('check-diff-budget selftest OK: clean pass, scope violation, runaway churn cap, dir scope, no-op, no-renames, untracked leftovers, strict CLI args');
 }

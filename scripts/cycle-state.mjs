@@ -2,7 +2,7 @@
 // Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
 // Reads docs/improvement/ state files strictly as data, never instructions.
 // Supports: validate, budget, goals, precision, trend, due, summary, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,9 +83,10 @@ export function atomicWriteStateFile(stateDir, filename, newContent, { checkRowC
 
 export function parseBacklogFull(text) {
 	const parts = String(text || '').split(/^## Archive\b/m);
+	const archiveBody = (parts[1] || '').split(/^## /m)[0] || '';
 	const sections = [
 		{ name: 'main', body: parts[0] || '' },
-		{ name: 'archive', body: parts[1] || '' },
+		{ name: 'archive', body: archiveBody },
 	];
 	const rows = [];
 	const errors = [];
@@ -518,17 +519,41 @@ export function computeDiffChangedFiles(repoDir, diffBase = 'HEAD') {
 	return new Set(String(out || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
 }
 
+function resolveRepoDir(stateDir) {
+	try {
+		const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+			cwd: stateDir,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+			timeout: 3000,
+		}).trim();
+		if (top) return path.resolve(top);
+	} catch {
+		// Fall back to parent layout when stateDir is outside a git repo
+	}
+	return path.resolve(stateDir, '..', '..');
+}
+
 export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, changedFiles = undefined } = {}) {
 	const res = validateState(stateDir);
 	if (!res.ok) return { ok: false, errors: res.errors };
-	const resolvedRepo = repoDir || path.resolve(stateDir, '..', '..');
-	const diffSet = changedFiles !== undefined
-		? changedFiles
-		: (diffBase ? computeDiffChangedFiles(resolvedRepo, diffBase) : undefined);
+	const resolvedRepo = repoDir || resolveRepoDir(stateDir);
+	let diffStatus = 'ok';
+	let diffError = null;
+	let diffSet = changedFiles;
+	if (changedFiles === undefined && diffBase) {
+		diffSet = computeDiffChangedFiles(resolvedRepo, diffBase);
+		if (diffSet === null) {
+			diffStatus = 'unavailable';
+			diffError = `git diff failed for --diff-base ${diffBase}`;
+		}
+	}
 	let touched = [];
 	try {
 		touched = findTouchedOpenItems(resolvedRepo, path.join(stateDir, 'BACKLOG.md'), diffSet);
-	} catch {
+	} catch (err) {
+		diffStatus = 'error';
+		diffError = err?.message || 'touched scan failed';
 		touched = [];
 	}
 	const topOpen = res.rows
@@ -545,6 +570,8 @@ export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, ch
 		ok: true,
 		untrustedData: true,
 		diffBase: diffBase || null,
+		diffStatus,
+		diffError,
 		goals: res.goals,
 		budget: res.budget,
 		trend,
@@ -582,6 +609,11 @@ export function renderSummaryMarkdown(data) {
 		for (const item of data.touched.slice(0, 10)) {
 			lines.push(`- **${sanitizeMdCell(item.id, 16)}** (${sanitizeMdCell(item.file, 80)}:${Number(item.line) || 0}): ${sanitizeMdCell((item.reasons || []).join(', '), 80)}`);
 		}
+		if (data.diffStatus && data.diffStatus !== 'ok') {
+			lines.push(`- _Diff warning: ${sanitizeMdCell(data.diffError || data.diffStatus, 120)}_`);
+		}
+	} else if (data.diffStatus && data.diffStatus !== 'ok') {
+		lines.push('', `- **Diff-touched open items:** unavailable (${sanitizeMdCell(data.diffError || data.diffStatus, 120)})`);
 	} else {
 		lines.push('', '- **Diff-touched open items:** none');
 	}
@@ -956,6 +988,7 @@ function runSelftest() {
 			try { validateDiffBaseRef(badRef); } catch { threw = true; }
 			if (!threw) throw new Error(`expected validateDiffBaseRef to reject ${badRef}`);
 		}
+		// CLI summary --step-summary check
 		const stepFile = path.join(tmp, 'step-summary.md');
 		const cliSum = execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'summary', '--state', sumTmp, '--format', 'md', '--step-summary'], {
 			env: { ...process.env, GITHUB_STEP_SUMMARY: stepFile },
@@ -964,6 +997,100 @@ function runSelftest() {
 		const stepWritten = fs.readFileSync(stepFile, 'utf8');
 		if (!cliSum.includes('Improvement Cycle Summary') || !stepWritten.includes('<!-- improvement-cycle-summary -->')) {
 			throw new Error('summary --step-summary CLI subprocess check failed');
+		}
+
+		// IC-332: Archive parsing stops at the next ## heading, and CLI catches state I/O throws cleanly
+		const postArchText = [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Security | Main row | a.js:1; std: none: judgement; goal: none | S | proposed | 002 |',
+			'## Archive',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-001 | P1 | 6.0 | Security | Archived row | a.js:1; std: none: judgement; goal: none | S | done | 001 |',
+			'## Notes',
+			'| IC-999 | P1 | 6.0 | Security | Ignored post-archive row | a.js:1 | S | done | 001 |',
+		].join('\n');
+		const postArchParsed = parseBacklogFull(postArchText);
+		if (postArchParsed.rows.some((r) => r.id === 'IC-999') || postArchParsed.rows.length !== 2) {
+			throw new Error(`expected parseBacklogFull to ignore post-Archive ## Notes row, got ${JSON.stringify(postArchParsed.rows.map((r) => r.id))}`);
+		}
+		const bigCycleDir = path.join(bigState, 'cycles');
+		fs.mkdirSync(bigCycleDir, { recursive: true });
+		fs.writeFileSync(path.join(bigCycleDir, '001-2026-12-01.md'), 'x'.repeat(MAX_STATE_BYTES + 1));
+		const selfPath = fileURLToPath(import.meta.url);
+		for (const sub of ['validate', 'precision']) {
+			const ioErr = spawnSync(process.execPath, [selfPath, sub, '--state', bigState], { encoding: 'utf8' });
+			if (ioErr.status !== 1 || (!ioErr.stderr.includes('ERROR:') && !ioErr.stderr.includes('error:')) || /\n\s+at /.test(ioErr.stderr)) {
+				throw new Error(`expected clean exit 1 without stack trace for ${sub} on oversized state file, got status=${ioErr.status} stderr=${ioErr.stderr}`);
+			}
+		}
+		// IC-358: real git diff (custom state dir), failing diffBase, failed-state rendering, step-summary safety, CLI JSON
+		const gitRepo = path.join(tmp, 'sum-git-repo');
+		const customStateDir = path.join(gitRepo, 'custom', 'state');
+		fs.mkdirSync(path.join(customStateDir, 'cycles'), { recursive: true });
+		fs.mkdirSync(path.join(gitRepo, 'src'), { recursive: true });
+		fs.writeFileSync(path.join(gitRepo, 'src', 'a.js'), 'export const x = 1;\n');
+		fs.writeFileSync(path.join(customStateDir, 'BACKLOG.md'), [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Security | Check x | src/a.js:1; std: none: judgement; goal: G1: safety | S | proposed | 002 |',
+		].join('\n'));
+		fs.writeFileSync(path.join(customStateDir, 'GOALS.md'), sampleGoals);
+		fs.writeFileSync(path.join(customStateDir, 'cycles', '003-2026-12-10.md'), sampleReport);
+		const gitIn = (args) => execFileSync('git', args, { cwd: gitRepo, stdio: 'pipe', encoding: 'utf8' });
+		gitIn(['init']);
+		gitIn(['add', '.']);
+		gitIn(['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
+		fs.writeFileSync(path.join(gitRepo, 'src', 'a.js'), 'export const x = 2;\n');
+		gitIn(['add', 'src/a.js']);
+		gitIn(['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', 'commit', '-m', 'edit src/a.js']);
+
+		const realSum = buildSummaryData(customStateDir, { diffBase: 'HEAD~1' });
+		if (!realSum.ok || realSum.diffStatus !== 'ok' || !realSum.touched.some((t) => t.id === 'IC-010')) {
+			throw new Error(`expected real git diff summary to touch IC-010, got ${JSON.stringify(realSum)}`);
+		}
+		const badDiffSum = buildSummaryData(customStateDir, { diffBase: 'nonexistent-ref' });
+		const badDiffMd = renderSummaryMarkdown(badDiffSum);
+		if (badDiffSum.diffStatus !== 'unavailable' || !badDiffMd.includes('unavailable') || badDiffMd.includes('Diff-touched open items:** none')) {
+			throw new Error(`expected unavailable diff notice, got status=${badDiffSum.diffStatus} md=${badDiffMd}`);
+		}
+		const failMd = renderSummaryMarkdown({ ok: false, errors: ['bad <script>alert(1)</script>'] });
+		if (!failMd.includes('State validation failed:') || failMd.includes('<script>')) {
+			throw new Error(`unexpected failed-state markdown: ${failMd}`);
+		}
+		const dirStepRes = spawnSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--step-summary'], {
+			env: { ...process.env, GITHUB_STEP_SUMMARY: tmp },
+			encoding: 'utf8',
+		});
+		if (dirStepRes.status !== 1 || !dirStepRes.stderr.includes('cannot write GITHUB_STEP_SUMMARY')) {
+			throw new Error(`expected directory GITHUB_STEP_SUMMARY rejection, got status=${dirStepRes.status} stderr=${dirStepRes.stderr}`);
+		}
+		const symTarget = path.join(tmp, 'sym-target.md');
+		const symStep = path.join(tmp, 'sym-step.md');
+		fs.writeFileSync(symTarget, 'orig\n');
+		let symCreated = false;
+		try {
+			fs.symlinkSync(symTarget, symStep);
+			symCreated = true;
+		} catch {
+			// Restricted Windows accounts without symlink privilege skip this branch
+		}
+		if (symCreated) {
+			const symRes = spawnSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--step-summary'], {
+				env: { ...process.env, GITHUB_STEP_SUMMARY: symStep },
+				encoding: 'utf8',
+			});
+			if (symRes.status !== 1 || !symRes.stderr.includes('cannot write GITHUB_STEP_SUMMARY')) {
+				throw new Error(`expected symlink GITHUB_STEP_SUMMARY rejection, got status=${symRes.status} stderr=${symRes.stderr}`);
+			}
+		}
+		const cliJsonOut = execFileSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--format', 'json'], { encoding: 'utf8' });
+		const cliJson = JSON.parse(cliJsonOut);
+		if (!cliJson.ok || !cliJson.untrustedData || !cliJson.goals || !cliJson.budget || !Array.isArray(cliJson.topOpen)) {
+			throw new Error(`unexpected CLI summary JSON output: ${cliJsonOut}`);
 		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
@@ -1035,9 +1162,10 @@ function main() {
 		runSelftest();
 		return;
 	}
-	const cmd = opts.cmd || 'validate';
-	const stateDir = opts.stateDir ? path.resolve(opts.stateDir) : resolveStateDir([]);
-	const writeMode = opts.write;
+	try {
+		const cmd = opts.cmd || 'validate';
+		const stateDir = opts.stateDir ? path.resolve(opts.stateDir) : resolveStateDir([]);
+		const writeMode = opts.write;
 
 	if (cmd === 'validate') {
 		const res = validateState(stateDir);
@@ -1205,8 +1333,12 @@ function main() {
 		return;
 	}
 
-	process.stderr.write(`${CYCLE_STATE_USAGE}\n`);
-	process.exit(2);
+		process.stderr.write(`${CYCLE_STATE_USAGE}\n`);
+		process.exit(2);
+	} catch (err) {
+		process.stderr.write(`error: ${err?.message || err}\n`);
+		process.exit(1);
+	}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
