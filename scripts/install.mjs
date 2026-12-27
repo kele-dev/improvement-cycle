@@ -385,7 +385,7 @@ function runDoctor() {
 		ok: shOnPath,
 		status: shOnPath ? 'ok' : 'advisory',
 		gitBashFound,
-		note: shOnPath ? null : 'sh missing from PATH (audit-guard.sh disabled; Node installer and scripts work without sh)',
+		note: shOnPath ? null : 'sh missing from PATH (optional: Node plugin hooks, installer, and scripts work without sh; sh is only needed for shell evals)',
 	};
 
 	const harnesses = names.map(inspectHarnessStatus);
@@ -451,7 +451,7 @@ function runDoctor() {
 		const invalidSummary = invalidMcpConfigs.length
 			? `, invalid=${invalidMcpConfigs.map((x) => `${x.harness} (${x.configPath})`).join(', ')}`
 			: '';
-		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; audit-guard.sh disabled)'}`);
+		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; Node hooks and scripts work without sh)'}`);
 		console.log(`harnesses (${scope}): ${hSummary}`);
 		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}${invalidSummary}`);
 		console.log(ok ? 'doctor: ok' : 'doctor: issues found');
