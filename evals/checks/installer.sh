@@ -12,12 +12,12 @@ inst_w1() {
 	mkdir -p "$root/dry"
 	dry_lines=$(sh install.sh all --project "$root/dry" --dry-run 2>/dev/null | grep -c ' -> ')
 	expected_lines=$harness_count
-	[ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; printf '%s\n' "$?" > "$ir/dry.rc"
+	if [ "$expected_lines" -gt 0 ] && [ "$dry_lines" -eq "$expected_lines" ]; then printf '0\n' > "$ir/dry.rc"; else printf '1\n' > "$ir/dry.rc"; fi
 	printf '%s\n' "dry-run printed $dry_lines lines with ' -> ' (expected $expected_lines)" > "$ir/dry.msg"
 
 	mkdir -p "$root/inst"
 	inst_lines=$(sh install.sh codex --project "$root/inst" 2>/dev/null | grep -c '^installed ')
-	[ "$inst_lines" -eq 1 ]; printf '%s\n' "$?" > "$ir/prints.rc"
+	if [ "$inst_lines" -eq 1 ]; then printf '0\n' > "$ir/prints.rc"; else printf '1\n' > "$ir/prints.rc"; fi
 	printf '%s\n' "normal install printed $inst_lines 'installed ' lines (expected 1)" > "$ir/prints.msg"
 
 	mkdir -p "$root/dryrun"
