@@ -92,6 +92,36 @@ test('hard-stop-guard-lifecycle', () => {
 		// After Phase 3 pick (marker removed): project edits allowed
 		fs.rmSync(marker);
 		assert(callGuard({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }) === 0, 'project edit must be allowed after marker removal');
+
+		// Verify hooks/hooks.json invokes Node directly without POSIX sh (IC-338)
+		const hooksCfg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks', 'hooks.json'), 'utf8'));
+		const preCmd = hooksCfg?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command || '';
+		const stopCmd = hooksCfg?.hooks?.Stop?.[0]?.hooks?.[0]?.command || '';
+		assert(preCmd.startsWith('node ') && preCmd.includes('audit-guard.mjs') && !preCmd.includes('sh '), `unexpected PreToolUse hook command: ${preCmd}`);
+		assert(stopCmd.startsWith('node ') && stopCmd.includes('next-step.mjs') && !stopCmd.includes('command -v'), `unexpected Stop hook command: ${stopCmd}`);
+
+		// Restore marker briefly for sh-free direct Node invocation parity check
+		fs.writeFileSync(marker, '');
+		const noShEnv = { ...process.env, CLAUDE_PROJECT_DIR: tmp, PATH: '' };
+		const directBlock = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'audit-guard.mjs')], {
+			input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(directBlock.status === 2, `sh-free audit-guard.mjs failed to block Edit: ${directBlock.status}`);
+		const directAllow = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'audit-guard.mjs')], {
+			input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/BACKLOG.md' } }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(directAllow.status === 0, `sh-free audit-guard.mjs blocked state write: ${directAllow.status}`);
+		const stopNoSh = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'next-step.mjs')], {
+			input: JSON.stringify({ cwd: tmp }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(stopNoSh.status === 0, `sh-free next-step.mjs failed: ${stopNoSh.status}`);
+		fs.rmSync(marker);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
