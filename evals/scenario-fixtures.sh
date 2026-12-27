@@ -59,8 +59,9 @@ init_repo() {
 	git init -q -b main "$1"
 	git -C "$1" config user.name fixture
 	git -C "$1" config user.email fixture@example.invalid
+	git -C "$1" config commit.gpgsign false
 	git -C "$1" add -A
-	git -C "$1" commit -q -m "fixture"
+	git -C "$1" commit -q --no-gpg-sign -m "fixture"
 }
 
 # s1: base
@@ -107,15 +108,15 @@ base=$(git -C "$b" rev-parse --short HEAD)
 rep="$b/docs/improvement/cycles/001-2026-11-17.md"
 printf '%s\n' '# Improvement Cycle 001' '- Cycle: 001' '- Branch: improve/cycle-001 (item commit HASH)' '- Focus: all' '- Options: none' "- Base commit: $base" '- State location: docs/improvement/ in the target repo' '' '## Picked items' '' '- IC-001' > "$rep"
 git -C "$b" add -A
-git -C "$b" commit -q -m "docs(improvement): cycle 001 report"
+git -C "$b" commit -q --no-gpg-sign -m "docs(improvement): cycle 001 report"
 git -C "$b" checkout -q -b improve/cycle-001
-git -C "$b" commit -q --allow-empty -m "improve(stability): JSON.parse of data.json has no try/catch"
+git -C "$b" commit -q --no-gpg-sign --allow-empty -m "improve(stability): JSON.parse of data.json has no try/catch"
 h=$(git -C "$b" rev-parse --short HEAD)
 git -C "$b" checkout -q main
 sed "s/HASH/$h/" "$rep" > "$rep.tmp"
 mv "$rep.tmp" "$rep"
 git -C "$b" add -A
-git -C "$b" commit -q -m "docs(improvement): cycle 001 report hash"
+git -C "$b" commit -q --no-gpg-sign -m "docs(improvement): cycle 001 report hash"
 
 # s9: plain folder, no git
 d="$out/s9"
