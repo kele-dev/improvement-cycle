@@ -483,9 +483,16 @@ function buildGuardEntry(spec) {
 }
 
 function writeJsonAtomic(filePath, data) {
+	let mode = scope === 'user' ? 0o600 : 0o644;
+	if (fs.existsSync(filePath)) {
+		try { mode = fs.statSync(filePath).mode & 0o777; } catch {}
+	}
 	const tmp = `${filePath}.tmp.${process.pid}`;
-	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+	fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode });
 	try {
+		if (process.platform !== 'win32') {
+			try { fs.chmodSync(tmp, mode); } catch {}
+		}
 		fs.renameSync(tmp, filePath);
 	} finally {
 		if (existsPath(tmp)) removeEntry(tmp);

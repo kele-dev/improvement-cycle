@@ -657,6 +657,21 @@ test('cross-harness-mcp-installer', () => {
 		assert(rmRes.status === 0, `gemini --remove --with-mcp failed: ${rmRes.stderr}`);
 		const gemAfter = JSON.parse(fs.readFileSync(gemCfgPath, 'utf8'));
 		assert(!gemAfter.mcpServers['improvement-backlog'] && gemAfter.mcpServers.userSrv.command === 'echo' && !gemAfter.hooks?.BeforeTool?.length, 'gemini remove corrupted user settings');
+
+		// IC-355: writeJsonAtomic preserves existing 0600 permissions and restricts new --user configs to 0600
+		const userClaudeCfg = path.join(fakeHome, '.claude.json');
+		fs.writeFileSync(userClaudeCfg, JSON.stringify({ existingUser: 1 }));
+		if (process.platform !== 'win32') fs.chmodSync(userClaudeCfg, 0o600);
+		assert(runNoSh(['claude', '--user', '--with-mcp']).status === 0, 'claude --user --with-mcp failed');
+		const userClaudeAfter = JSON.parse(fs.readFileSync(userClaudeCfg, 'utf8'));
+		assert(userClaudeAfter.existingUser === 1 && userClaudeAfter.mcpServers['improvement-backlog']?.command === 'node', 'claude --user MCP merge failed');
+		assert(runNoSh(['cursor', '--user', '--with-mcp']).status === 0, 'cursor --user --with-mcp failed');
+		const userCursorCfg = path.join(fakeHome, '.cursor', 'mcp.json');
+		assert(fs.existsSync(userCursorCfg), 'cursor --user MCP config missing');
+		if (process.platform !== 'win32') {
+			assert((fs.statSync(userClaudeCfg).mode & 0o777) === 0o600, `expected 0600 preserved on ~/.claude.json, got ${(fs.statSync(userClaudeCfg).mode & 0o777).toString(8)}`);
+			assert((fs.statSync(userCursorCfg).mode & 0o077) === 0, `expected private 0600 on new user MCP config, got ${(fs.statSync(userCursorCfg).mode & 0o777).toString(8)}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
