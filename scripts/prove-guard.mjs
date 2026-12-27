@@ -664,6 +664,79 @@ function runSelftest() {
 			throw new Error(`expected clean failure on non-git proveGuard, got ${JSON.stringify(badWt)}`);
 		}
 
+		// IC-357: --from-report - Overlay:, failing co-authored guard, nonexistent commit, empty report, CLI subprocesses
+		const repOverlayPath = path.join(stateDir, 'overlay.md');
+		fs.writeFileSync(repOverlayPath, [
+			'## Results per item',
+			'### IC-001 Overlay proof',
+			`- Commit: \`${head}\``,
+			'- Scope: `app.mjs`, `test-guard.mjs`, `vacuous.mjs`',
+			'- Overlay: `test-guard.mjs`',
+			'- Guard: `node test-guard.mjs`',
+			'- Status: done',
+		].join('\n'));
+		const repOverlay = verifyCycleReport({ repoDir: tmp, reportPath: repOverlayPath });
+		if (!repOverlay.ok || repOverlay.items[0].guard.verdict !== 'proven-red-green') {
+			throw new Error(`expected overlay proven-red-green, got ${JSON.stringify(repOverlay)}`);
+		}
+
+		fs.writeFileSync(path.join(tmp, 'bad-guard.mjs'), 'process.exit(1);\n');
+		git(['add', 'bad-guard.mjs']);
+		git(['commit', '-m', 'add failing guard']);
+		const badHead = git(['rev-parse', 'HEAD']).trim();
+		const repFailCoPath = path.join(stateDir, 'fail-co.md');
+		fs.writeFileSync(repFailCoPath, [
+			'## Results per item',
+			'### IC-003 Fail coauthored',
+			`- Commit: \`${badHead}\``,
+			'- Scope: `bad-guard.mjs`',
+			'- Guard: `node bad-guard.mjs`',
+			'- Status: done',
+		].join('\n'));
+		const repFailCo = verifyCycleReport({ repoDir: tmp, reportPath: repFailCoPath });
+		if (repFailCo.ok || repFailCo.items[0].guard.verdict !== 'fail-on-commit') {
+			throw new Error(`expected fail-on-commit for failing co-authored guard, got ${JSON.stringify(repFailCo)}`);
+		}
+
+		const repMissCommitPath = path.join(stateDir, 'miss-commit.md');
+		fs.writeFileSync(repMissCommitPath, [
+			'## Results per item',
+			'### IC-004 Missing hash',
+			'- Commit: `deadbeef1234`',
+			'- Scope: `app.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+		].join('\n'));
+		const repMissCommit = verifyCycleReport({ repoDir: tmp, reportPath: repMissCommitPath });
+		if (repMissCommit.ok || repMissCommit.items[0].guard.verdict !== 'missing-commit') {
+			throw new Error(`expected missing-commit for deadbeef1234, got ${JSON.stringify(repMissCommit)}`);
+		}
+
+		const repEmptyPath = path.join(stateDir, 'empty.md');
+		fs.writeFileSync(repEmptyPath, '## Results per item\n## After metrics vs baseline\n');
+		const repEmpty = verifyCycleReport({ repoDir: tmp, reportPath: repEmptyPath });
+		if (repEmpty.ok || repEmpty.checked !== 0) {
+			throw new Error(`expected empty report failure with checked=0, got ${JSON.stringify(repEmpty)}`);
+		}
+
+		const selfPath = fileURLToPath(import.meta.url);
+		const cliPass = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', backlogFile, '--format', 'md'], { cwd: tmp, encoding: 'utf8' });
+		if (cliPass.status !== 0 || !cliPass.stdout.includes('Result: PASS')) {
+			throw new Error(`expected CLI PASS for --from-report, got status=${cliPass.status} stdout=${cliPass.stdout} stderr=${cliPass.stderr}`);
+		}
+		const cliOos = spawnSync(process.execPath, [selfPath, '--from-report', repOosPath], { cwd: tmp, encoding: 'utf8' });
+		if (cliOos.status !== 1) {
+			throw new Error(`expected CLI exit 1 for out-of-scope report, got ${cliOos.status}`);
+		}
+		const cliMissBl = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', path.join(tmp, 'missing-bl.md')], { cwd: tmp, encoding: 'utf8' });
+		if (cliMissBl.status !== 1 || !cliMissBl.stderr.includes('error:')) {
+			throw new Error(`expected CLI exit 1 with error: for missing --backlog, got status=${cliMissBl.status} stderr=${cliMissBl.stderr}`);
+		}
+		const cliUnk = spawnSync(process.execPath, [selfPath, '--unknown'], { cwd: tmp, encoding: 'utf8' });
+		if (cliUnk.status !== 2) {
+			throw new Error(`expected CLI exit 2 for --unknown, got ${cliUnk.status}`);
+		}
+
 		// CLI parsing for --from-report, --backlog, --format and invalid combos
 		const repCli = parseCliArgs(['--from-report', 'r.md', '--backlog', 'b.md', '--format', 'md', '--timeout', '9000']);
 		if (repCli.fromReport !== 'r.md' || repCli.backlogPath !== 'b.md' || repCli.format !== 'md' || repCli.timeoutMs !== 9000) {
