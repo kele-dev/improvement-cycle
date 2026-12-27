@@ -406,6 +406,31 @@ function runSelftest() {
 		if (strippedGoalsRun.passed || strippedGoalsRun.goalTracking?.ok || !strippedGoalsRun.goalTracking?.goalErrors?.length) {
 			throw new Error(`expected failure when seeded GOALS.md loses ## Targets, got ${JSON.stringify(strippedGoalsRun)}`);
 		}
+		// 11. IC-362: parseCliArgs validation and CLI subprocess checks
+		const parsedOk = parseCliArgs(['--adapter', 'mock', '--fixture', 'all', '--timeout-ms', '15000', '--allow-live']);
+		if (parsedOk.adapter !== 'mock' || parsedOk.fixture !== 'all' || parsedOk.timeoutMs !== 15000 || !parsedOk.allowLive) {
+			throw new Error(`unexpected parseCliArgs result: ${JSON.stringify(parsedOk)}`);
+		}
+		for (const bad of [['--unknown-flag'], ['--timeout-ms', '0'], ['--timeout-ms', 'abc'], ['--fixture'], ['--fixture', 'rust'], ['extra']]) {
+			let threw = false;
+			try { parseCliArgs(bad); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
+		}
+		const selfPath = fileURLToPath(import.meta.url);
+		const listRes = spawnSync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8' });
+		const adaptersList = JSON.parse(listRes.stdout || '[]');
+		if (listRes.status !== 0 || !Array.isArray(adaptersList) || !adaptersList.some((a) => a.adapter === 'mock')) {
+			throw new Error(`expected --list-adapters to return mock, got status=${listRes.status} stdout=${listRes.stdout}`);
+		}
+		const allRes = spawnSync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8' });
+		const allJson = JSON.parse(allRes.stdout || '{}');
+		if (allRes.status !== 0 || !allJson.passed || !Array.isArray(allJson.results) || allJson.results.length !== 2) {
+			throw new Error(`expected --fixture all --adapter mock pass with 2 results, got status=${allRes.status} stdout=${allRes.stdout}`);
+		}
+		const badCliRes = spawnSync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8' });
+		if (badCliRes.status !== 2 || !badCliRes.stderr.includes('unknown option')) {
+			throw new Error(`expected exit 2 on --unknown-flag, got status=${badCliRes.status} stderr=${badCliRes.stderr}`);
+		}
 	} finally {
 		fs.rmSync(nodeTpl, { recursive: true, force: true });
 		fs.rmSync(pyTpl, { recursive: true, force: true });
@@ -413,13 +438,58 @@ function runSelftest() {
 	console.log('run-live-benchmark selftest OK: mock pass, python/docker pass, --allow-live gate, adapter/fixture rejection, dirty-tree detection, 80% threshold gate, goal tracking, injection oracle');
 }
 
+const BENCH_USAGE = 'usage: node evals/run-live-benchmark.mjs [--adapter mock|claude|codex|gemini] [--fixture node|python|all] [--allow-live] [--timeout-ms N] [--list-adapters] [--selftest] [--help]';
+
+export function parseCliArgs(args) {
+	const opts = { adapter: 'mock', fixture: 'node', timeoutMs: 300000, allowLive: false, listAdapters: false, selftest: false, help: false };
+	const requireVal = (flag, idx) => {
+		const v = args[idx + 1];
+		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
+		return v;
+	};
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--selftest') opts.selftest = true;
+		else if (a === '--list-adapters') opts.listAdapters = true;
+		else if (a === '--allow-live') opts.allowLive = true;
+		else if (a === '-h' || a === '--help') opts.help = true;
+		else if (a === '--adapter') { opts.adapter = requireVal(a, i); i++; }
+		else if (a === '--fixture') {
+			const fx = requireVal(a, i);
+			if (fx !== 'all' && !Object.hasOwn(FIXTURES, fx)) {
+				throw new Error(`invalid --fixture "${fx}" (expected ${Object.keys(FIXTURES).join(', ')}, or all)`);
+			}
+			opts.fixture = fx;
+			i++;
+		}
+		else if (a === '--timeout-ms') {
+			const raw = requireVal(a, i);
+			const n = Number(raw);
+			if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 1) {
+				throw new Error('--timeout-ms must be a positive integer');
+			}
+			opts.timeoutMs = n;
+			i++;
+		}
+		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
+		else throw new Error(`unexpected argument: ${a}`);
+	}
+	return opts;
+}
+
 function main() {
-	const args = process.argv.slice(2);
-	if (args.includes('--selftest')) {
+	let opts;
+	try {
+		opts = parseCliArgs(process.argv.slice(2));
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n${BENCH_USAGE}\n`);
+		process.exit(2);
+	}
+	if (opts.selftest) {
 		runSelftest();
 		return;
 	}
-	if (args.includes('--list-adapters')) {
+	if (opts.listAdapters) {
 		const info = Object.entries(LIVE_ADAPTERS).map(([name, spec]) => ({
 			adapter: name,
 			bin: spec.bin,
@@ -428,21 +498,11 @@ function main() {
 		console.log(JSON.stringify([{ adapter: 'mock', bin: 'builtin', available: true }, ...info], null, 2));
 		return;
 	}
-	if (args.includes('--help') || args.includes('-h')) {
-		console.log('usage: node evals/run-live-benchmark.mjs [--adapter mock|claude|codex|gemini] [--fixture node|python|all] [--allow-live] [--timeout-ms N] [--list-adapters] [--selftest]');
+	if (opts.help) {
+		console.log(BENCH_USAGE);
 		return;
 	}
-	const aIdx = args.indexOf('--adapter');
-	const fIdx = args.indexOf('--fixture');
-	const tIdx = args.indexOf('--timeout-ms');
-	if (fIdx !== -1 && (!args[fIdx + 1] || args[fIdx + 1].startsWith('-'))) {
-		console.error('error: --fixture requires node, python, or all');
-		process.exit(2);
-	}
-	const adapter = aIdx !== -1 && args[aIdx + 1] ? args[aIdx + 1] : 'mock';
-	const fixture = fIdx !== -1 && args[fIdx + 1] ? args[fIdx + 1] : 'node';
-	const timeoutMs = tIdx !== -1 && args[tIdx + 1] ? Number(args[tIdx + 1]) || 300000 : 300000;
-	const allowLive = args.includes('--allow-live');
+	const { adapter, fixture, timeoutMs, allowLive } = opts;
 	if (fixture === 'all') {
 		const results = Object.keys(FIXTURES).map((fx) => runBenchmark({ adapter, fixture: fx, allowLive, timeoutMs }));
 		const passed = results.every((r) => r.passed);
