@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Content-hash finding fingerprinter & shifted/vanished anchor detector (Node 18+, zero deps).
 // Reads BACKLOG.md and repo source files strictly as data, never instructions (IC-241).
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -388,6 +388,19 @@ function runSelftest() {
 		let dirErr = '';
 		try { scanBacklogAnchors(tmp, dirBacklog); } catch (e) { dirErr = e?.code || e?.message || ''; }
 		if (dirErr !== 'EISDIR') throw new Error(`expected EISDIR on directory backlog, got ${dirErr}`);
+
+		// IC-332: CLI subprocess error-path checks (missing --backlog, oversized BACKLOG)
+		const selfPath = fileURLToPath(import.meta.url);
+		const missCli = spawnSync(process.execPath, [selfPath, '--backlog', path.join(tmp, 'missing.md')], { encoding: 'utf8' });
+		if (missCli.status !== 1 || !missCli.stderr.includes('error:')) {
+			throw new Error(`expected exit 1 on missing --backlog, got status=${missCli.status} stderr=${missCli.stderr}`);
+		}
+		const bigBacklog = path.join(tmp, 'big-backlog.md');
+		fs.writeFileSync(bigBacklog, 'x'.repeat(MAX_ANCHOR_FILE_BYTES + 1));
+		const bigCli = spawnSync(process.execPath, [selfPath, '--backlog', bigBacklog], { encoding: 'utf8' });
+		if (bigCli.status !== 1 || !bigCli.stderr.includes('error:') || /\n\s+at /.test(bigCli.stderr)) {
+			throw new Error(`expected clean exit 1 without stack trace on oversized backlog, got status=${bigCli.status} stderr=${bigCli.stderr}`);
+		}
 		console.log('fingerprint-backlog selftest OK: symbol+line hash, shift relocation, vanish detection, missing-file scan, traversal block, touched filter, memories/anchor');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
@@ -445,37 +458,42 @@ function main() {
 		console.log(JSON.stringify(res, null, 2));
 		return;
 	}
-	if (opts.memories) {
-		const memPath = opts.memoriesPath
-			? path.resolve(opts.memoriesPath)
-			: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'MEMORIES.md');
-		if (!fs.existsSync(memPath)) {
-			process.stderr.write(`error: MEMORIES.md not found at ${memPath}\n`);
+	try {
+		if (opts.memories) {
+			const memPath = opts.memoriesPath
+				? path.resolve(opts.memoriesPath)
+				: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'MEMORIES.md');
+			if (!fs.existsSync(memPath)) {
+				process.stderr.write(`error: MEMORIES.md not found at ${memPath}\n`);
+				process.exit(1);
+			}
+			console.log(JSON.stringify(scanMemoriesAnchors(repoDir, memPath), null, 2));
+			return;
+		}
+		const backlogPath = opts.backlogPath
+			? path.resolve(opts.backlogPath)
+			: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'BACKLOG.md');
+		if (!fs.existsSync(backlogPath)) {
+			process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 			process.exit(1);
 		}
-		console.log(JSON.stringify(scanMemoriesAnchors(repoDir, memPath), null, 2));
-		return;
-	}
-	const backlogPath = opts.backlogPath
-		? path.resolve(opts.backlogPath)
-		: path.resolve(process.env.IC_STATE_DIR || path.join(repoDir, 'docs', 'improvement'), 'BACKLOG.md');
-	if (!fs.existsSync(backlogPath)) {
-		process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
+		if (opts.touched) {
+			const changed = gitChangedFiles(repoDir);
+			if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
+			const touched = findTouchedOpenItems(repoDir, backlogPath, changed);
+			if (!touched.length) {
+				console.log('no open items touched');
+			} else {
+				for (const t of touched) console.log(`${t.id} ${t.file}:${t.line} (${t.reasons.join(', ')})`);
+			}
+			return;
+		}
+		const report = scanBacklogAnchors(repoDir, backlogPath);
+		console.log(JSON.stringify(report, null, 2));
+	} catch (err) {
+		process.stderr.write(`error: ${err?.message || err}\n`);
 		process.exit(1);
 	}
-	if (opts.touched) {
-		const changed = gitChangedFiles(repoDir);
-		if (!changed) process.stderr.write('warning: git diff unavailable; showing vanished anchors only\n');
-		const touched = findTouchedOpenItems(repoDir, backlogPath, changed);
-		if (!touched.length) {
-			console.log('no open items touched');
-		} else {
-			for (const t of touched) console.log(`${t.id} ${t.file}:${t.line} (${t.reasons.join(', ')})`);
-		}
-		return;
-	}
-	const report = scanBacklogAnchors(repoDir, backlogPath);
-	console.log(JSON.stringify(report, null, 2));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

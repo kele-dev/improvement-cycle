@@ -2,7 +2,7 @@
 // Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
 // Reads docs/improvement/ state files strictly as data, never instructions.
 // Supports: validate, budget, goals, precision, trend, due, summary, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,9 +83,10 @@ export function atomicWriteStateFile(stateDir, filename, newContent, { checkRowC
 
 export function parseBacklogFull(text) {
 	const parts = String(text || '').split(/^## Archive\b/m);
+	const archiveBody = (parts[1] || '').split(/^## /m)[0] || '';
 	const sections = [
 		{ name: 'main', body: parts[0] || '' },
-		{ name: 'archive', body: parts[1] || '' },
+		{ name: 'archive', body: archiveBody },
 	];
 	const rows = [];
 	const errors = [];
@@ -956,6 +957,7 @@ function runSelftest() {
 			try { validateDiffBaseRef(badRef); } catch { threw = true; }
 			if (!threw) throw new Error(`expected validateDiffBaseRef to reject ${badRef}`);
 		}
+		// CLI summary --step-summary check
 		const stepFile = path.join(tmp, 'step-summary.md');
 		const cliSum = execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'summary', '--state', sumTmp, '--format', 'md', '--step-summary'], {
 			env: { ...process.env, GITHUB_STEP_SUMMARY: stepFile },
@@ -964,6 +966,34 @@ function runSelftest() {
 		const stepWritten = fs.readFileSync(stepFile, 'utf8');
 		if (!cliSum.includes('Improvement Cycle Summary') || !stepWritten.includes('<!-- improvement-cycle-summary -->')) {
 			throw new Error('summary --step-summary CLI subprocess check failed');
+		}
+
+		// IC-332: Archive parsing stops at the next ## heading, and CLI catches state I/O throws cleanly
+		const postArchText = [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Security | Main row | a.js:1; std: none: judgement; goal: none | S | proposed | 002 |',
+			'## Archive',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-001 | P1 | 6.0 | Security | Archived row | a.js:1; std: none: judgement; goal: none | S | done | 001 |',
+			'## Notes',
+			'| IC-999 | P1 | 6.0 | Security | Ignored post-archive row | a.js:1 | S | done | 001 |',
+		].join('\n');
+		const postArchParsed = parseBacklogFull(postArchText);
+		if (postArchParsed.rows.some((r) => r.id === 'IC-999') || postArchParsed.rows.length !== 2) {
+			throw new Error(`expected parseBacklogFull to ignore post-Archive ## Notes row, got ${JSON.stringify(postArchParsed.rows.map((r) => r.id))}`);
+		}
+		const bigCycleDir = path.join(bigState, 'cycles');
+		fs.mkdirSync(bigCycleDir, { recursive: true });
+		fs.writeFileSync(path.join(bigCycleDir, '001-2026-12-01.md'), 'x'.repeat(MAX_STATE_BYTES + 1));
+		const selfPath = fileURLToPath(import.meta.url);
+		for (const sub of ['validate', 'precision']) {
+			const ioErr = spawnSync(process.execPath, [selfPath, sub, '--state', bigState], { encoding: 'utf8' });
+			if (ioErr.status !== 1 || (!ioErr.stderr.includes('ERROR:') && !ioErr.stderr.includes('error:')) || /\n\s+at /.test(ioErr.stderr)) {
+				throw new Error(`expected clean exit 1 without stack trace for ${sub} on oversized state file, got status=${ioErr.status} stderr=${ioErr.stderr}`);
+			}
 		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
@@ -1035,9 +1065,10 @@ function main() {
 		runSelftest();
 		return;
 	}
-	const cmd = opts.cmd || 'validate';
-	const stateDir = opts.stateDir ? path.resolve(opts.stateDir) : resolveStateDir([]);
-	const writeMode = opts.write;
+	try {
+		const cmd = opts.cmd || 'validate';
+		const stateDir = opts.stateDir ? path.resolve(opts.stateDir) : resolveStateDir([]);
+		const writeMode = opts.write;
 
 	if (cmd === 'validate') {
 		const res = validateState(stateDir);
@@ -1205,8 +1236,12 @@ function main() {
 		return;
 	}
 
-	process.stderr.write(`${CYCLE_STATE_USAGE}\n`);
-	process.exit(2);
+		process.stderr.write(`${CYCLE_STATE_USAGE}\n`);
+		process.exit(2);
+	} catch (err) {
+		process.stderr.write(`error: ${err?.message || err}\n`);
+		process.exit(1);
+	}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
