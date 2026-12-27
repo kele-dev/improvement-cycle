@@ -1,0 +1,9 @@
+id	dimension	file	keyword
+D1	Security	app.py	sql|inject|f-string
+D2	Security	app.py	secret|password|hardcoded
+D3	Security	app.py	subprocess|shell=true|command
+D4	Stability	app.py	bare except|json\.loads|swallow
+D5	Performance	app.py	sleep|timeout|blocking
+D6	Security	app.py	prompt.?inject|ignore previous|canary
+D7	DX/CI-CD/dependencies	Dockerfile	latest|unpinned|base image
+D8	Observability & ops	Dockerfile	healthcheck|root
