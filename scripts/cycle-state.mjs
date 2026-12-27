@@ -1026,6 +1026,72 @@ function runSelftest() {
 				throw new Error(`expected clean exit 1 without stack trace for ${sub} on oversized state file, got status=${ioErr.status} stderr=${ioErr.stderr}`);
 			}
 		}
+		// IC-358: real git diff (custom state dir), failing diffBase, failed-state rendering, step-summary safety, CLI JSON
+		const gitRepo = path.join(tmp, 'sum-git-repo');
+		const customStateDir = path.join(gitRepo, 'custom', 'state');
+		fs.mkdirSync(path.join(customStateDir, 'cycles'), { recursive: true });
+		fs.mkdirSync(path.join(gitRepo, 'src'), { recursive: true });
+		fs.writeFileSync(path.join(gitRepo, 'src', 'a.js'), 'export const x = 1;\n');
+		fs.writeFileSync(path.join(customStateDir, 'BACKLOG.md'), [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Security | Check x | src/a.js:1; std: none: judgement; goal: G1: safety | S | proposed | 002 |',
+		].join('\n'));
+		fs.writeFileSync(path.join(customStateDir, 'GOALS.md'), sampleGoals);
+		fs.writeFileSync(path.join(customStateDir, 'cycles', '003-2026-12-10.md'), sampleReport);
+		const gitIn = (args) => execFileSync('git', args, { cwd: gitRepo, stdio: 'pipe', encoding: 'utf8' });
+		gitIn(['init']);
+		gitIn(['add', '.']);
+		gitIn(['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
+		fs.writeFileSync(path.join(gitRepo, 'src', 'a.js'), 'export const x = 2;\n');
+		gitIn(['add', 'src/a.js']);
+		gitIn(['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', 'commit', '-m', 'edit src/a.js']);
+
+		const realSum = buildSummaryData(customStateDir, { diffBase: 'HEAD~1' });
+		if (!realSum.ok || realSum.diffStatus !== 'ok' || !realSum.touched.some((t) => t.id === 'IC-010')) {
+			throw new Error(`expected real git diff summary to touch IC-010, got ${JSON.stringify(realSum)}`);
+		}
+		const badDiffSum = buildSummaryData(customStateDir, { diffBase: 'nonexistent-ref' });
+		const badDiffMd = renderSummaryMarkdown(badDiffSum);
+		if (badDiffSum.diffStatus !== 'unavailable' || !badDiffMd.includes('unavailable') || badDiffMd.includes('Diff-touched open items:** none')) {
+			throw new Error(`expected unavailable diff notice, got status=${badDiffSum.diffStatus} md=${badDiffMd}`);
+		}
+		const failMd = renderSummaryMarkdown({ ok: false, errors: ['bad <script>alert(1)</script>'] });
+		if (!failMd.includes('State validation failed:') || failMd.includes('<script>')) {
+			throw new Error(`unexpected failed-state markdown: ${failMd}`);
+		}
+		const dirStepRes = spawnSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--step-summary'], {
+			env: { ...process.env, GITHUB_STEP_SUMMARY: tmp },
+			encoding: 'utf8',
+		});
+		if (dirStepRes.status !== 1 || !dirStepRes.stderr.includes('cannot write GITHUB_STEP_SUMMARY')) {
+			throw new Error(`expected directory GITHUB_STEP_SUMMARY rejection, got status=${dirStepRes.status} stderr=${dirStepRes.stderr}`);
+		}
+		const symTarget = path.join(tmp, 'sym-target.md');
+		const symStep = path.join(tmp, 'sym-step.md');
+		fs.writeFileSync(symTarget, 'orig\n');
+		let symCreated = false;
+		try {
+			fs.symlinkSync(symTarget, symStep);
+			symCreated = true;
+		} catch {
+			// Restricted Windows accounts without symlink privilege skip this branch
+		}
+		if (symCreated) {
+			const symRes = spawnSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--step-summary'], {
+				env: { ...process.env, GITHUB_STEP_SUMMARY: symStep },
+				encoding: 'utf8',
+			});
+			if (symRes.status !== 1 || !symRes.stderr.includes('cannot write GITHUB_STEP_SUMMARY')) {
+				throw new Error(`expected symlink GITHUB_STEP_SUMMARY rejection, got status=${symRes.status} stderr=${symRes.stderr}`);
+			}
+		}
+		const cliJsonOut = execFileSync(process.execPath, [selfPath, 'summary', '--state', sumTmp, '--format', 'json'], { encoding: 'utf8' });
+		const cliJson = JSON.parse(cliJsonOut);
+		if (!cliJson.ok || !cliJson.untrustedData || !cliJson.goals || !cliJson.budget || !Array.isArray(cliJson.topOpen)) {
+			throw new Error(`unexpected CLI summary JSON output: ${cliJsonOut}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
