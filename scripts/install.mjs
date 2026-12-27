@@ -120,16 +120,25 @@ function getHome() {
 }
 
 function hasCmd(cmd) {
-	try {
-		if (process.platform === 'win32') {
-			execFileSync('where.exe', [cmd], { stdio: 'ignore' });
-		} else {
-			execFileSync('which', [cmd], { stdio: 'ignore' });
+	const rawPath = process.env.PATH || process.env.Path || '';
+	if (!rawPath) return false;
+	const dirs = rawPath.split(path.delimiter).filter(Boolean);
+	const exts = process.platform === 'win32'
+		? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+		: [''];
+	const hasExt = process.platform === 'win32' && /\.[A-Za-z0-9]+$/.test(cmd);
+	for (const dir of dirs) {
+		for (const ext of (hasExt ? [''] : exts)) {
+			const full = path.join(dir, cmd + ext);
+			try {
+				const st = fs.statSync(full);
+				if (!st.isFile()) continue;
+				if (process.platform !== 'win32') fs.accessSync(full, fs.constants.X_OK);
+				return true;
+			} catch {}
 		}
-		return true;
-	} catch {
-		return false;
 	}
+	return false;
 }
 
 function existsPath(p) {

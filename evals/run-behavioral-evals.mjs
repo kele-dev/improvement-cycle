@@ -315,7 +315,7 @@ test('installer-doctor-cross-os', () => {
 		} else {
 			const fakeBin = path.join(tmp, 'bin');
 			fs.mkdirSync(fakeBin, { recursive: true });
-			for (const cmd of ['git', 'which']) {
+			for (const cmd of ['git']) {
 				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
 				fs.symlinkSync(found, path.join(fakeBin, cmd));
 			}
@@ -649,7 +649,7 @@ test('cross-harness-mcp-installer', () => {
 		} else {
 			const fakeBin = path.join(tmp, 'bin');
 			fs.mkdirSync(fakeBin, { recursive: true });
-			for (const cmd of ['git', 'which']) {
+			for (const cmd of ['git']) {
 				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
 				fs.symlinkSync(found, path.join(fakeBin, cmd));
 			}
