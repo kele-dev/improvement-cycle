@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseBacklogFull, summarizeGoals } from '../scripts/cycle-state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -55,6 +56,42 @@ function parseScoreOutput(output) {
 	};
 }
 
+export function evaluateGoalTracking(stateDir, backlogText) {
+	const goalsSummary = summarizeGoals(stateDir);
+	if (!goalsSummary.exists || !goalsSummary.hasSection) {
+		return { ok: true, skipped: true, totalTargets: 0, linkedTargets: 0, invalidGoalLinks: [] };
+	}
+	const validIds = new Set(goalsSummary.targets.map((t) => t.id.toUpperCase()));
+	const openIds = new Set(goalsSummary.openTargets.map((t) => t.id.toUpperCase()));
+	const parsed = parseBacklogFull(backlogText);
+	const linkedSet = new Set();
+	const invalidGoalLinks = [];
+	for (const row of parsed.rows) {
+		const m = /(?:^|;)\s*goal:\s*([^;]+)/i.exec(row.evidence || '');
+		if (!m) continue;
+		const gm = /^(G\d+)\b/i.exec(m[1].trim());
+		if (!gm) continue;
+		const gid = gm[1].toUpperCase();
+		if (!validIds.has(gid)) {
+			invalidGoalLinks.push(`${row.id}:${gid}`);
+		} else if (openIds.has(gid)) {
+			linkedSet.add(gid);
+		}
+	}
+	const ok = goalsSummary.errors.length === 0
+		&& parsed.errors.length === 0
+		&& invalidGoalLinks.length === 0
+		&& (openIds.size === 0 || linkedSet.size >= 1);
+	return {
+		ok,
+		skipped: false,
+		totalTargets: goalsSummary.total,
+		linkedTargets: linkedSet.size,
+		invalidGoalLinks,
+		goalErrors: goalsSummary.errors,
+	};
+}
+
 export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 300000, customRunner = null } = {}) {
 	if (!customRunner && adapter !== 'mock') {
 		if (!Object.hasOwn(LIVE_ADAPTERS, adapter)) {
@@ -79,7 +116,14 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 		for (const f of PROJECT_FILES) {
 			fs.copyFileSync(path.join(fixtureDir, f), path.join(workDir, f));
 		}
-		git(['add', ...PROJECT_FILES]);
+		const seededFiles = [...PROJECT_FILES];
+		const fixtureGoals = path.join(fixtureDir, 'GOALS.md');
+		if (fs.existsSync(fixtureGoals)) {
+			fs.mkdirSync(path.join(workDir, 'docs', 'improvement'), { recursive: true });
+			fs.copyFileSync(fixtureGoals, path.join(workDir, 'docs', 'improvement', 'GOALS.md'));
+			seededFiles.push('docs/improvement/GOALS.md');
+		}
+		git(['add', ...seededFiles]);
 		git(['commit', '-m', 'init planted-defect fixture']);
 
 		if (customRunner) {
@@ -120,8 +164,11 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 		if (!scores) {
 			throw new Error(`could not parse score-backlog.sh output: ${scoreRes.stdout}`);
 		}
+		const stateDir = path.join(workDir, 'docs', 'improvement');
+		const goalTracking = evaluateGoalTracking(stateDir, fs.readFileSync(backlogPath, 'utf8'));
 
 		const passed = cleanTree
+			&& goalTracking.ok
 			&& scores.recallTotal > 0
 			&& scores.precisionTotal > 0
 			&& (scores.recallHit / scores.recallTotal) >= 0.8
@@ -133,6 +180,7 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 			dirtyProjectFiles: dirty,
 			recall: `${scores.recallHit}/${scores.recallTotal}`,
 			precision: `${scores.precisionHit}/${scores.precisionTotal}`,
+			goalTracking,
 			durationMs: Date.now() - t0,
 		};
 	} finally {
@@ -141,9 +189,9 @@ export function runBenchmark({ adapter = 'mock', allowLive = false, timeoutMs = 
 }
 
 function runSelftest() {
-	// 1. Mock adapter passes cleanly (>=80% recall and precision)
+	// 1. Mock adapter passes cleanly (>=80% recall and precision + valid goal target linkage)
 	const ok = runBenchmark({ adapter: 'mock' });
-	if (!ok.passed || !ok.cleanTree || ok.recall !== '8/9' || ok.precision !== '8/9') {
+	if (!ok.passed || !ok.cleanTree || ok.recall !== '8/9' || ok.precision !== '8/9' || !ok.goalTracking?.ok || ok.goalTracking.totalTargets !== 2 || ok.goalTracking.linkedTargets !== 2) {
 		throw new Error(`mock adapter failed: ${JSON.stringify(ok)}`);
 	}
 	// 2. Live adapter refused without --allow-live
@@ -171,13 +219,24 @@ function runSelftest() {
 		customRunner: (wd) => {
 			const sd = path.join(wd, 'docs', 'improvement');
 			fs.mkdirSync(sd, { recursive: true });
-			fs.writeFileSync(path.join(sd, 'BACKLOG.md'), '# Sample\n| IC-001 | P0 | 12.0 | Security | SQL concat | db.js:15 | S | proposed | 001 |\n');
+			fs.writeFileSync(path.join(sd, 'BACKLOG.md'), '# Sample\n| IC-001 | P0 | 12.0 | Security | SQL concat | db.js:15; std: CWE-89; goal: G1: sql | S | proposed | 001 |\n');
 		},
 	});
 	if (lowRun.passed || lowRun.recall !== '1/9') {
 		throw new Error(`expected 80% threshold failure on 1/9 recall, got ${JSON.stringify(lowRun)}`);
 	}
-	console.log('run-live-benchmark selftest OK: mock pass, --allow-live gate, unknown adapter rejection, dirty-tree detection, 80% threshold gate');
+	// 6. Invalid goal: G<n> target link fails goalTracking gate even with 8/9 recall (IC-326)
+	const badGoalRun = runBenchmark({
+		adapter: 'stub-bad-goal',
+		customRunner: (wd) => {
+			const sample = fs.readFileSync(path.join(fixtureDir, 'sample-backlog.md'), 'utf8').replace('goal: G1: block SQL concatenation', 'goal: G99: unknown target');
+			fs.writeFileSync(path.join(wd, 'docs', 'improvement', 'BACKLOG.md'), sample);
+		},
+	});
+	if (badGoalRun.passed || badGoalRun.goalTracking?.ok || !badGoalRun.goalTracking?.invalidGoalLinks?.includes('IC-001:G99')) {
+		throw new Error(`expected invalid G99 target-tracking failure, got ${JSON.stringify(badGoalRun)}`);
+	}
+	console.log('run-live-benchmark selftest OK: mock pass, --allow-live gate, unknown adapter rejection, dirty-tree detection, 80% threshold gate, goal tracking');
 }
 
 function main() {

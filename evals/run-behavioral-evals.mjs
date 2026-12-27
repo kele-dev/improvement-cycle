@@ -465,5 +465,72 @@ test('utility-script-selftests', () => {
 	}
 });
 
+// 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
+test('goal-partner-target-lifecycle', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-goals-'));
+	try {
+		const stateDir = path.join(tmp, 'docs', 'improvement');
+		fs.mkdirSync(path.join(stateDir, 'cycles'), { recursive: true });
+		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2026-12-27.md'), '# Improvement Cycle 001\n');
+		const mkBacklog = (st1, st2) => [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			`| IC-010 | P1 | 6.0 | Security | Fix auth check | auth.js:10; std: CWE-862; goal: G1: auth check | S | ${st1} | 001 |`,
+			`| IC-011 | P1 | 4.0 | New features | Add export command | cli.js:20; std: none: judgement; goal: G2: export cmd | S | ${st2} | 001 |`,
+		].join('\n');
+		const mkGoals = (s1, e1, s2, e2) => [
+			'# Project goals',
+			'- Status: confirmed',
+			'## Targets',
+			'| ID | Target | Kind | Verify / Signal | Status | Evidence |',
+			'|----|--------|------|-----------------|--------|----------|',
+			`| G1 | Enforce auth middleware | quality | auth tests pass | ${s1} | ${e1} |`,
+			`| G2 | Ship export CLI | capability | export --selftest OK | ${s2} | ${e2} |`,
+			'## History',
+			'| Date | Cycle | Field | Old | New |',
+			'|------|-------|-------|-----|-----|',
+		].join('\n');
+
+		const csScript = path.join(repoRoot, 'scripts', 'cycle-state.mjs');
+		const mcpScript = path.join(repoRoot, 'scripts', 'backlog-mcp.mjs');
+		const runCs = (args) => execFileSync(process.execPath, [csScript, ...args, '--state', stateDir], { encoding: 'utf8' });
+		const readMcpGoals = () => {
+			const res = execFileSync(process.execPath, [mcpScript], {
+				input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }) + '\n',
+				env: { ...process.env, IC_STATE_DIR: stateDir },
+				encoding: 'utf8',
+			});
+			return JSON.parse(res.trim()).result.structuredContent.goals;
+		};
+
+		// Stage 1: both unmet
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('proposed', 'proposed'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('unmet', 'pending', 'unmet', 'pending'));
+		assert(runCs(['validate']).includes('targets 0/2 met (2 open)'), 'stage 1 validate mismatch');
+		let gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.unmet === 2 && gJson.partial === 0 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 1 goals --json mismatch');
+		assert(readMcpGoals().unmet === 2 && readMcpGoals().openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
+
+		// Stage 2: G1 partial, G2 unmet
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'proposed'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('partial', 'IC-010 committed; unit tests remain', 'unmet', 'pending'));
+		gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.partial === 1 && gJson.unmet === 1 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 2 partial mismatch');
+		assert(readMcpGoals().partial === 1, 'stage 2 MCP next_steps mismatch');
+
+		// Stage 3: both met
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'done'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('met', 'cycle 001: all guards pass', 'met', 'cycle 001: selftest OK'));
+		assert(runCs(['validate']).includes('targets 2/2 met (0 open)'), 'stage 3 met validate mismatch');
+		gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.met === 2 && gJson.partial === 0 && gJson.unmet === 0 && gJson.openTargets.length === 0, 'stage 3 met goals --json mismatch');
+		const mcpFinal = readMcpGoals();
+		assert(mcpFinal.met === 2 && mcpFinal.openTargets.length === 0, 'stage 3 MCP next_steps mismatch');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
