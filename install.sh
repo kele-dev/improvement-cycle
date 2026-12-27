@@ -109,51 +109,53 @@ else
   names=$harness
 fi
 
-# Print the skills base folder for a harness in the chosen scope.
-base_for() {
+# Set base_dir to the skills base folder for a harness in the chosen scope (no subshell fork).
+set_base_for() {
   if [ "$scope" = user ]; then
     case "$1" in
-      claude) echo "$HOME/.claude/skills" ;;
-      kiro) echo "$HOME/.kiro/skills" ;;
-      cline) echo "$HOME/.cline/skills" ;;
-      antigravity) echo "$HOME/.gemini/config/skills" ;;
-      *) echo "$HOME/.agents/skills" ;;
+      claude) base_dir="$HOME/.claude/skills" ;;
+      kiro) base_dir="$HOME/.kiro/skills" ;;
+      cline) base_dir="$HOME/.cline/skills" ;;
+      antigravity) base_dir="$HOME/.gemini/config/skills" ;;
+      *) base_dir="$HOME/.agents/skills" ;;
     esac
   else
     case "$1" in
-      claude) echo "$project/.claude/skills" ;;
-      kiro) echo "$project/.kiro/skills" ;;
-      cline) echo "$project/.cline/skills" ;;
-      *) echo "$project/.agents/skills" ;;
+      claude) base_dir="$project/.claude/skills" ;;
+      kiro) base_dir="$project/.kiro/skills" ;;
+      cline) base_dir="$project/.cline/skills" ;;
+      *) base_dir="$project/.agents/skills" ;;
     esac
   fi
 }
 
 exists_entry() { [ -e "$1" ] || [ -L "$1" ]; }
 
+nl='
+'
+
 # Print one line per harness; collect distinct targets (newline-separated).
 targets=""
 for h in $names; do
-  t="$(base_for "$h")/improvement-cycle"
+  set_base_for "$h"
+  t="$base_dir/improvement-cycle"
   if [ "$status" -eq 0 ]; then
     printf '%s -> %s\n' "$h" "$t"
     if [ "$h" = claude ]; then
       echo "note: the Claude Code plugin also installs the read-only agents; see README"
     fi
   fi
-  if ! printf '%s\n' "$targets" | grep -qxF "$t"; then
-    targets="$targets${targets:+
-}$t"
-  fi
+  case "$nl$targets$nl" in
+    *"$nl$t$nl"*) ;;
+    *) targets="${targets:+$targets$nl}$t" ;;
+  esac
 done
-
-nl='
-'
 
 # Read-only status view (IC-159)
 if [ "$status" -eq 1 ]; then
   for h in $names; do
-    base=$(base_for "$h")
+    set_base_for "$h"
+    base=$base_dir
     t="$base/improvement-cycle"
     cg="$base/cyclegoal"
     if exists_entry "$t"; then
@@ -190,7 +192,7 @@ unset IFS
 
 touch_cg() {
   if [ "$with_cg" -eq 1 ]; then return 0; fi
-  if [ "$update_only" -eq 1 ] && exists_entry "$(dirname "$1")/cyclegoal"; then return 0; fi
+  if [ "$update_only" -eq 1 ] && exists_entry "${1%/*}/cyclegoal"; then return 0; fi
   return 1
 }
 
@@ -209,7 +211,7 @@ check_owned() {
       fi
     fi
     if touch_cg "$t"; then
-      cgt="$(dirname "$t")/cyclegoal"
+      cgt="${t%/*}/cyclegoal"
       if exists_entry "$cgt"; then
         if [ ! -f "$cgt/SKILL.md" ] || ! tr -d '\r' < "$cgt/SKILL.md" | grep -qx 'name: cyclegoal'; then
           echo "error: $cgt exists and is not a cyclegoal install; refusing to $1 it" >&2
@@ -231,12 +233,12 @@ if [ "$dry" -eq 1 ]; then
     if [ "$remove" -eq 1 ]; then
       if exists_entry "$t"; then echo "dry run: would remove $t"; else echo "dry run: not installed: $t"; fi
       if touch_cg "$t"; then
-        cgt="$(dirname "$t")/cyclegoal"
+        cgt="${t%/*}/cyclegoal"
         if exists_entry "$cgt"; then echo "dry run: would remove $cgt"; else echo "dry run: not installed: $cgt"; fi
       fi
     else
       echo "dry run: would $verb $t"
-      if touch_cg "$t"; then echo "dry run: would $verb $(dirname "$t")/cyclegoal"; fi
+      if touch_cg "$t"; then echo "dry run: would $verb ${t%/*}/cyclegoal"; fi
     fi
   done
   unset IFS
@@ -255,7 +257,7 @@ if [ "$remove" -eq 1 ]; then
   IFS=$nl
   for t in $active_targets; do
     if exists_entry "$t"; then rm_count=$((rm_count + 1)); fi
-    if touch_cg "$t" && exists_entry "$(dirname "$t")/cyclegoal"; then rm_count=$((rm_count + 1)); fi
+    if touch_cg "$t" && exists_entry "${t%/*}/cyclegoal"; then rm_count=$((rm_count + 1)); fi
   done
   unset IFS
   if [ "$rm_count" -gt 0 ] && [ "$yes" -eq 0 ]; then
@@ -275,7 +277,7 @@ if [ "$remove" -eq 1 ]; then
       echo "not installed: $t"
     fi
     if touch_cg "$t"; then
-      cgt="$(dirname "$t")/cyclegoal"
+      cgt="${t%/*}/cyclegoal"
       if exists_entry "$cgt"; then remove_entry "$cgt"; echo "removed $cgt"; else echo "not installed: $cgt"; fi
     fi
   done
@@ -306,7 +308,7 @@ cleanup() {
     for rt in $active_targets; do
       if [ "$after" -eq 1 ]; then
         rem="${rem:+$rem, }$rt"
-      elif [ "$rt" = "$failed_target" ] || [ "$(dirname "$rt")/cyclegoal" = "$failed_target" ]; then
+      elif [ "$rt" = "$failed_target" ] || [ "${rt%/*}/cyclegoal" = "$failed_target" ]; then
         after=1
       fi
     done
@@ -323,7 +325,7 @@ install_one() {
   dest=$2
   cur=$dest
   failed_target=$dest
-  mkdir -p "$(dirname "$dest")"
+  mkdir -p "${dest%/*}"
   if [ "$link_mode" -eq 1 ]; then
     ln -s "$from" "$dest.new.$$"
   else
@@ -354,7 +356,7 @@ IFS=$nl
 for t in $active_targets; do
   install_one "$src" "$t"
   if touch_cg "$t" && [ -d "$cg_src" ]; then
-    install_one "$cg_src" "$(dirname "$t")/cyclegoal"
+    install_one "$cg_src" "${t%/*}/cyclegoal"
   fi
   count=$((count + 1))
 done
