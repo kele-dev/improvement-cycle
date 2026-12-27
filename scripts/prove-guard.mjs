@@ -7,8 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { evaluateDiff, normRel, parseNumstat } from './check-diff-budget.mjs';
 
 const FORBIDDEN_METACHARS = /[;&|<>`$\r\n]/;
+const MAX_REPORT_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_TIMEOUT_MS = 30000;
 
 export function tokenizeCommand(cmd) {
@@ -189,6 +191,215 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 	}
 }
 
+function stripOuterBackticks(s) {
+	const t = String(s || '').trim();
+	return t.startsWith('`') && t.endsWith('`') && t.length >= 2 ? t.slice(1, -1).trim() : t;
+}
+
+function readBoundedText(filePath, label) {
+	let st;
+	try {
+		st = fs.statSync(filePath);
+	} catch (e) {
+		throw new Error(`${label} not found: ${filePath} (${e.message})`);
+	}
+	if (!st.isFile()) throw new Error(`${label} is not a regular file: ${filePath}`);
+	if (st.size > MAX_REPORT_BYTES) throw new Error(`${label} exceeds 2 MiB size limit (${st.size} bytes)`);
+	return fs.readFileSync(filePath, 'utf8');
+}
+
+export function parseCycleReportItems(markdown) {
+	const lines = String(markdown || '').replace(/\r/g, '').split('\n');
+	let inResults = false;
+	const items = [];
+	let cur = null;
+	for (const line of lines) {
+		if (!inResults) {
+			if (/^##\s+Results per item\b/i.test(line)) inResults = true;
+			continue;
+		}
+		if (/^##\s+/.test(line)) break;
+		const head = /^###\s+(IC-\d+)\b(.*)$/.exec(line);
+		if (head) {
+			if (cur) items.push(cur);
+			cur = { id: head[1].toUpperCase(), title: head[2].trim(), commit: '', scope: [], guard: '', overlays: [], status: '' };
+			continue;
+		}
+		if (!cur) continue;
+		const commitM = /^-\s+Commit:\s*(.+)$/i.exec(line);
+		if (commitM) {
+			const clean = commitM[1].trim().replace(/^`+/, '');
+			const hm = /^([0-9a-f]{7,40})\b/i.exec(clean);
+			if (hm) cur.commit = hm[1];
+			continue;
+		}
+		const scopeM = /^-\s+Scope:\s*(.+)$/i.exec(line);
+		if (scopeM) {
+			cur.scope = scopeM[1]
+				.split(',')
+				.map((s) => stripOuterBackticks(s))
+				.filter((s) => s && s.toLowerCase() !== 'none')
+				.map((s) => normRel(s));
+			continue;
+		}
+		const overlayM = /^-\s+Overlay:\s*(.+)$/i.exec(line);
+		if (overlayM) {
+			cur.overlays = overlayM[1]
+				.split(',')
+				.map((s) => stripOuterBackticks(s))
+				.filter((s) => s && s.toLowerCase() !== 'none')
+				.map((s) => normRel(s));
+			continue;
+		}
+		const guardM = /^-\s+Guard:\s*(.+)$/i.exec(line);
+		if (guardM) {
+			cur.guard = stripOuterBackticks(guardM[1]);
+			continue;
+		}
+		const statusM = /^-\s+Status:\s*(.+)$/i.exec(line);
+		if (statusM) {
+			const sm = /^([a-z-]+)/i.exec(statusM[1].trim());
+			cur.status = sm ? sm[1].toLowerCase() : '';
+		}
+	}
+	if (cur) items.push(cur);
+	return items;
+}
+
+export function loadBacklogEfforts(backlogPath) {
+	const map = new Map();
+	if (!backlogPath || !fs.existsSync(backlogPath)) return map;
+	const text = readBoundedText(backlogPath, 'backlog');
+	for (const line of text.replace(/\r/g, '').split('\n')) {
+		if (!/^\| IC-\d+\s*\|/i.test(line)) continue;
+		const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+		if (cells.length < 9) continue;
+		const id = cells[0].toUpperCase();
+		const effort = cells[cells.length - 3];
+		if (/^[SML]$/.test(effort)) map.set(id, effort);
+	}
+	return map;
+}
+
+function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
+	const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-post-'));
+	const postDir = path.join(tmpRoot, 'post');
+	try {
+		execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		const post = runTokens(tokens, postDir, timeoutMs);
+		if (post.error || post.signal) {
+			const why = post.error || post.signal;
+			return { ok: false, verdict: `exec-error (${why})`, preExit: null, postExit: post.status };
+		}
+		if (post.status !== 0) {
+			return { ok: false, verdict: 'fail-on-commit', preExit: null, postExit: post.status };
+		}
+		return { ok: true, verdict: 'skipped-coauthored (passed on commit)', preExit: null, postExit: post.status };
+	} finally {
+		if (fs.existsSync(postDir)) {
+			spawnSync('git', ['worktree', 'remove', '--force', postDir], { cwd: repoDir, stdio: 'pipe' });
+		}
+		fs.rmSync(tmpRoot, { recursive: true, force: true });
+	}
+}
+
+export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+	const absReport = path.resolve(repoDir, reportPath);
+	const md = readBoundedText(absReport, 'cycle report');
+	const doneItems = parseCycleReportItems(md).filter((it) => it.status === 'done' && it.commit);
+	const resolvedBacklog = backlogPath
+		? path.resolve(repoDir, backlogPath)
+		: path.resolve(path.dirname(absReport), '..', 'BACKLOG.md');
+	const efforts = fs.existsSync(resolvedBacklog) ? loadBacklogEfforts(resolvedBacklog) : new Map();
+
+	const results = [];
+	const advisoryWarnings = [];
+	for (const item of doneItems) {
+		const effort = efforts.get(item.id) || 'S';
+		const rev = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${item.commit}^{commit}`], { cwd: repoDir, encoding: 'utf8' });
+		if (rev.status !== 0) {
+			results.push({
+				id: item.id,
+				commit: item.commit,
+				effort,
+				fileCount: 0,
+				totalLines: 0,
+				scopeOk: false,
+				outOfScope: [],
+				warnings: [`commit not found: ${item.commit}`],
+				guardCmd: item.guard,
+				guard: { ok: false, verdict: 'missing-commit', preExit: null, postExit: null },
+				ok: false,
+			});
+			continue;
+		}
+		const numstatOut = execFileSync('git', ['show', '--numstat', '--no-renames', '--format=', item.commit], { cwd: repoDir, encoding: 'utf8' });
+		const entries = parseNumstat(numstatOut);
+		const diff = evaluateDiff({ entries, effort, scope: item.scope });
+		const scopeOk = diff.outOfScope.length === 0;
+		for (const w of diff.warnings) advisoryWarnings.push(`${item.id}: ${w}`);
+
+		let guard;
+		const safeCheck = isGuardSafe(item.guard, repoDir);
+		if (!safeCheck.safe) {
+			guard = { ok: false, verdict: `unsafe-guard (${safeCheck.reason})`, preExit: null, postExit: null };
+		} else {
+			const isScriptGuard = (safeCheck.tokens[0] === 'node' || safeCheck.tokens[0] === 'sh') && safeCheck.tokens[1];
+			const scriptNorm = isScriptGuard ? normRel(safeCheck.tokens[1]) : '';
+			const coauthored = Boolean(scriptNorm && entries.some((e) => e.file === scriptNorm) && item.overlays.length === 0);
+			guard = coauthored
+				? verifyGuardAtCommit({ repoDir, commit: item.commit, tokens: safeCheck.tokens, timeoutMs })
+				: proveGuard({ repoDir, commit: item.commit, guardCmd: item.guard, overlays: item.overlays, timeoutMs });
+		}
+
+		results.push({
+			id: item.id,
+			commit: item.commit,
+			effort,
+			fileCount: diff.fileCount,
+			totalLines: diff.totalLines,
+			scopeOk,
+			outOfScope: diff.outOfScope,
+			warnings: diff.warnings,
+			guardCmd: item.guard,
+			guard,
+			ok: scopeOk && guard.ok,
+		});
+	}
+	const passed = results.filter((r) => r.ok).length;
+	const failed = results.length - passed;
+	return {
+		ok: results.length > 0 && failed === 0,
+		reportPath: path.relative(repoDir, absReport).replace(/\\/g, '/') || path.basename(absReport),
+		checked: results.length,
+		passed,
+		failed,
+		advisoryWarnings,
+		items: results,
+	};
+}
+
+export function formatCycleVerificationMarkdown(summary) {
+	const lines = [
+		`### Guard & Scope Verification (${summary.reportPath})`,
+		'',
+		'| ID | Commit | Scope | Diff | Guard | Result |',
+		`|----|--------|-------|------|-------|--------|`,
+	];
+	for (const r of summary.items) {
+		const scopeCol = r.scopeOk ? 'ok' : `out-of-scope (${r.outOfScope.join(', ')})`;
+		const diffCol = `${r.fileCount} files / ${r.totalLines} lines (${r.effort})`;
+		const guardCol = r.guard?.verdict || 'unknown';
+		const resCol = r.ok ? 'PASS' : 'FAIL';
+		lines.push(`| ${r.id} | \`${r.commit}\` | ${scopeCol} | ${diffCol} | ${guardCol} | ${resCol} |`);
+	}
+	if (summary.advisoryWarnings.length > 0) {
+		lines.push('', `Advisory budget notes: ${summary.advisoryWarnings.join('; ')}`);
+	}
+	lines.push('', `Result: ${summary.ok ? 'PASS' : 'FAIL'} (${summary.passed}/${summary.checked} items verified)`);
+	return lines.join('\n');
+}
+
 function runSelftest() {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-selftest-'));
 	try {
@@ -196,6 +407,7 @@ function runSelftest() {
 		git(['init']);
 		git(['config', 'user.email', 'test@example.com']);
 		git(['config', 'user.name', 'Test']);
+		git(['config', 'commit.gpgsign', 'false']);
 
 		// Pre-fix commit: buggy app.mjs
 		fs.writeFileSync(path.join(tmp, 'app.mjs'), 'export const safe = false;\n');
@@ -277,16 +489,124 @@ function runSelftest() {
 			throw new Error(`unexpected resolveGuardSpawn results: ${JSON.stringify({ winNpm, posixNpm })}`);
 		}
 
-		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error');
+		// 7. Whole-cycle report verification (--from-report, IC-341)
+		const stateDir = path.join(tmp, 'docs', 'improvement', 'cycles');
+		fs.mkdirSync(stateDir, { recursive: true });
+		fs.writeFileSync(path.join(tmp, 'other.mjs'), 'export const v = 2;\n');
+		git(['add', 'other.mjs']);
+		git(['commit', '-m', 'second commit']);
+		const head2 = git(['rev-parse', 'HEAD']).trim();
+		const backlogFile = path.join(tmp, 'docs', 'improvement', 'BACKLOG.md');
+		fs.writeFileSync(backlogFile, [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			`| IC-001 | P1 | 6.0 | Security | Fix safe flag | app.mjs:1; std: none: judgement; goal: none | S | done | 001 |`,
+			`| IC-002 | P1 | 4.0 | New features | Coauthored check | other.mjs:1; std: none: judgement; goal: none | S | done | 001 |`,
+		].join('\n'));
+		const reportOkPath = path.join(stateDir, '001-2026-12-27.md');
+		fs.writeFileSync(reportOkPath, [
+			'# Improvement Cycle 001',
+			'## Results per item',
+			'### IC-001 Fix safe flag',
+			`- Commit: \`${head}\` \`improve(Security): fix app\``,
+			'- Scope: `app.mjs`, `test-guard.mjs`, `vacuous.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+			'### IC-002 Add coauthored check',
+			`- Commit: \`${head2}\` \`improve(New features): add other\``,
+			'- Scope: `other.mjs`',
+			'- Guard: `node test-guard.mjs`',
+			'- Status: done',
+			'## After metrics vs baseline',
+		].join('\n'));
+		// Make head2 modify test-guard.mjs too so co-authored script skip-red-check is exercised
+		fs.appendFileSync(path.join(tmp, 'test-guard.mjs'), '// v2\n');
+		git(['add', 'test-guard.mjs']);
+		git(['commit', '--amend', '--no-edit']);
+		const head2Amended = git(['rev-parse', 'HEAD']).trim();
+		fs.writeFileSync(reportOkPath, [
+			'# Improvement Cycle 001',
+			'## Results per item',
+			'### IC-001 Fix safe flag',
+			`- Commit: \`${head}\` \`improve(Security): fix app\``,
+			'- Scope: `app.mjs`, `test-guard.mjs`, `vacuous.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+			'### IC-002 Add coauthored check',
+			`- Commit: \`${head2Amended}\` \`improve(New features): add other\``,
+			'- Scope: `other.mjs`, `test-guard.mjs`',
+			'- Guard: `node test-guard.mjs`',
+			'- Status: done',
+			'## After metrics vs baseline',
+		].join('\n'));
+		const repOk = verifyCycleReport({ repoDir: tmp, reportPath: reportOkPath, backlogPath: backlogFile });
+		if (!repOk.ok || repOk.checked !== 2 || repOk.passed !== 2
+			|| repOk.items[0].guard.verdict !== 'proven-red-green'
+			|| repOk.items[1].guard.verdict !== 'skipped-coauthored (passed on commit)') {
+			throw new Error(`expected 2-commit verifyCycleReport pass, got ${JSON.stringify(repOk)}`);
+		}
+		const repMd = formatCycleVerificationMarkdown(repOk);
+		if (!repMd.includes('IC-001') || !repMd.includes('IC-002') || !repMd.includes('Result: PASS (2/2 items verified)')) {
+			throw new Error(`unexpected verifyCycleReport markdown: ${repMd}`);
+		}
+
+		// Negative A: out-of-scope file changed
+		const repOosPath = path.join(stateDir, 'bad-scope.md');
+		fs.writeFileSync(repOosPath, [
+			'## Results per item',
+			'### IC-001 Wrong scope',
+			`- Commit: \`${head}\``,
+			'- Scope: `only-this.mjs`',
+			"- Guard: `git grep -qF 'safe = true' app.mjs`",
+			'- Status: done',
+		].join('\n'));
+		const repOos = verifyCycleReport({ repoDir: tmp, reportPath: repOosPath });
+		if (repOos.ok || repOos.items[0].scopeOk || !repOos.items[0].outOfScope.includes('app.mjs')) {
+			throw new Error(`expected out-of-scope failure, got ${JSON.stringify(repOos)}`);
+		}
+
+		// Negative B: unsafe guard command in report
+		const repUnsafePath = path.join(stateDir, 'bad-guard.md');
+		fs.writeFileSync(repUnsafePath, [
+			'## Results per item',
+			'### IC-001 Unsafe guard',
+			`- Commit: \`${head}\``,
+			'- Scope: `app.mjs`, `test-guard.mjs`, `vacuous.mjs`',
+			'- Guard: `node -e "process.exit(0)"`',
+			'- Status: done',
+		].join('\n'));
+		const repUnsafe = verifyCycleReport({ repoDir: tmp, reportPath: repUnsafePath });
+		if (repUnsafe.ok || !repUnsafe.items[0].guard.verdict.startsWith('unsafe-guard')) {
+			throw new Error(`expected unsafe-guard failure, got ${JSON.stringify(repUnsafe)}`);
+		}
+
+		// CLI parsing for --from-report, --backlog, --format and invalid combos
+		const repCli = parseCliArgs(['--from-report', 'r.md', '--backlog', 'b.md', '--format', 'md', '--timeout', '9000']);
+		if (repCli.fromReport !== 'r.md' || repCli.backlogPath !== 'b.md' || repCli.format !== 'md' || repCli.timeoutMs !== 9000) {
+			throw new Error(`unexpected --from-report CLI parse: ${JSON.stringify(repCli)}`);
+		}
+		for (const badRep of [
+			['--from-report', 'r.md', '--guard', 'node x.mjs'],
+			['--from-report', 'r.md', '--commit', 'abc1234'],
+			['--backlog', 'b.md', '--guard', 'node x.mjs'],
+			['--format', 'yaml'],
+		]) {
+			let threw = false;
+			try { parseCliArgs(badRep); } catch { threw = true; }
+			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(badRep)}`);
+		}
+
+		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error, from-report cycle proof');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 }
 
-const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs --commit <hash> --guard "<cmd>" [--overlay <file>] [--timeout <ms>] | --selftest | --help';
+const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs (--commit <hash> --guard "<cmd>" [--overlay <file>] | --from-report <path> [--backlog <path>] [--format json|md]) [--timeout <ms>] | --selftest | --help';
 
 export function parseCliArgs(args) {
-	const opts = { commit: 'HEAD', guardCmd: '', overlays: [], timeoutMs: DEFAULT_TIMEOUT_MS, selftest: false, help: false };
+	const opts = { commit: 'HEAD', seenCommit: false, guardCmd: '', overlays: [], fromReport: '', backlogPath: '', format: 'json', timeoutMs: DEFAULT_TIMEOUT_MS, selftest: false, help: false };
 	const requireVal = (flag, idx) => {
 		const v = args[idx + 1];
 		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
@@ -296,9 +616,17 @@ export function parseCliArgs(args) {
 		const a = args[i];
 		if (a === '--selftest') opts.selftest = true;
 		else if (a === '-h' || a === '--help') opts.help = true;
-		else if (a === '--commit') { opts.commit = requireVal(a, i); i++; }
+		else if (a === '--commit') { opts.commit = requireVal(a, i); opts.seenCommit = true; i++; }
 		else if (a === '--guard') { opts.guardCmd = requireVal(a, i); i++; }
 		else if (a === '--overlay') { opts.overlays.push(requireVal(a, i)); i++; }
+		else if (a === '--from-report') { opts.fromReport = requireVal(a, i); i++; }
+		else if (a === '--backlog') { opts.backlogPath = requireVal(a, i); i++; }
+		else if (a === '--format') {
+			const fmt = requireVal(a, i);
+			if (fmt !== 'json' && fmt !== 'md') throw new Error('--format must be json or md');
+			opts.format = fmt;
+			i++;
+		}
 		else if (a === '--timeout') {
 			const raw = requireVal(a, i);
 			const n = Number(raw);
@@ -308,6 +636,12 @@ export function parseCliArgs(args) {
 		}
 		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
 		else throw new Error(`unexpected argument: ${a}`);
+	}
+	if (opts.fromReport && (opts.seenCommit || opts.guardCmd || opts.overlays.length > 0)) {
+		throw new Error('cannot combine --from-report with --commit, --guard, or --overlay');
+	}
+	if (opts.backlogPath && !opts.fromReport) {
+		throw new Error('--backlog requires --from-report');
 	}
 	return opts;
 }
@@ -328,12 +662,22 @@ function main() {
 		runSelftest();
 		return;
 	}
+	if (opts.fromReport) {
+		try {
+			const res = verifyCycleReport({ repoDir: process.cwd(), reportPath: opts.fromReport, backlogPath: opts.backlogPath || null, timeoutMs: opts.timeoutMs });
+			console.log(opts.format === 'md' ? formatCycleVerificationMarkdown(res) : JSON.stringify(res, null, 2));
+			process.exit(res.ok ? 0 : 1);
+		} catch (err) {
+			process.stderr.write(`error: ${err.message}\n`);
+			process.exit(1);
+		}
+	}
 	if (!opts.guardCmd) {
-		process.stderr.write(`error: --guard "<cmd>" is required\n${PROVE_USAGE}\n`);
+		process.stderr.write(`error: --guard "<cmd>" or --from-report <path> is required\n${PROVE_USAGE}\n`);
 		process.exit(2);
 	}
 	const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
-	console.log(JSON.stringify(res, null, 2));
+	console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
 	process.exit(res.ok ? 0 : 1);
 }
 
