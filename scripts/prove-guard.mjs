@@ -155,8 +155,13 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 	const preDir = path.join(tmpRoot, 'pre');
 	const postDir = path.join(tmpRoot, 'post');
 	try {
-		execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
-		execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		try {
+			execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
+			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		} catch (err) {
+			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
+			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
+		}
 
 		// Overlay co-authored test/guard files from <commit> onto <commit>~1 when requested.
 		for (const rel of overlays) {
@@ -266,9 +271,12 @@ export function parseCycleReportItems(markdown) {
 	return items;
 }
 
-export function loadBacklogEfforts(backlogPath) {
+export function loadBacklogEfforts(backlogPath, { required = false } = {}) {
 	const map = new Map();
-	if (!backlogPath || !fs.existsSync(backlogPath)) return map;
+	if (!backlogPath || !fs.existsSync(backlogPath)) {
+		if (required) throw new Error(`backlog not found: ${backlogPath}`);
+		return map;
+	}
 	const text = readBoundedText(backlogPath, 'backlog');
 	for (const line of text.replace(/\r/g, '').split('\n')) {
 		if (!/^\| IC-\d+\s*\|/i.test(line)) continue;
@@ -285,7 +293,12 @@ function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
 	const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-post-'));
 	const postDir = path.join(tmpRoot, 'post');
 	try {
-		execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		try {
+			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
+		} catch (err) {
+			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
+			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
+		}
 		const post = runTokens(tokens, postDir, timeoutMs);
 		if (post.error || post.signal) {
 			const why = post.error || post.signal;
@@ -310,7 +323,9 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 	const resolvedBacklog = backlogPath
 		? path.resolve(repoDir, backlogPath)
 		: path.resolve(path.dirname(absReport), '..', 'BACKLOG.md');
-	const efforts = fs.existsSync(resolvedBacklog) ? loadBacklogEfforts(resolvedBacklog) : new Map();
+	const efforts = backlogPath
+		? loadBacklogEfforts(resolvedBacklog, { required: true })
+		: (fs.existsSync(resolvedBacklog) ? loadBacklogEfforts(resolvedBacklog) : new Map());
 
 	const results = [];
 	const advisoryWarnings = [];
@@ -632,6 +647,23 @@ function runSelftest() {
 			}
 		}
 
+		// Negative D (IC-354): explicit missing --backlog throws; non-git/invalid worktree returns cleanly
+		let missBlErr = '';
+		try {
+			verifyCycleReport({ repoDir: tmp, reportPath: reportOkPath, backlogPath: path.join(tmp, 'no-such-backlog.md') });
+		} catch (e) {
+			missBlErr = e.message;
+		}
+		if (!missBlErr.includes('backlog not found')) {
+			throw new Error(`expected backlog not found error for explicit --backlog, got "${missBlErr}"`);
+		}
+		const nonGitDir = path.join(tmp, 'non-git-dir');
+		fs.mkdirSync(nonGitDir, { recursive: true });
+		const badWt = proveGuard({ repoDir: nonGitDir, commit: 'HEAD', guardCmd: 'git status' });
+		if (badWt.ok || !badWt.verdict) {
+			throw new Error(`expected clean failure on non-git proveGuard, got ${JSON.stringify(badWt)}`);
+		}
+
 		// CLI parsing for --from-report, --backlog, --format and invalid combos
 		const repCli = parseCliArgs(['--from-report', 'r.md', '--backlog', 'b.md', '--format', 'md', '--timeout', '9000']);
 		if (repCli.fromReport !== 'r.md' || repCli.backlogPath !== 'b.md' || repCli.format !== 'md' || repCli.timeoutMs !== 9000) {
@@ -727,9 +759,14 @@ function main() {
 		process.stderr.write(`error: --guard "<cmd>" or --from-report <path> is required\n${PROVE_USAGE}\n`);
 		process.exit(2);
 	}
-	const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
-	console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
-	process.exit(res.ok ? 0 : 1);
+	try {
+		const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
+		console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
+		process.exit(res.ok ? 0 : 1);
+	} catch (err) {
+		process.stderr.write(`error: ${err.message}\n`);
+		process.exit(1);
+	}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
