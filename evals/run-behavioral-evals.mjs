@@ -234,6 +234,22 @@ test('node-installer-lifecycle', () => {
 		assert(autoSt.status === 0 && autoSt.stdout.includes('codex') && autoSt.stdout.includes('omp'), `auto --user --status failed: ${autoSt.stdout} ${autoSt.stderr}`);
 		const userInst = spawnSync(process.execPath, [instScript, 'codex', '--user'], { encoding: 'utf8', env: userEnv });
 		assert(userInst.status === 0 && fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'improvement-cycle', 'SKILL.md')), `codex --user install failed: ${userInst.stderr}`);
+
+		// IC-333: mid-run failure emits installed/failed/remaining summary
+		const midFailDir = path.join(tmp, 'mid-fail');
+		fs.mkdirSync(midFailDir, { recursive: true });
+		fs.writeFileSync(path.join(midFailDir, '.kiro'), 'blocker file');
+		const midRes = runInst(['all', '--project', midFailDir]);
+		assert(
+			midRes.status === 1
+			&& midRes.stderr.includes('installed=[')
+			&& midRes.stderr.includes('.claude')
+			&& midRes.stderr.includes('failed=[')
+			&& midRes.stderr.includes('.kiro')
+			&& midRes.stderr.includes('remaining=[')
+			&& midRes.stderr.includes('.cline'),
+			`IC-333 mid-run summary mismatch (status=${midRes.status}): ${midRes.stderr}`,
+		);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

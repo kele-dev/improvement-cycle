@@ -719,6 +719,22 @@ function readLineSync() {
 	return line.trim();
 }
 
+function runSteps(steps, doneVerb) {
+	const done = [];
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i];
+		try {
+			const didWork = step.run();
+			if (didWork !== false) done.push(step.label);
+		} catch (e) {
+			const remaining = steps.slice(i + 1).map((s) => s.label);
+			process.stderr.write(`error: failed on ${step.label}: ${e.message}\n`);
+			process.stderr.write(`summary: ${doneVerb}=[${done.join(', ') || 'none'}] failed=[${step.label}] remaining=[${remaining.join(', ') || 'none'}]\n`);
+			process.exit(1);
+		}
+	}
+}
+
 if (remove) {
 	checkOwned('remove');
 	for (const gs of guardSpecs) {
@@ -746,17 +762,31 @@ if (remove) {
 			process.exit(1);
 		}
 	}
+	const rmSteps = [];
 	for (const t of activeTargets) {
-		if (existsPath(t)) { removeEntry(t); console.log(`removed ${t}`); }
-		else console.log(`not installed: ${t}`);
+		rmSteps.push({
+			label: t,
+			run: () => {
+				if (existsPath(t)) { removeEntry(t); console.log(`removed ${t}`); return true; }
+				console.log(`not installed: ${t}`);
+				return false;
+			},
+		});
 		if (shouldTouchCg(t)) {
 			const cgt = path.join(path.dirname(t), 'cyclegoal');
-			if (existsPath(cgt)) { removeEntry(cgt); console.log(`removed ${cgt}`); }
-			else console.log(`not installed: ${cgt}`);
+			rmSteps.push({
+				label: cgt,
+				run: () => {
+					if (existsPath(cgt)) { removeEntry(cgt); console.log(`removed ${cgt}`); return true; }
+					console.log(`not installed: ${cgt}`);
+					return false;
+				},
+			});
 		}
 	}
-	for (const gs of guardSpecs) applyGuardConfig(gs, 'remove');
-	for (const ms of mcpSpecs) applyMcpConfig(ms, 'remove');
+	for (const gs of guardSpecs) rmSteps.push({ label: gs.configPath, run: () => applyGuardConfig(gs, 'remove') });
+	for (const ms of mcpSpecs) rmSteps.push({ label: ms.configPath, run: () => applyMcpConfig(ms, 'remove') });
+	runSteps(rmSteps, 'removed');
 	process.exit(0);
 }
 
@@ -780,8 +810,7 @@ function installOne(from, dest) {
 			fs.symlinkSync(from, staged, linkType);
 		} catch (e) {
 			if (e && (e.code === 'EPERM' || e.code === 'EACCES')) {
-				process.stderr.write(`error: cannot create link at ${dest} (${e.code}); run without --link to copy instead\n`);
-				process.exit(1);
+				throw new Error(`cannot create link at ${dest} (${e.code}); run without --link to copy instead`);
 			}
 			throw e;
 		}
@@ -809,14 +838,17 @@ function installOne(from, dest) {
 	console.log(`${linkMode ? 'linked' : 'installed'} ${dest}${linkMode ? ` -> ${from}` : ''}`);
 }
 
+const installSteps = [];
 for (const t of activeTargets) {
-	installOne(srcSkill, t);
+	installSteps.push({ label: t, run: () => installOne(srcSkill, t) });
 	if (shouldTouchCg(t) && fs.existsSync(srcCyclegoal)) {
-		installOne(srcCyclegoal, path.join(path.dirname(t), 'cyclegoal'));
+		const cgt = path.join(path.dirname(t), 'cyclegoal');
+		installSteps.push({ label: cgt, run: () => installOne(srcCyclegoal, cgt) });
 	}
 }
-for (const gs of guardSpecs) applyGuardConfig(gs, 'install');
-for (const ms of mcpSpecs) applyMcpConfig(ms, 'install');
+for (const gs of guardSpecs) installSteps.push({ label: gs.configPath, run: () => applyGuardConfig(gs, 'install') });
+for (const ms of mcpSpecs) installSteps.push({ label: ms.configPath, run: () => applyMcpConfig(ms, 'install') });
+runSteps(installSteps, 'installed');
 
 if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 'claude')) {
 	const claudePlugins = path.join(getHome(), '.claude', 'plugins');
