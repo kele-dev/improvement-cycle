@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Cross-platform installer for improvement-cycle (Node 18+, zero dependencies).
 // Works natively in Windows PowerShell/cmd, macOS, and Linux without Git Bash.
-// Usage: node scripts/install.mjs <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--help]
+// Usage: node scripts/install.mjs <harness|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--with-guard] [--with-mcp] [--help]
 //        node scripts/install.mjs --doctor [--project DIR | --user] [--json]
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,12 +14,15 @@ const repoRoot = path.resolve(__dirname, '..');
 const srcSkill = path.join(repoRoot, 'skills', 'improvement-cycle');
 const srcCyclegoal = path.join(repoRoot, 'skills', 'cyclegoal');
 const srcGuard = path.join(repoRoot, 'hooks', 'audit-guard.mjs');
+const srcMcpServer = path.join(repoRoot, 'scripts', 'backlog-mcp.mjs');
 const ALL_HARNESSES = ['claude', 'codex', 'gemini', 'cursor', 'copilot', 'opencode', 'antigravity', 'kiro', 'cline', 'amp', 'omp'];
 const GUARD_HARNESSES = new Set(['cursor', 'gemini', 'copilot', 'codex']);
+const MCP_HARNESSES = new Set(['claude', 'cursor', 'gemini', 'copilot']);
+const MCP_SERVER_NAME = 'improvement-backlog';
 
 function usage(code = 2) {
 	const text = [
-		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--with-guard] [--help]`,
+		`usage: node scripts/install.mjs <${ALL_HARNESSES.join('|')}|all|auto> [--project DIR | --user] [--update] [--link] [--dry-run] [--remove] [--yes] [--status] [--with-cyclegoal] [--with-guard] [--with-mcp] [--help]`,
 		'       node scripts/install.mjs --doctor [--project DIR | --user] [--json]',
 		'  auto              detect harnesses installed on this machine (checks config dirs and PATH)',
 		'  default scope: --project . (current directory)',
@@ -31,6 +34,7 @@ function usage(code = 2) {
 		'  --json            emit JSON output for --doctor',
 		'  --with-cyclegoal  also install/update/link/remove the cyclegoal helper skill',
 		'  --with-guard      also install/merge/remove cross-harness audit-guard.mjs hook (cursor, gemini, copilot, codex)',
+		'  --with-mcp        also register/remove opt-in backlog-mcp server config (claude, cursor, gemini, copilot)',
 	].join('\n') + '\n';
 	(code === 0 ? process.stdout : process.stderr).write(text);
 	process.exit(code);
@@ -65,6 +69,7 @@ let updateOnly = false;
 let linkMode = false;
 let withCg = false;
 let withGuard = false;
+let withMcp = false;
 let yes = false;
 let seenProject = false;
 let seenUser = false;
@@ -92,6 +97,7 @@ while (args.length > 0) {
 	else if (a === '--link') linkMode = true;
 	else if (a === '--with-cyclegoal') withCg = true;
 	else if (a === '--with-guard') withGuard = true;
+	else if (a === '--with-mcp') withMcp = true;
 	else { process.stderr.write(`error: unknown option '${a}'\n`); usage(2); }
 }
 
@@ -103,7 +109,7 @@ if (seenProject && (!fs.existsSync(project) || !fs.statSync(project).isDirectory
 if (status && remove) { process.stderr.write('error: --status and --remove cannot be combined\n'); usage(2); }
 if (remove && (updateOnly || linkMode)) { process.stderr.write('error: --remove cannot be combined with --update or --link\n'); usage(2); }
 if (jsonOut && !doctor) { process.stderr.write('error: --json is only supported with --doctor\n'); usage(2); }
-if (doctor && (remove || updateOnly || linkMode || dry || status || withCg || withGuard)) {
+if (doctor && (remove || updateOnly || linkMode || dry || status || withCg || withGuard || withMcp)) {
 	process.stderr.write('error: --doctor cannot be combined with install, --status, or --remove flags\n');
 	usage(2);
 }
@@ -259,20 +265,72 @@ function guardStatusTag(h) {
 	return '';
 }
 
+function mcpSpecFor(h) {
+	if (!MCP_HARNESSES.has(h)) return null;
+	const rootDir = scope === 'user' ? getHome() : path.resolve(project);
+	if (h === 'claude') {
+		return { harness: h, configPath: scope === 'user' ? path.join(rootDir, '.claude.json') : path.join(rootDir, '.mcp.json'), rootKey: 'mcpServers', includeType: false };
+	}
+	if (h === 'cursor') {
+		return { harness: h, configPath: path.join(rootDir, '.cursor', 'mcp.json'), rootKey: 'mcpServers', includeType: false };
+	}
+	if (h === 'gemini') {
+		return { harness: h, configPath: path.join(rootDir, '.gemini', 'settings.json'), rootKey: 'mcpServers', includeType: false };
+	}
+	if (h === 'copilot') {
+		return {
+			harness: h,
+			configPath: scope === 'user' ? path.join(rootDir, '.copilot', 'mcp-config.json') : path.join(rootDir, '.vscode', 'mcp.json'),
+			rootKey: scope === 'user' ? 'mcpServers' : 'servers',
+			includeType: scope !== 'user',
+		};
+	}
+	return null;
+}
+
+function isPlainObject(v) {
+	return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function mcpStatusTag(h) {
+	const spec = mcpSpecFor(h);
+	if (!spec || !fs.existsSync(spec.configPath)) return '';
+	let raw;
+	try { raw = fs.readFileSync(spec.configPath, 'utf8'); } catch { return '+mcp?'; }
+	try {
+		const data = JSON.parse(raw);
+		if (!isPlainObject(data)) return raw.includes(MCP_SERVER_NAME) ? '+mcp?' : '';
+		if (data[spec.rootKey] !== undefined && !isPlainObject(data[spec.rootKey])) {
+			return raw.includes(MCP_SERVER_NAME) ? '+mcp?' : '';
+		}
+		const entry = data[spec.rootKey]?.[MCP_SERVER_NAME];
+		if (!entry) return '';
+		const validEntry = isPlainObject(entry)
+			&& typeof entry.command === 'string'
+			&& Array.isArray(entry.args)
+			&& entry.args.some((x) => String(x).includes('backlog-mcp.mjs'));
+		return validEntry ? '+mcp' : '+mcp?';
+	} catch {
+		return raw.includes(MCP_SERVER_NAME) ? '+mcp?' : '';
+	}
+}
+
 function inspectHarnessStatus(h) {
 	const base = baseFor(h);
 	const t = path.join(base, 'improvement-cycle');
 	const cg = path.join(base, 'cyclegoal');
 	const gTag = guardStatusTag(h);
+	const mTag = mcpStatusTag(h);
 	const hasCg = existsPath(path.join(cg, 'SKILL.md'));
 	let label = 'not installed';
-	let healthy = gTag !== '+guard?';
+	let healthy = gTag !== '+guard?' && mTag !== '+mcp?';
 	if (existsPath(t)) {
 		if (isOwned(t, 'improvement-cycle')) {
 			const mode = isLink(t) ? 'linked' : 'installed';
 			const extras = [];
 			if (hasCg) extras.push('+cyclegoal');
 			if (gTag) extras.push(gTag);
+			if (mTag) extras.push(mTag);
 			label = extras.length ? `${mode} (${extras.join(', ')})` : mode;
 		} else if (isLink(t) && !fs.existsSync(t)) {
 			let linkTarget = '';
@@ -283,10 +341,10 @@ function inspectHarnessStatus(h) {
 			label = 'foreign (not improvement-cycle)';
 			healthy = false;
 		}
-	} else if (gTag) {
-		label = `not installed (${gTag})`;
+	} else if (gTag || mTag) {
+		label = `not installed (${[gTag, mTag].filter(Boolean).join(', ')})`;
 	}
-	return { harness: h, target: t, status: label, healthy, cyclegoal: hasCg, guardStatus: gTag };
+	return { harness: h, target: t, status: label, healthy, cyclegoal: hasCg, guardStatus: gTag, mcpStatus: mTag };
 }
 
 function runDoctor() {
@@ -313,16 +371,20 @@ function runDoctor() {
 	};
 
 	const harnesses = names.map(inspectHarnessStatus);
-	const mcpScript = path.join(repoRoot, 'scripts', 'backlog-mcp.mjs');
+	const mcpScript = srcMcpServer;
 	const scriptCheck = checkStateReadable(mcpScript);
 	const stateDir = path.join(seenProject ? path.resolve(project) : process.cwd(), 'docs', 'improvement');
 	const backlogCheck = checkStateReadable(path.join(stateDir, 'BACKLOG.md'));
 	const goalsCheck = checkStateReadable(path.join(stateDir, 'GOALS.md'));
 	const stateInitialized = existsPath(stateDir);
+	const mcpStatuses = [...MCP_HARNESSES].map((h) => [h, mcpStatusTag(h)]);
+	const registeredHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp').map(([h]) => h);
+	const invalidMcpHarnesses = mcpStatuses.filter(([, tag]) => tag === '+mcp?').map(([h]) => h);
 	const ok = nodeOk
 		&& gitOk
 		&& scriptCheck.readable
 		&& !harnesses.some((x) => !x.healthy)
+		&& invalidMcpHarnesses.length === 0
 		&& (!backlogCheck.exists || backlogCheck.readable)
 		&& (!goalsCheck.exists || goalsCheck.readable);
 
@@ -345,6 +407,7 @@ function runDoctor() {
 			backlogReadable: backlogCheck.readable,
 			goalsExists: goalsCheck.exists,
 			goalsReadable: goalsCheck.readable,
+			registeredHarnesses,
 		},
 	};
 
@@ -357,9 +420,10 @@ function runDoctor() {
 		const stateSummary = !stateInitialized
 			? 'not initialized'
 			: `ready (BACKLOG=${backlogCheck.exists ? (backlogCheck.readable ? 'ok' : 'unreadable') : 'missing'}, GOALS=${goalsCheck.exists ? (goalsCheck.readable ? 'ok' : 'unreadable') : 'missing'})`;
+		const regSummary = registeredHarnesses.length ? registeredHarnesses.join(',') : 'none';
 		console.log(`prereqs: node=${nodeOk ? 'ok' : 'fail'} (${process.versions.node}), git=${gitOk ? 'ok' : 'missing'}${gitVersion ? ` (${gitVersion})` : ''}, sh=${shDiag.status}${shOnPath ? '' : ' (optional; audit-guard.sh disabled)'}`);
 		console.log(`harnesses (${scope}): ${hSummary}`);
-		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}`);
+		console.log(`mcp: script=${report.mcp.scriptExists ? 'ok' : 'missing'} (${mcpScript}), state=${stateSummary}, registered=${regSummary}`);
 		console.log(ok ? 'doctor: ok' : 'doctor: issues found');
 	}
 	process.exit(ok ? 0 : 1);
@@ -492,6 +556,59 @@ function applyGuardConfig(spec, action) {
 	console.log(`${guardLinked ? 'linked' : 'installed'} guard (${spec.harness}) -> ${spec.configPath}`);
 }
 
+function readMcpConfigOrExit(spec) {
+	try {
+		const data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+		if (!isPlainObject(data)) throw new Error('root must be object');
+		if (data[spec.rootKey] !== undefined && !isPlainObject(data[spec.rootKey])) {
+			throw new Error(`${spec.rootKey} must be object`);
+		}
+		return data;
+	} catch (e) {
+		process.stderr.write(`error: cannot parse existing MCP config ${spec.configPath} (${e.message}); refusing to overwrite\n`);
+		process.exit(1);
+	}
+}
+
+function buildMcpEntry(spec) {
+	const entry = {
+		...(spec.includeType ? { type: 'stdio' } : {}),
+		command: 'node',
+		args: [srcMcpServer],
+	};
+	if (scope === 'project') {
+		entry.env = { IC_STATE_DIR: path.join(path.resolve(project), 'docs', 'improvement') };
+	}
+	return entry;
+}
+
+function applyMcpConfig(spec, action) {
+	let data = {};
+	if (fs.existsSync(spec.configPath)) {
+		data = readMcpConfigOrExit(spec);
+	} else if (action === 'remove') {
+		console.log(`mcp not configured: ${spec.configPath}`);
+		return;
+	}
+	if (!isPlainObject(data[spec.rootKey])) data[spec.rootKey] = {};
+
+	if (action === 'remove') {
+		if (!Object.hasOwn(data[spec.rootKey], MCP_SERVER_NAME)) {
+			console.log(`mcp not configured: ${spec.configPath}`);
+			return;
+		}
+		delete data[spec.rootKey][MCP_SERVER_NAME];
+		writeJsonAtomic(spec.configPath, data);
+		console.log(`removed mcp (${spec.harness}) from ${spec.configPath}`);
+		return;
+	}
+
+	data[spec.rootKey][MCP_SERVER_NAME] = buildMcpEntry(spec);
+	fs.mkdirSync(path.dirname(spec.configPath), { recursive: true });
+	writeJsonAtomic(spec.configPath, data);
+	console.log(`configured mcp (${spec.harness}) -> ${spec.configPath}`);
+}
+
 const activeTargetSet = new Set(activeTargets);
 const guardSpecs = names
 	.map((h) => {
@@ -503,6 +620,21 @@ const guardSpecs = names
 			: updateOnly
 				? ((withGuard && activeTargetSet.has(skillTarget)) || existsPath(spec.scriptPath))
 				: withGuard;
+		return wanted ? spec : null;
+	})
+	.filter(Boolean);
+
+const mcpSpecs = names
+	.map((h) => {
+		const spec = mcpSpecFor(h);
+		if (!spec) return null;
+		const skillTarget = path.join(baseFor(h), 'improvement-cycle');
+		const existingRegistered = fs.existsSync(spec.configPath) && mcpStatusTag(h) !== '';
+		const wanted = remove
+			? (withMcp || existingRegistered)
+			: updateOnly
+				? ((withMcp && activeTargetSet.has(skillTarget)) || existingRegistered)
+				: withMcp;
 		return wanted ? spec : null;
 	})
 	.filter(Boolean);
@@ -524,6 +656,9 @@ if (dry) {
 	}
 	for (const gs of guardSpecs) {
 		console.log(`dry run: would ${remove ? 'remove' : 'configure'} guard (${gs.harness}) at ${gs.configPath}`);
+	}
+	for (const ms of mcpSpecs) {
+		console.log(`dry run: would ${remove ? 'remove' : 'configure'} mcp (${ms.harness}) at ${ms.configPath}`);
 	}
 	process.exit(0);
 }
@@ -552,6 +687,9 @@ if (remove) {
 	for (const gs of guardSpecs) {
 		if (fs.existsSync(gs.configPath)) readGuardConfigOrExit(gs.configPath);
 	}
+	for (const ms of mcpSpecs) {
+		if (fs.existsSync(ms.configPath)) readMcpConfigOrExit(ms);
+	}
 	let rmCount = 0;
 	for (const t of activeTargets) {
 		if (existsPath(t)) rmCount++;
@@ -559,6 +697,9 @@ if (remove) {
 	}
 	for (const gs of guardSpecs) {
 		if (existsPath(gs.scriptPath)) rmCount++;
+	}
+	for (const ms of mcpSpecs) {
+		if (fs.existsSync(ms.configPath) && mcpStatusTag(ms.harness)) rmCount++;
 	}
 	if (rmCount > 0 && !yes) {
 		process.stderr.write(`remove ${rmCount} installed target(s)? [y/N] `);
@@ -578,12 +719,16 @@ if (remove) {
 		}
 	}
 	for (const gs of guardSpecs) applyGuardConfig(gs, 'remove');
+	for (const ms of mcpSpecs) applyMcpConfig(ms, 'remove');
 	process.exit(0);
 }
 
 checkOwned('replace');
 for (const gs of guardSpecs) {
 	if (fs.existsSync(gs.configPath)) readGuardConfigOrExit(gs.configPath);
+}
+for (const ms of mcpSpecs) {
+	if (fs.existsSync(ms.configPath)) readMcpConfigOrExit(ms);
 }
 
 function installOne(from, dest) {
@@ -634,6 +779,7 @@ for (const t of activeTargets) {
 	}
 }
 for (const gs of guardSpecs) applyGuardConfig(gs, 'install');
+for (const ms of mcpSpecs) applyMcpConfig(ms, 'install');
 
 if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 'claude')) {
 	const claudePlugins = path.join(getHome(), '.claude', 'plugins');
@@ -642,7 +788,7 @@ if (scope === 'user' && (harness === 'all' || harness === 'auto' || harness === 
 	}
 }
 
-if (activeTargets.length === 0 && guardSpecs.length === 0) {
+if (activeTargets.length === 0 && guardSpecs.length === 0 && mcpSpecs.length === 0) {
 	console.log('nothing updated (no existing installs found; run without --update to install)');
 } else {
 	console.log("next: restart your harness (if needed) and say 'improve this project' or 'show backlog'");

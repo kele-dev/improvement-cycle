@@ -43,7 +43,7 @@ node scripts/install.mjs auto --user --update --link
 
 ## Other harnesses
 
-Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash (or on any OS when using `--with-guard` to merge cross-harness `audit-guard.mjs` hooks for Cursor, Gemini CLI, Copilot, and Codex), run the native Node 18+ installer `node scripts/install.mjs`.
+Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash (or on any OS when using `--with-guard` for Cursor, Gemini CLI, Copilot, and Codex or opt-in `--with-mcp` for Claude, Cursor, Gemini CLI, and Copilot/VS Code), run the native Node 18+ installer `node scripts/install.mjs`.
 
 "Group (a)" in the table below is the high-risk audit group (Security + Stability + Observability & ops), which runs in a read-only subagent when supported and inline otherwise.
 
@@ -173,6 +173,8 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
 ```
+
+Or opt in per harness with `node scripts/install.mjs <claude|cursor|gemini|copilot> --project <repo> --with-mcp` (and check registration via `node scripts/install.mjs --doctor`).
 
 It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+. Node 18 is the tested compatibility floor (CI runs it on Linux, macOS and Windows), even though upstream Node 18 is end of life.
 
