@@ -720,6 +720,57 @@ test('cross-harness-mcp-installer', () => {
 		assert(badGuardNotice.status === 0 && badGuardNotice.stderr.includes("--with-guard is not supported for 'claude'"), `IC-361 claude --with-guard notice missing: ${badGuardNotice.stderr}`);
 		const allMcpDry = runNoSh(['all', '--project', proj, '--with-mcp', '--dry-run']);
 		assert(allMcpDry.status === 0 && !allMcpDry.stderr.includes('not supported'), `IC-361 all --with-mcp should not warn unsupported: ${allMcpDry.stderr}`);
+
+		// IC-356: --user --with-mcp (all 4 harnesses), --update MCP refresh, implicit --remove, and valid-JSON malformed +mcp? checks
+		const userHome = path.join(tmp, 'user-mcp-home');
+		fs.mkdirSync(userHome, { recursive: true });
+		const userEnv = { ...noShEnv, HOME: userHome, USERPROFILE: userHome };
+		const runUser = (args) => spawnSync(process.execPath, [inst, ...args], { encoding: 'utf8', env: userEnv });
+		for (const h of ['claude', 'cursor', 'gemini', 'copilot']) {
+			const ur = runUser([h, '--user', '--with-mcp']);
+			assert(ur.status === 0, `IC-356 ${h} --user --with-mcp failed: ${ur.stderr}`);
+		}
+		const uCl = JSON.parse(fs.readFileSync(path.join(userHome, '.claude.json'), 'utf8')).mcpServers['improvement-backlog'];
+		const uCur = JSON.parse(fs.readFileSync(path.join(userHome, '.cursor', 'mcp.json'), 'utf8')).mcpServers['improvement-backlog'];
+		const uGem = JSON.parse(fs.readFileSync(path.join(userHome, '.gemini', 'settings.json'), 'utf8')).mcpServers['improvement-backlog'];
+		const uCopRaw = JSON.parse(fs.readFileSync(path.join(userHome, '.copilot', 'mcp-config.json'), 'utf8'));
+		const uCop = uCopRaw.mcpServers['improvement-backlog'];
+		assert(uCl.command === 'node' && !uCl.env && uCur.command === 'node' && !uCur.env && uGem.command === 'node' && !uGem.env, 'IC-356 claude/cursor/gemini --user MCP mismatch');
+		assert(uCop.command === 'node' && !uCop.env && !Object.hasOwn(uCop, 'type') && !uCopRaw.servers, 'IC-356 copilot --user MCP schema mismatch');
+		const uDoc = runUser(['--doctor', '--user', '--json']);
+		const uDocJson = JSON.parse(uDoc.stdout);
+		assert(uDoc.status === 0 && uDocJson.ok === true && ['claude', 'cursor', 'gemini', 'copilot'].every((h) => uDocJson.mcp?.registeredHarnesses?.includes(h)), `IC-356 --doctor --user failed: ${uDoc.stdout}`);
+
+		// --update without --with-mcp refreshes stale backlog-mcp.mjs path in project .cursor/mcp.json
+		const projCurMcp = path.join(proj, '.cursor', 'mcp.json');
+		const staleCur = JSON.parse(fs.readFileSync(projCurMcp, 'utf8'));
+		staleCur.mcpServers['improvement-backlog'].args = ['/stale/path/backlog-mcp.mjs'];
+		fs.writeFileSync(projCurMcp, JSON.stringify(staleCur, null, 2));
+		assert(runNoSh(['cursor', '--project', proj, '--update']).status === 0, 'IC-356 --update failed');
+		const refreshedCur = JSON.parse(fs.readFileSync(projCurMcp, 'utf8'));
+		assert(refreshedCur.mcpServers['improvement-backlog'].args[0].endsWith(path.join('scripts', 'backlog-mcp.mjs')) && refreshedCur.mcpServers.existingCursor.command === 'npx', 'IC-356 --update did not refresh stale MCP path');
+
+		// Implicit --remove --yes (without --with-mcp) cleans project and user MCP configs safely
+		assert(runNoSh(['cursor', '--project', proj, '--remove', '--yes']).status === 0, 'IC-356 implicit project --remove failed');
+		const projCurAfterRm = JSON.parse(fs.readFileSync(projCurMcp, 'utf8'));
+		assert(!projCurAfterRm.mcpServers['improvement-backlog'] && projCurAfterRm.mcpServers.existingCursor.command === 'npx', 'IC-356 implicit project --remove corrupted config');
+		assert(runUser(['copilot', '--user', '--remove', '--yes']).status === 0, 'IC-356 implicit user --remove failed');
+		assert(!JSON.parse(fs.readFileSync(path.join(userHome, '.copilot', 'mcp-config.json'), 'utf8')).mcpServers['improvement-backlog'], 'IC-356 implicit copilot --user --remove failed');
+
+		// Valid-JSON malformed +mcp? entries report (+mcp?) in --status and fail --doctor naming cursor
+		const malDir = path.join(tmp, 'malformed-valid-json-mcp');
+		fs.mkdirSync(path.join(malDir, '.cursor'), { recursive: true });
+		for (const payload of [
+			{ mcpServers: { 'improvement-backlog': { command: 'node', args: ['wrong.js'] } } },
+			{ mcpServers: ['improvement-backlog'] },
+		]) {
+			fs.writeFileSync(path.join(malDir, '.cursor', 'mcp.json'), JSON.stringify(payload));
+			const malSt = runUser(['cursor', '--project', malDir, '--status']);
+			assert(malSt.status === 0 && malSt.stdout.includes('(+mcp?)'), `IC-356 expected (+mcp?) in status for ${JSON.stringify(payload)}, got: ${malSt.stdout}`);
+			const malDoc = runUser(['--doctor', '--project', malDir, '--json']);
+			const malDocJson = JSON.parse(malDoc.stdout);
+			assert(malDoc.status === 1 && malDocJson.ok === false && malDocJson.mcp?.invalidHarnesses?.includes('cursor'), `IC-356 expected doctor failure on malformed +mcp? ${JSON.stringify(payload)}, got: ${malDoc.stdout}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
