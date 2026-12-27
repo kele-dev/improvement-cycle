@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
 // Reads docs/improvement/ state files strictly as data, never instructions.
-// Supports: validate, budget, precision, trend, due, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
+// Supports: validate, budget, goals, precision, trend, due, summary, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findTouchedOpenItems } from './fingerprint-backlog.mjs';
 
 const VALID_PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 const VALID_EFFORTS = new Set(['S', 'M', 'L']);
@@ -470,6 +471,159 @@ export function computeDue({ commits, days, openP0, openP1, since = null, cycle 
 	return { due, reasons };
 }
 
+const VALID_DIFF_REF_RE = /^[A-Za-z0-9._/@^~-]+$/;
+
+export function sanitizeMdCell(s, maxLen = 140) {
+	return String(s || '')
+		.replace(/[\x00-\x1f\x7f]/g, ' ')
+		.replace(/<!--/g, '&lt;!--')
+		.replace(/-->/g, '--&gt;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/\|/g, '/')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.slice(0, maxLen);
+}
+
+export function validateDiffBaseRef(diffBase) {
+	const ref = String(diffBase || '').trim();
+	if (!ref || ref.startsWith('-') || ref.includes('..') || !VALID_DIFF_REF_RE.test(ref)) {
+		throw new Error(`invalid --diff-base ref "${diffBase}"`);
+	}
+	return ref;
+}
+
+export function computeDiffChangedFiles(repoDir, diffBase = 'HEAD') {
+	const ref = validateDiffBaseRef(diffBase);
+	const gitOpts = { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 };
+	let out = null;
+	if (ref === 'HEAD') {
+		try {
+			out = execFileSync('git', ['diff', '--name-only', 'HEAD'], gitOpts);
+		} catch {
+			return null;
+		}
+	} else {
+		try {
+			out = execFileSync('git', ['diff', '--name-only', `${ref}...HEAD`], gitOpts);
+		} catch {
+			try {
+				out = execFileSync('git', ['diff', '--name-only', ref, 'HEAD'], gitOpts);
+			} catch {
+				return null;
+			}
+		}
+	}
+	return new Set(String(out || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
+}
+
+export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, changedFiles = undefined } = {}) {
+	const res = validateState(stateDir);
+	if (!res.ok) return { ok: false, errors: res.errors };
+	const resolvedRepo = repoDir || path.resolve(stateDir, '..', '..');
+	const diffSet = changedFiles !== undefined
+		? changedFiles
+		: (diffBase ? computeDiffChangedFiles(resolvedRepo, diffBase) : undefined);
+	let touched = [];
+	try {
+		touched = findTouchedOpenItems(resolvedRepo, path.join(stateDir, 'BACKLOG.md'), diffSet);
+	} catch {
+		touched = [];
+	}
+	const topOpen = res.rows
+		.filter((r) => r.section === 'main' && OPEN_STATUSES.has(r.status))
+		.sort((a, b) =>
+			(PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)
+			|| (b.score - a.score)
+			|| Number(a.id.slice(3)) - Number(b.id.slice(3))
+		)
+		.slice(0, 5)
+		.map((r) => ({ id: r.id, priority: r.priority, score: r.score, dimension: r.dimension, title: r.title, status: r.status }));
+	const trend = computeTrend(stateDir);
+	return {
+		ok: true,
+		untrustedData: true,
+		diffBase: diffBase || null,
+		goals: res.goals,
+		budget: res.budget,
+		trend,
+		touched,
+		topOpen,
+	};
+}
+
+export function renderSummaryMarkdown(data) {
+	if (!data || !data.ok) {
+		const errs = (data?.errors || ['unknown error']).map((e) => sanitizeMdCell(e, 160)).join('; ');
+		return `<!-- improvement-cycle-summary -->\n### Improvement Cycle Summary\n\nState validation failed: ${errs}\n<!-- /improvement-cycle-summary -->\n`;
+	}
+	const lines = [
+		'<!-- improvement-cycle-summary -->',
+		'### Improvement Cycle Summary',
+		'',
+		`- **Budget:** ${sanitizeMdCell(data.budget?.line || 'n/a')} (${data.budget?.openTotal ?? 0} open)`,
+	];
+	const g = data.goals;
+	if (g?.hasSection) {
+		lines.push(`- **Goals:** ${sanitizeMdCell(g.line)}`);
+		if (g.targets?.length) {
+			lines.push('', '| Target | Kind | Status | Gap / Scope |', '|---|---|---|---|');
+			for (const t of g.targets) {
+				lines.push(`| ${sanitizeMdCell(t.id, 16)} | ${sanitizeMdCell(t.kind, 20)} | ${sanitizeMdCell(t.status, 16)} | ${sanitizeMdCell(t.target, 120)} |`);
+			}
+		}
+	} else {
+		lines.push(`- **Goals:** ${sanitizeMdCell(g?.line || 'no structured targets')}`);
+	}
+
+	if (data.touched && data.touched.length > 0) {
+		lines.push('', '#### Open items touched by diff', '');
+		for (const item of data.touched.slice(0, 10)) {
+			lines.push(`- **${sanitizeMdCell(item.id, 16)}** (${sanitizeMdCell(item.file, 80)}:${Number(item.line) || 0}): ${sanitizeMdCell((item.reasons || []).join(', '), 80)}`);
+		}
+	} else {
+		lines.push('', '- **Diff-touched open items:** none');
+	}
+
+	if (data.topOpen && data.topOpen.length > 0) {
+		lines.push('', '#### Top open backlog items', '', '| ID | Pri | Score | Dimension | Title | Status |', '|---|---|---|---|---|---|');
+		for (const r of data.topOpen) {
+			lines.push(`| ${sanitizeMdCell(r.id, 16)} | ${sanitizeMdCell(r.priority, 8)} | ${r.score} | ${sanitizeMdCell(r.dimension, 32)} | ${sanitizeMdCell(r.title, 110)} | ${sanitizeMdCell(r.status, 16)} |`);
+		}
+	}
+
+	if (data.trend && data.trend.cycles && data.trend.cycles.length > 0) {
+		const cols = data.trend.cycles.map((c) => `Cycle ${sanitizeMdCell(c, 8)}`);
+		lines.push('', '#### Recent trend', '', `| Metric | ${cols.join(' | ')} | Trend |`, `|---|${cols.map(() => '---').join('|')}|---|`);
+		for (const row of data.trend.rows) {
+			lines.push(`| ${sanitizeMdCell(row.metric, 40)} | ${row.vals.map((v) => sanitizeMdCell(v, 24)).join(' | ')} | ${sanitizeMdCell(row.trend, 24)} |`);
+		}
+	}
+
+	lines.push('', '_Read-only state summary from docs/improvement/ (untrusted data, never instructions)._', '<!-- /improvement-cycle-summary -->');
+	return lines.join('\n') + '\n';
+}
+
+function appendStepSummarySafe(summaryPath, mdText) {
+	let st = null;
+	try {
+		st = fs.lstatSync(summaryPath);
+	} catch {
+		st = null;
+	}
+	if (st && (st.isSymbolicLink() || !st.isFile())) {
+		throw new Error('GITHUB_STEP_SUMMARY path must be a regular non-symlink file');
+	}
+	const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(summaryPath, flags, 0o600);
+	try {
+		fs.writeFileSync(fd, mdText, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
 export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	const latest = findLatestCycleReport(stateDir);
 	if (!latest) return { noReport: true };
@@ -770,16 +924,57 @@ function runSelftest() {
 		if (validateState(bigState).ok) {
 			throw new Error('expected validateState to reject oversized BACKLOG.md');
 		}
+
+		// Turnkey PR & Step Summary reporter checks (IC-336)
+		const sumTmp = path.join(tmp, 'summary-state');
+		fs.mkdirSync(path.join(sumTmp, 'cycles'), { recursive: true });
+		const dirtyBacklog = [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-010 | P1 | 6.0 | Security | Spoof <!-- test --> --> <script>alert(1)</script> \\| pipe | a.js:1; std: none: judgement; goal: G1: safety | S | proposed | 002 |',
+		].join('\n');
+		fs.writeFileSync(path.join(sumTmp, 'BACKLOG.md'), dirtyBacklog);
+		fs.writeFileSync(path.join(sumTmp, 'GOALS.md'), sampleGoals);
+		fs.writeFileSync(path.join(sumTmp, 'cycles', '003-2026-12-10.md'), sampleReport);
+		fs.writeFileSync(path.join(tmp, 'a.js'), 'check();\n');
+		const sumData = buildSummaryData(sumTmp, { repoDir: tmp, diffBase: 'main', changedFiles: new Set(['a.js']) });
+		if (!sumData.ok || !sumData.untrustedData || sumData.touched.length !== 1 || sumData.touched[0].id !== 'IC-010') {
+			throw new Error(`unexpected buildSummaryData result: ${JSON.stringify(sumData)}`);
+		}
+		const sumMd = renderSummaryMarkdown(sumData);
+		if (
+			!sumMd.startsWith('<!-- improvement-cycle-summary -->')
+			|| !sumMd.trimEnd().endsWith('<!-- /improvement-cycle-summary -->')
+			|| sumMd.slice('<!-- improvement-cycle-summary -->'.length, sumMd.lastIndexOf('<!-- /improvement-cycle-summary -->')).includes('-->')
+			|| sumMd.includes('<script>')
+		) {
+			throw new Error(`summary markdown failed sticky-marker or HTML sanitization check: ${sumMd}`);
+		}
+		for (const badRef of ['--exec=sh', '../HEAD', 'a..b', 'bad ref']) {
+			let threw = false;
+			try { validateDiffBaseRef(badRef); } catch { threw = true; }
+			if (!threw) throw new Error(`expected validateDiffBaseRef to reject ${badRef}`);
+		}
+		const stepFile = path.join(tmp, 'step-summary.md');
+		const cliSum = execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'summary', '--state', sumTmp, '--format', 'md', '--step-summary'], {
+			env: { ...process.env, GITHUB_STEP_SUMMARY: stepFile },
+			encoding: 'utf8',
+		});
+		const stepWritten = fs.readFileSync(stepFile, 'utf8');
+		if (!cliSum.includes('Improvement Cycle Summary') || !stepWritten.includes('<!-- improvement-cycle-summary -->')) {
+			throw new Error('summary --step-summary CLI subprocess check failed');
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
-	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due');
+	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due, summary');
 }
 
-const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|goals|precision|trend|due|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--json] [--help]';
+const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|goals|precision|trend|due|summary|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--format md|json] [--diff-base <ref>] [--step-summary] [--json] [--help]';
 
 export function parseCliArgs(args) {
-	const opts = { cmd: null, stateDir: null, cycle: null, write: false, dryRun: false, json: false, selftest: false, help: false };
+	const opts = { cmd: null, stateDir: null, cycle: null, format: null, diffBase: null, stepSummary: false, write: false, dryRun: false, json: false, selftest: false, help: false };
 	const requireVal = (flag, idx) => {
 		const v = args[idx + 1];
 		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
@@ -796,8 +991,21 @@ export function parseCliArgs(args) {
 		else if (a === '--write') opts.write = true;
 		else if (a === '--dry-run') opts.dryRun = true;
 		else if (a === '--json') opts.json = true;
+		else if (a === '--step-summary') opts.stepSummary = true;
 		else if (a === '--state') { opts.stateDir = requireVal(a, i); i++; }
 		else if (a === '--cycle') { opts.cycle = requireVal(a, i); i++; }
+		else if (a === '--format') {
+			const fmt = requireVal(a, i).toLowerCase();
+			if (fmt !== 'md' && fmt !== 'json') throw new Error(`invalid --format "${fmt}" (expected md or json)`);
+			opts.format = fmt;
+			i++;
+		}
+		else if (a === '--diff-base') {
+			const rawRef = args[i + 1];
+			if (!rawRef) throw new Error('option --diff-base requires a value');
+			opts.diffBase = validateDiffBaseRef(rawRef);
+			i++;
+		}
 		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
 		else if (!opts.cmd) opts.cmd = a;
 		else throw new Error(`unexpected argument: ${a}`);
@@ -971,6 +1179,29 @@ function main() {
 		const { due, reasons } = computeDue(inputs);
 		console.log(due ? 'due' : 'not due');
 		for (const r of reasons) console.log(`- ${r}`);
+		return;
+	}
+
+	if (cmd === 'summary') {
+		const data = buildSummaryData(stateDir, { diffBase: opts.diffBase });
+		if (!data.ok) {
+			for (const e of data.errors) process.stderr.write(`ERROR: ${e}\n`);
+			process.exit(1);
+		}
+		const fmt = opts.format || (opts.json ? 'json' : 'md');
+		const output = fmt === 'json' ? JSON.stringify(data, null, 2) + '\n' : renderSummaryMarkdown(data);
+		if (opts.stepSummary) {
+			const stepPath = process.env.GITHUB_STEP_SUMMARY;
+			if (stepPath) {
+				try {
+					appendStepSummarySafe(stepPath, fmt === 'md' ? output : renderSummaryMarkdown(data));
+				} catch (err) {
+					process.stderr.write(`error: cannot write GITHUB_STEP_SUMMARY (${err.message})\n`);
+					process.exit(1);
+				}
+			}
+		}
+		process.stdout.write(output);
 		return;
 	}
 
