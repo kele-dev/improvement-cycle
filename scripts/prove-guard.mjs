@@ -150,6 +150,13 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 	if (parentCheck.status !== 0) {
 		return { ok: false, verdict: 'no-parent-commit', preExit: null, postExit: null };
 	}
+	// Reject lexically invalid overlay paths before creating disposable git worktrees.
+	for (const rel of overlays) {
+		const norm = String(rel || '').replace(/\\/g, '/');
+		if (!norm || path.isAbsolute(norm) || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) {
+			return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+		}
+	}
 
 	const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-guard-'));
 	const preDir = path.join(tmpRoot, 'pre');
@@ -636,9 +643,9 @@ function runSelftest() {
 			fs.writeFileSync(repNoScopePath, [
 				'## Results per item',
 				'### IC-001 Missing scope',
-				`- Commit: \`${head}\``,
+				`- Commit: \`${head2Amended}\``,
 				scopeLine,
-				"- Guard: `git grep -qF 'safe = true' app.mjs`",
+				'- Guard: `node test-guard.mjs`',
 				'- Status: done',
 			].filter(Boolean).join('\n'));
 			const repNoScope = verifyCycleReport({ repoDir: tmp, reportPath: repNoScopePath });
@@ -720,13 +727,22 @@ function runSelftest() {
 		}
 
 		const selfPath = fileURLToPath(import.meta.url);
-		const cliPass = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', backlogFile, '--format', 'md'], { cwd: tmp, encoding: 'utf8' });
+		const repCliPassPath = path.join(stateDir, 'cli-pass.md');
+		fs.writeFileSync(repCliPassPath, [
+			'## Results per item',
+			'### IC-002 CLI pass',
+			`- Commit: \`${head2Amended}\``,
+			'- Scope: `other.mjs`, `test-guard.mjs`',
+			'- Guard: `node test-guard.mjs`',
+			'- Status: done',
+		].join('\n'));
+		const cliPass = spawnSync(process.execPath, [selfPath, '--from-report', repCliPassPath, '--backlog', backlogFile, '--format', 'md'], { cwd: tmp, encoding: 'utf8' });
 		if (cliPass.status !== 0 || !cliPass.stdout.includes('Result: PASS')) {
 			throw new Error(`expected CLI PASS for --from-report, got status=${cliPass.status} stdout=${cliPass.stdout} stderr=${cliPass.stderr}`);
 		}
-		const cliOos = spawnSync(process.execPath, [selfPath, '--from-report', repOosPath], { cwd: tmp, encoding: 'utf8' });
+		const cliOos = spawnSync(process.execPath, [selfPath, '--from-report', repNoCommitPath], { cwd: tmp, encoding: 'utf8' });
 		if (cliOos.status !== 1) {
-			throw new Error(`expected CLI exit 1 for out-of-scope report, got ${cliOos.status}`);
+			throw new Error(`expected CLI exit 1 for failing report, got ${cliOos.status}`);
 		}
 		const cliMissBl = spawnSync(process.execPath, [selfPath, '--from-report', reportOkPath, '--backlog', path.join(tmp, 'missing-bl.md')], { cwd: tmp, encoding: 'utf8' });
 		if (cliMissBl.status !== 1 || !cliMissBl.stderr.includes('error:')) {
