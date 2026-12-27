@@ -284,6 +284,26 @@ test('installer-doctor-cross-os', () => {
 		for (const kw of ['node', 'git', 'sh', 'mcp', 'doctor: ok']) {
 			assert(textRes.stdout.includes(kw), `--doctor text missing "${kw}": ${textRes.stdout}`);
 		}
+
+		// IC-350: auto --doctor defaults to user scope, and --doctor --project detects project installs/broken guards without HOME/PATH
+		const autoUserDoc = spawnSync(process.execPath, [instScript, 'auto', '--doctor', '--json'], { encoding: 'utf8', env: docEnv });
+		assert(autoUserDoc.status === 0 && JSON.parse(autoUserDoc.stdout).scope === 'user', `expected auto --doctor to default to user scope, got: ${autoUserDoc.stdout} ${autoUserDoc.stderr}`);
+
+		const emptyEnv = { ...process.env, HOME: path.join(tmp, 'empty-home'), USERPROFILE: path.join(tmp, 'empty-home'), PATH: noShPath };
+		const projForeign = path.join(tmp, 'proj-foreign');
+		const foreignSkill = path.join(projForeign, '.agents', 'skills', 'improvement-cycle');
+		fs.mkdirSync(foreignSkill, { recursive: true });
+		fs.writeFileSync(path.join(foreignSkill, 'SKILL.md'), '---\nname: other-skill\n---\n');
+		const pfRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projForeign, '--json'], { encoding: 'utf8', env: emptyEnv });
+		const pfJson = JSON.parse(pfRes.stdout);
+		assert(pfRes.status === 1 && pfJson.ok === false && pfJson.harnesses.some((h) => h.harness === '.agents' && h.healthy === false), `expected foreign .agents detection, got: ${pfRes.stdout}`);
+
+		const projBrk = path.join(tmp, 'proj-broken-guard');
+		fs.mkdirSync(path.join(projBrk, '.cursor', 'hooks'), { recursive: true });
+		fs.writeFileSync(path.join(projBrk, '.cursor', 'hooks', 'improvement-cycle-audit-guard.mjs'), '// orphan\n');
+		const pbRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projBrk, '--json'], { encoding: 'utf8', env: emptyEnv });
+		const pbJson = JSON.parse(pbRes.stdout);
+		assert(pbRes.status === 1 && pbJson.ok === false && pbJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `expected broken project guard detection, got: ${pbRes.stdout}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
