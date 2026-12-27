@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { lintSkillDir } from '../scripts/lint-skill.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +42,22 @@ async function testAsync(name, fn) {
 function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
 }
+
+// Start async utility script selftests early so they overlap with synchronous tests 1-7 (IC-365).
+const utilitySelftestCases = [
+	['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+	['hooks/next-step.mjs', 'next-step selftest OK'],
+	['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
+	['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
+	['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
+	['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
+	['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
+];
+const utilitySelftestsPromise = Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
+	const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
+	assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
+}));
+utilitySelftestsPromise.catch(() => {});
 
 // 1. Progressive disclosure & prompt-budget contract
 test('progressive-disclosure-budget', () => {
@@ -315,7 +332,7 @@ test('installer-doctor-cross-os', () => {
 		} else {
 			const fakeBin = path.join(tmp, 'bin');
 			fs.mkdirSync(fakeBin, { recursive: true });
-			for (const cmd of ['git', 'which']) {
+			for (const cmd of ['git']) {
 				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
 				fs.symlinkSync(found, path.join(fakeBin, cmd));
 			}
@@ -356,6 +373,38 @@ test('installer-doctor-cross-os', () => {
 		const pbRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projBrk, '--json'], { encoding: 'utf8', env: emptyEnv });
 		const pbJson = JSON.parse(pbRes.stdout);
 		assert(pbRes.status === 1 && pbJson.ok === false && pbJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `expected broken project guard detection, got: ${pbRes.stdout}`);
+
+		// IC-369: corrupt guard JSON mentioning our guard (without script file) and dangling guard symlink report +guard?
+		const projCorruptGuard = path.join(tmp, 'proj-corrupt-guard');
+		fs.mkdirSync(path.join(projCorruptGuard, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(projCorruptGuard, '.cursor', 'hooks.json'), '{ "hooks": "improvement-cycle-audit-guard.mjs"');
+		const pcRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projCorruptGuard, '--json'], { encoding: 'utf8', env: emptyEnv });
+		const pcJson = JSON.parse(pcRes.stdout);
+		assert(pcRes.status === 1 && pcJson.ok === false && pcJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `IC-369 expected corrupt guard JSON +guard?, got: ${pcRes.stdout}`);
+
+		const projDangle = path.join(tmp, 'proj-dangle-guard');
+		const dangleHooksDir = path.join(projDangle, '.cursor', 'hooks');
+		const dangleTarget = path.join(tmp, 'deleted-guard-target.mjs');
+		const dangleLink = path.join(dangleHooksDir, 'improvement-cycle-audit-guard.mjs');
+		fs.mkdirSync(dangleHooksDir, { recursive: true });
+		fs.writeFileSync(dangleTarget, '// temp target\n');
+		let dangleCreated = false;
+		try {
+			fs.symlinkSync(dangleTarget, dangleLink, 'file');
+			dangleCreated = true;
+		} catch {
+			// Restricted Windows accounts without symlink privilege skip this branch
+		}
+		if (dangleCreated) {
+			fs.rmSync(dangleTarget, { force: true });
+			fs.writeFileSync(
+				path.join(projDangle, '.cursor', 'hooks.json'),
+				JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: `node "${dangleLink}"` }] } }),
+			);
+			const pdRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projDangle, '--json'], { encoding: 'utf8', env: emptyEnv });
+			const pdJson = JSON.parse(pdRes.stdout);
+			assert(pdRes.status === 1 && pdJson.ok === false && pdJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `IC-369 expected dangling guard symlink +guard?, got: ${pdRes.stdout}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -428,8 +477,10 @@ test('backlog-mcp-tools-contract', () => {
 
 // 6. Skill-smell & per-phase context-budget contract (IC-239)
 test('skill-smell-and-context-budget', () => {
-	const lintOut = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'lint-skill.mjs'), '--selftest'], { encoding: 'utf8' });
-	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
+	const mainLint = lintSkillDir(path.join(repoRoot, 'skills', 'improvement-cycle'));
+	const cgLint = lintSkillDir(path.join(repoRoot, 'skills', 'cyclegoal'));
+	assert(mainLint.ok && mainLint.warnings.length === 0, `improvement-cycle lint issues: ${JSON.stringify(mainLint)}`);
+	assert(cgLint.ok && cgLint.warnings.length === 0, `cyclegoal lint issues: ${JSON.stringify(cgLint)}`);
 });
 
 // 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)
@@ -549,19 +600,7 @@ test('cross-harness-guard-installer', () => {
 
 // 8. Utility script selftest suite (IC-245)
 await testAsync('utility-script-selftests', async () => {
-	const cases = [
-		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
-		['hooks/next-step.mjs', 'next-step selftest OK'],
-		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
-		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
-		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
-		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
-		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
-	];
-	await Promise.all(cases.map(async ([rel, expected]) => {
-		const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
-		assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
-	}));
+	await utilitySelftestsPromise;
 });
 
 // 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
@@ -649,7 +688,7 @@ test('cross-harness-mcp-installer', () => {
 		} else {
 			const fakeBin = path.join(tmp, 'bin');
 			fs.mkdirSync(fakeBin, { recursive: true });
-			for (const cmd of ['git', 'which']) {
+			for (const cmd of ['git']) {
 				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
 				fs.symlinkSync(found, path.join(fakeBin, cmd));
 			}

@@ -3,12 +3,41 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const SERVER_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "backlog-mcp.mjs");
 
-export function runBacklogMcpSelftest({
+function runServerAsync(input, env, extraOpts = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [SERVER_PATH], { env, ...extraOpts });
+    const outChunks = [];
+    const errChunks = [];
+    let settled = false;
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        stdout: Buffer.concat(outChunks).toString("utf8"),
+        stderr: Buffer.concat(errChunks).toString("utf8"),
+        status,
+      });
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(null);
+    }, 20000);
+    child.stdout.on("data", (d) => outChunks.push(d));
+    child.stderr.on("data", (d) => errChunks.push(d));
+    child.on("error", () => finish(null));
+    child.on("close", (code) => finish(code));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+}
+
+export async function runBacklogMcpSelftest({
   parseBacklog,
   openItems,
   loadRows,
@@ -93,13 +122,7 @@ export function runBacklogMcpSelftest({
     JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "nope" } }),
     JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list" }),
   ].join("\n") + "\n";
-  const p = spawnSync(process.execPath, [SERVER_PATH], { input: feed, encoding: "utf8", timeout: 20000 });
-  let out = [];
-  try { out = (p.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
-  const errOk = bad.every((b) => b.error?.code === -32600)
-    && out.length === 5 && out[0].error?.code === -32600 && out[0].id === null && out[1].error?.code === -32700
-    && out[2].error?.code === -32601 && Boolean(out[3].error || out[3].result?.isError)
-    && out[4].result?.tools?.[0]?.name === "list_open_items";
+  const feedPromise = runServerAsync(feed, process.env);
   const init = handle({ jsonrpc: "2.0", id: 3, method: "initialize", params: { protocolVersion: "evil-x" } });
   const badPri = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P9" } } }, () => all);
   const protoPri = handle({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "toString" } } }, () => all);
@@ -117,9 +140,7 @@ export function runBacklogMcpSelftest({
     && hasMsg(msgOf(mk("EIO")), "cannot read BACKLOG.md")
     && hasMsg(msgOf(mk(null, "file too large")), "cannot read BACKLOG.md (file too large");
   const longIn = "x".repeat(MAX_LINE + 10) + "\n" + JSON.stringify({ jsonrpc: "2.0", id: 12, method: "ping" }) + "\n";
-  const lp = spawnSync(process.execPath, [SERVER_PATH], { input: longIn, encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 });
-  let lo = [];
-  try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
+  const longPromise = runServerAsync(longIn, process.env);
   const seenLines = [];
   let tooLongCount = 0;
   const lpStream = createLineProcessor((l) => seenLines.push(l), () => { tooLongCount++; }, 20);
@@ -133,13 +154,14 @@ export function runBacklogMcpSelftest({
   lpStream.end();
   const streamCapOk = beforeOverflow && onOverflowPreNewline && tooLongCount === 1
     && seenLines.length === 1 && seenLines[0] === "{}";
-  const longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined && streamCapOk;
   const lim = (v) => handle({ jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "list_open_items", arguments: { limit: v } } }, () => all);
   const limOk = [0, -5, 51, "x", 1.5, null].every((v) => lim(v).error?.code === -32602)
     && JSON.parse(lim(undefined).result.content[0].text).length === 2
     && JSON.parse(lim(1).result.content[0].text).length === 1 && JSON.parse(lim(10).result.content[0].text).length === 2;
   const tmp = mkdtempSync(join(tmpdir(), "bmcp-"));
   let real = false;
+  let errOk = false;
+  let longOk = false;
   const prevDir = process.env.IC_STATE_DIR;
   try {
     process.env.IC_STATE_DIR = tmp;
@@ -150,30 +172,68 @@ export function runBacklogMcpSelftest({
     const r3 = loadRows();
     writeFileSync(join(tmp, "BACKLOG.md"), sample);
     const rowsOk = r1.length === 3 && r1 === r2 && r3 !== r1 && r3.length === 4;
+
     const callIn = JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_open_items", arguments: {} } }) + "\n";
-    const run = () => {
-      const q = spawnSync(process.execPath, [SERVER_PATH], { input: callIn, encoding: "utf8", timeout: 20000, env: { ...process.env, IC_STATE_DIR: process.env.IC_STATE_DIR } });
-      try { return JSON.parse((q.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { return null; }
+    const parseFirstResult = (proc) => {
+      try { return JSON.parse((proc.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { return null; }
     };
-    const okRes = run();
-    const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
+
     const e2eStateDir = join(tmp, "e2e", "docs", "improvement");
     mkdirSync(join(e2eStateDir, "cycles"), { recursive: true });
     writeFileSync(join(e2eStateDir, "BACKLOG.md"), sample);
     writeFileSync(join(e2eStateDir, "GOALS.md"), "# Project goals\n## Targets\n| ID | Target | Kind | Verify / Signal | Status | Evidence |\n|---|---|---|---|---|---|\n| G1 | Tests pass | quality | npm test | met | ok |\n| G2 | Search API | capability | curl /search | unmet | pending |\n");
     writeFileSync(join(e2eStateDir, "cycles", "001-2020-01-01.md"), "# Improvement Cycle 001\n");
-    const e2eCall = spawnSync(
-      process.execPath,
-      [SERVER_PATH],
-      {
-        input: JSON.stringify({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "next_steps", arguments: {} } }) + "\n",
-        encoding: "utf8",
-        timeout: 20000,
-        env: { ...process.env, IC_STATE_DIR: e2eStateDir },
-      },
-    );
-    let e2eRes = null;
-    try { e2eRes = JSON.parse((e2eCall.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { /* leave null */ }
+    const e2eCombinedIn = [
+      JSON.stringify({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "next_steps", arguments: {} } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 252, method: "resources/read", params: { uri: "improvement://latest-cycle" } }),
+    ].join("\n") + "\n";
+
+    const dueStateDir = join(tmp, "due-state");
+    mkdirSync(join(dueStateDir, "cycles", "001-2026-12-01.md"), { recursive: true });
+    writeFileSync(join(dueStateDir, "BACKLOG.md"), sample);
+    writeFileSync(join(dueStateDir, "GOALS.md"), "# Project goals\n- Status: confirmed\n## Targets\n| G1 | Bad | badkind | sig | bogus | ev |\n");
+
+    const bigStateDir = join(tmp, "big-state");
+    mkdirSync(bigStateDir, { recursive: true });
+    writeFileSync(join(bigStateDir, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
+
+    const dirState = join(tmp, "dir-state");
+    mkdirSync(join(dirState, "BACKLOG.md"), { recursive: true });
+
+    const cycRes = handle({ jsonrpc: "2.0", id: 251, method: "resources/read", params: { uri: "improvement://latest-cycle" } });
+    const cycMissOk = cycRes.error?.code === -32603
+      && cycRes.error.message.includes("latest cycle report")
+      && !cycRes.error.message.includes(tmp);
+
+    const [p, lp, okCall, e2eCall, dueErrCall, bigCall, dirCall, missCall] = await Promise.all([
+      feedPromise,
+      longPromise,
+      runServerAsync(callIn, { ...process.env, IC_STATE_DIR: tmp }),
+      runServerAsync(e2eCombinedIn, { ...process.env, IC_STATE_DIR: e2eStateDir }),
+      runServerAsync(JSON.stringify({ jsonrpc: "2.0", id: 29, method: "tools/call", params: { name: "next_steps", arguments: {} } }) + "\n", { ...process.env, IC_STATE_DIR: dueStateDir }),
+      runServerAsync(callIn, { ...process.env, IC_STATE_DIR: bigStateDir }),
+      runServerAsync(callIn, { ...process.env, IC_STATE_DIR: dirState }),
+      runServerAsync(callIn, { ...process.env, IC_STATE_DIR: join(tmp, "missing") }),
+    ]);
+
+    let out = [];
+    try { out = (p.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
+    errOk = bad.every((b) => b.error?.code === -32600)
+      && out.length === 5 && out[0].error?.code === -32600 && out[0].id === null && out[1].error?.code === -32700
+      && out[2].error?.code === -32601 && Boolean(out[3].error || out[3].result?.isError)
+      && out[4].result?.tools?.[0]?.name === "list_open_items";
+
+    let lo = [];
+    try { lo = (lp.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
+    longOk = lo.length === 2 && lo[0].error?.code === -32600 && lo[1].result !== undefined && streamCapOk;
+
+    const okRes = parseFirstResult(okCall);
+    const rpcOk = Boolean(okRes) && !okRes.isError && JSON.parse(okRes.content[0].text).length === 2;
+
+    let e2eLines = [];
+    try { e2eLines = (e2eCall.stdout || "").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { /* leave empty */ }
+    const e2eRes = e2eLines[0]?.result || null;
+    const cycOkParsed = e2eLines[1] || null;
     const nextE2eOk = Boolean(e2eRes) && !e2eRes.isError
       && e2eRes.structuredContent?.untrustedData === true
       && e2eRes.structuredContent?.due === true
@@ -184,53 +244,20 @@ export function runBacklogMcpSelftest({
       && e2eRes.structuredContent.goals.met === 1
       && e2eRes.structuredContent.goals.openTargets?.[0]?.id === "G2"
       && Boolean(e2eRes.content?.[1]?.text?.includes("[UNTRUSTED_STATE_DATA]"));
-    mkdirSync(join(tmp, "cycles", "001-2026-12-01.md"), { recursive: true });
-    writeFileSync(join(tmp, "GOALS.md"), "# Project goals\n- Status: confirmed\n## Targets\n| G1 | Bad | badkind | sig | bogus | ev |\n");
-    const dueErrCall = spawnSync(
-      process.execPath,
-      [SERVER_PATH],
-      {
-        input: JSON.stringify({ jsonrpc: "2.0", id: 29, method: "tools/call", params: { name: "next_steps", arguments: {} } }) + "\n",
-        encoding: "utf8",
-        timeout: 20000,
-        env: { ...process.env, IC_STATE_DIR: tmp },
-      },
-    );
-    let dueErrRes = null;
-    try { dueErrRes = JSON.parse((dueErrCall.stdout || "").split("\n").filter(Boolean)[0]).result; } catch { /* leave null */ }
+
+    const dueErrRes = parseFirstResult(dueErrCall);
     const dueDiagOk = Boolean(dueErrRes) && !dueErrRes.isError && dueErrRes.structuredContent?.due === null
       && (dueErrCall.stderr || "").includes("backlog-mcp: due signal failed")
       && (dueErrCall.stderr || "").includes("backlog-mcp: goals validation failed")
       && !(dueErrCall.stderr || "").includes("badkind")
       && dueErrRes.structuredContent?.goals?.hasTargets === false;
-    writeFileSync(join(tmp, "BACKLOG.md"), "x".repeat(MAX_BYTES + 1));
-    const big = run();
+
+    const big = parseFirstResult(bigCall);
     const bigOk = big?.isError === true && hasMsg(big.content[0].text, "cannot read BACKLOG.md (file too large");
-    const dirState = join(tmp, "dir-state");
-    mkdirSync(join(dirState, "BACKLOG.md"), { recursive: true });
-    process.env.IC_STATE_DIR = dirState;
-    const dirErr = run();
+    const dirErr = parseFirstResult(dirCall);
     const dirOk = dirErr?.isError === true && hasMsg(dirErr.content[0].text, "cannot read BACKLOG.md");
-    process.env.IC_STATE_DIR = join(tmp, "missing");
-    const miss = run();
+    const miss = parseFirstResult(missCall);
     const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
-    // IC-311: improvement://latest-cycle real file & missing error (no path leak)
-    const cycRes = handle({ jsonrpc: "2.0", id: 251, method: "resources/read", params: { uri: "improvement://latest-cycle" } });
-    const cycMissOk = cycRes.error?.code === -32603
-      && cycRes.error.message.includes("latest cycle report")
-      && !cycRes.error.message.includes(tmp);
-    const cycOkCall = spawnSync(
-      process.execPath,
-      [SERVER_PATH],
-      {
-        input: JSON.stringify({ jsonrpc: "2.0", id: 252, method: "resources/read", params: { uri: "improvement://latest-cycle" } }) + "\n",
-        encoding: "utf8",
-        timeout: 20000,
-        env: { ...process.env, IC_STATE_DIR: e2eStateDir },
-      },
-    );
-    let cycOkParsed = null;
-    try { cycOkParsed = JSON.parse((cycOkCall.stdout || "").split("\n").filter(Boolean)[0]); } catch { /* leave null */ }
     const cycRealOk = Boolean(cycOkParsed?.result?.contents?.[0]?.text?.includes("# Improvement Cycle 001")) && cycMissOk;
     real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && dirOk && missOk && cycRealOk;
   } finally {

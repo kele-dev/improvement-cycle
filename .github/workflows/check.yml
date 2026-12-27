@@ -66,7 +66,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/claude-cli
-          key: ${{ runner.os }}-node${{ matrix.node }}-claude-2.1.325-${{ hashFiles('.github/claude-cli/package-lock.json') }}
+          key: ${{ runner.os }}-node${{ matrix.node }}-claude-${{ hashFiles('.github/claude-cli/package-lock.json') }}
       - name: claude CLI (pinned, for plugin validate)
         if: matrix.strict == '1'
         run: |
@@ -140,9 +140,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: check claude CLI latest vs pinned 2.1.325
+      - name: check claude CLI latest vs pinned
         run: |
+          pinned=$(node -p 'JSON.parse(require("fs").readFileSync(".github/claude-cli/package.json","utf8")).dependencies["@anthropic-ai/claude-code"]')
           latest=$(npm view @anthropic-ai/claude-code version)
-          echo "pinned=2.1.325 latest=$latest"
+          echo "pinned=$pinned latest=$latest"
           npm install --prefix "$RUNNER_TEMP/claude-latest" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@latest
           node "$RUNNER_TEMP/claude-latest/node_modules/@anthropic-ai/claude-code/cli-wrapper.cjs" plugin validate .

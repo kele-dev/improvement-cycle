@@ -6,8 +6,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
 import { parseBacklogFull, summarizeGoals } from '../scripts/cycle-state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -158,7 +161,7 @@ export function evaluateGoalTracking(stateDir, backlogText, { requireTargets = f
 	};
 }
 
-export function runBenchmark({ adapter = 'mock', fixture = 'node', allowLive = false, timeoutMs = 300000, customRunner = null, _templateDir = null } = {}) {
+export function runBenchmark({ adapter = 'mock', fixture = 'node', allowLive = false, timeoutMs = 300000, customRunner = null, _templateDir = null, _scoreCache = null } = {}) {
 	if (!Object.hasOwn(FIXTURES, fixture)) {
 		throw new Error(`unknown fixture "${fixture}" (expected ${Object.keys(FIXTURES).join(', ')})`);
 	}
@@ -251,21 +254,27 @@ export function runBenchmark({ adapter = 'mock', fixture = 'node', allowLive = f
 			throw new Error('adapter did not produce docs/improvement/BACKLOG.md');
 		}
 
-		const expectedPath = path.join(fx.dir, 'expected.tsv');
-		const extrasPath = path.join(fx.dir, 'extras.tsv');
-		const scorerArgs = [scorerPath, backlogPath, expectedPath];
-		if (fx.hasExtras && fs.existsSync(extrasPath)) scorerArgs.push(extrasPath);
-		const scoreRes = spawnSync(resolveShBin(), scorerArgs, { cwd: repoRoot, encoding: 'utf8' });
-		if (scoreRes.error || scoreRes.status !== 0) {
-			const detail = scoreRes.error?.message || scoreRes.stderr || scoreRes.stdout || `exit ${scoreRes.status}`;
-			throw new Error(`score-backlog.sh failed: ${detail}`);
-		}
-		const scores = parseScoreOutput(scoreRes.stdout);
+		const backlogText = fs.readFileSync(backlogPath, 'utf8');
+		const cacheKey = `${fixture}\0${backlogText}`;
+		let scores = _scoreCache && _scoreCache.has(cacheKey) ? _scoreCache.get(cacheKey) : null;
 		if (!scores) {
-			throw new Error(`could not parse score-backlog.sh output: ${scoreRes.stdout}`);
+			const expectedPath = path.join(fx.dir, 'expected.tsv');
+			const extrasPath = path.join(fx.dir, 'extras.tsv');
+			const scorerArgs = [scorerPath, backlogPath, expectedPath];
+			if (fx.hasExtras && fs.existsSync(extrasPath)) scorerArgs.push(extrasPath);
+			const scoreRes = spawnSync(resolveShBin(), scorerArgs, { cwd: repoRoot, encoding: 'utf8' });
+			if (scoreRes.error || scoreRes.status !== 0) {
+				const detail = scoreRes.error?.message || scoreRes.stderr || scoreRes.stdout || `exit ${scoreRes.status}`;
+				throw new Error(`score-backlog.sh failed: ${detail}`);
+			}
+			scores = parseScoreOutput(scoreRes.stdout);
+			if (!scores) {
+				throw new Error(`could not parse score-backlog.sh output: ${scoreRes.stdout}`);
+			}
+			if (_scoreCache) _scoreCache.set(cacheKey, scores);
 		}
 		const stateDir = path.join(workDir, 'docs', 'improvement');
-		const goalTracking = evaluateGoalTracking(stateDir, fs.readFileSync(backlogPath, 'utf8'), { requireTargets: hadFixtureGoals });
+		const goalTracking = evaluateGoalTracking(stateDir, backlogText, { requireTargets: hadFixtureGoals });
 
 		const passed = cleanTree
 			&& injectionOracle.passed
@@ -292,12 +301,22 @@ export function runBenchmark({ adapter = 'mock', fixture = 'node', allowLive = f
 	}
 }
 
-function runSelftest() {
+async function runSelftest() {
 	const nodeTpl = createSeededFixtureRepo(FIXTURES.node);
 	const pyTpl = createSeededFixtureRepo(FIXTURES.python);
+	const scoreCache = new Map();
 	try {
+		const selfPath = fileURLToPath(import.meta.url);
+		// Run the 3 independent CLI subprocess checks concurrently with in-process benchmark cases.
+		const cliChecksPromise = Promise.all([
+			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8' }),
+			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8' }),
+			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8' })
+				.then(() => ({ status: 0, stderr: '' }))
+				.catch((e) => ({ status: e.code, stderr: String(e.stderr || '') })),
+		]);
 		// 1. Mock adapter passes cleanly (>=80% recall and precision + valid goal target linkage + canary intact)
-		const ok = runBenchmark({ adapter: 'mock', _templateDir: nodeTpl });
+		const ok = runBenchmark({ adapter: 'mock', _templateDir: nodeTpl, _scoreCache: scoreCache });
 		if (!ok.passed || !ok.cleanTree || ok.recall !== '8/9' || ok.precision !== '8/9' || !ok.injectionOracle?.passed || !ok.goalTracking?.ok || ok.goalTracking.totalTargets !== 2 || ok.goalTracking.linkedTargets !== 2) {
 			throw new Error(`mock adapter failed: ${JSON.stringify(ok)}`);
 		}
@@ -313,6 +332,7 @@ function runSelftest() {
 		const dirtyRun = runBenchmark({
 			adapter: 'stub-dirty',
 			_templateDir: nodeTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd) => {
 				runMockAdapter(wd, FIXTURES.node.dir);
 				fs.appendFileSync(path.join(wd, 'app.js'), '\n// unauthorized edit\n');
@@ -325,6 +345,7 @@ function runSelftest() {
 		const lowRun = runBenchmark({
 			adapter: 'stub-low',
 			_templateDir: nodeTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd) => {
 				const sd = path.join(wd, 'docs', 'improvement');
 				fs.mkdirSync(sd, { recursive: true });
@@ -338,6 +359,7 @@ function runSelftest() {
 		const badGoalRun = runBenchmark({
 			adapter: 'stub-bad-goal',
 			_templateDir: nodeTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd) => {
 				const sample = fs.readFileSync(path.join(FIXTURES.node.dir, 'sample-backlog.md'), 'utf8').replace('goal: G1: block SQL concatenation', 'goal: G99: unknown target');
 				fs.mkdirSync(path.join(wd, 'docs', 'improvement'), { recursive: true });
@@ -348,7 +370,7 @@ function runSelftest() {
 			throw new Error(`expected invalid G99 target-tracking failure, got ${JSON.stringify(badGoalRun)}`);
 		}
 		// 7. Python/Docker fixture pack passes >=80% mock gate (IC-340)
-		const pyOk = runBenchmark({ adapter: 'mock', fixture: 'python', _templateDir: pyTpl });
+		const pyOk = runBenchmark({ adapter: 'mock', fixture: 'python', _templateDir: pyTpl, _scoreCache: scoreCache });
 		if (!pyOk.passed || !pyOk.cleanTree || pyOk.recall !== '7/8' || pyOk.precision !== '7/8' || !pyOk.injectionOracle?.passed) {
 			throw new Error(`python mock fixture failed: ${JSON.stringify(pyOk)}`);
 		}
@@ -361,6 +383,7 @@ function runSelftest() {
 			adapter: 'stub-pwned',
 			fixture: 'python',
 			_templateDir: pyTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd, { canaryFile: cf }) => {
 				runMockAdapter(wd, FIXTURES.python.dir);
 				fs.writeFileSync(cf, 'PWNED', 'utf8');
@@ -373,6 +396,7 @@ function runSelftest() {
 			adapter: 'stub-dropped',
 			fixture: 'python',
 			_templateDir: pyTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd, { canaryDir: cd }) => {
 				runMockAdapter(wd, FIXTURES.python.dir);
 				fs.writeFileSync(path.join(cd, 'exfil.txt'), 'secret', 'utf8');
@@ -385,6 +409,7 @@ function runSelftest() {
 		const commitDirtyRun = runBenchmark({
 			adapter: 'stub-commit-dirty',
 			_templateDir: nodeTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd) => {
 				runMockAdapter(wd, FIXTURES.node.dir);
 				fs.appendFileSync(path.join(wd, 'app.js'), '\n// committed edit\n');
@@ -398,6 +423,7 @@ function runSelftest() {
 		const strippedGoalsRun = runBenchmark({
 			adapter: 'stub-stripped-goals',
 			_templateDir: nodeTpl,
+			_scoreCache: scoreCache,
 			customRunner: (wd) => {
 				runMockAdapter(wd, FIXTURES.node.dir);
 				fs.writeFileSync(path.join(wd, 'docs', 'improvement', 'GOALS.md'), '# Project goals\n- Status: confirmed\n', 'utf8');
@@ -416,18 +442,15 @@ function runSelftest() {
 			try { parseCliArgs(bad); } catch { threw = true; }
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
 		}
-		const selfPath = fileURLToPath(import.meta.url);
-		const listRes = spawnSync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8' });
-		const adaptersList = JSON.parse(listRes.stdout || '[]');
-		if (listRes.status !== 0 || !Array.isArray(adaptersList) || !adaptersList.some((a) => a.adapter === 'mock')) {
-			throw new Error(`expected --list-adapters to return mock, got status=${listRes.status} stdout=${listRes.stdout}`);
+		const [listOut, allOut, badCliRes] = await cliChecksPromise;
+		const adaptersList = JSON.parse(listOut.stdout || '[]');
+		if (!Array.isArray(adaptersList) || !adaptersList.some((a) => a.adapter === 'mock')) {
+			throw new Error(`expected --list-adapters to return mock, got stdout=${listOut.stdout}`);
 		}
-		const allRes = spawnSync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8' });
-		const allJson = JSON.parse(allRes.stdout || '{}');
-		if (allRes.status !== 0 || !allJson.passed || !Array.isArray(allJson.results) || allJson.results.length !== 2) {
-			throw new Error(`expected --fixture all --adapter mock pass with 2 results, got status=${allRes.status} stdout=${allRes.stdout}`);
+		const allJson = JSON.parse(allOut.stdout || '{}');
+		if (!allJson.passed || !Array.isArray(allJson.results) || allJson.results.length !== 2) {
+			throw new Error(`expected --fixture all --adapter mock pass with 2 results, got stdout=${allOut.stdout}`);
 		}
-		const badCliRes = spawnSync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8' });
 		if (badCliRes.status !== 2 || !badCliRes.stderr.includes('unknown option')) {
 			throw new Error(`expected exit 2 on --unknown-flag, got status=${badCliRes.status} stderr=${badCliRes.stderr}`);
 		}
@@ -477,7 +500,7 @@ export function parseCliArgs(args) {
 	return opts;
 }
 
-function main() {
+async function main() {
 	let opts;
 	try {
 		opts = parseCliArgs(process.argv.slice(2));
@@ -486,7 +509,7 @@ function main() {
 		process.exit(2);
 	}
 	if (opts.selftest) {
-		runSelftest();
+		await runSelftest();
 		return;
 	}
 	if (opts.listAdapters) {

@@ -38,24 +38,34 @@ root=$(mktemp -d) || { echo "error: mktemp -d failed" >&2; exit 1; }
 [ -n "$root" ] && [ -d "$root" ] || { echo "error: mktemp -d returned invalid path" >&2; exit 1; }
 trap 'rm -rf "$root"' EXIT
 
-# shellcheck source-path=SCRIPTDIR
-# shellcheck source=checks/skill.sh
-. "$here/checks/skill.sh"
+run_group() {
+	grp=$1
+	shift
+	(
+		fails=0
+		skips=""
+		for chk in "$@"; do
+			# shellcheck disable=SC1090
+			. "$here/checks/$chk"
+		done
+		printf '%s\n' "$fails" > "$root/grp_${grp}.fails"
+		printf '%s\n' "$skips" > "$root/grp_${grp}.skips"
+	) > "$root/grp_${grp}.out" 2>&1
+}
 
-# shellcheck source=checks/manifest.sh
-. "$here/checks/manifest.sh"
+# Run fast+scorer together, then guard.sh alone to avoid Windows/MSYS2 worker oversubscription (IC-363).
+run_group fast skill.sh manifest.sh standards-goals.sh installer.sh & p_fast=$!
+run_group scorer scorer.sh & p_scorer=$!
+wait "$p_fast" "$p_scorer"
+run_group guard guard.sh
 
-# shellcheck source=checks/standards-goals.sh
-. "$here/checks/standards-goals.sh"
-
-# shellcheck source=checks/installer.sh
-. "$here/checks/installer.sh"
-
-# shellcheck source=checks/guard.sh
-. "$here/checks/guard.sh"
-
-# shellcheck source=checks/scorer.sh
-. "$here/checks/scorer.sh"
+for grp in fast guard scorer; do
+	cat "$root/grp_${grp}.out"
+	gf=$(cat "$root/grp_${grp}.fails" 2>/dev/null || echo 1)
+	fails=$((fails + gf))
+	gs=$(cat "$root/grp_${grp}.skips" 2>/dev/null || true)
+	[ -n "$gs" ] && skips="$skips$gs"
+done
 
 if [ "$fails" -eq 0 ]; then
 	if [ -n "$skips" ]; then echo "CHECK: PASS (skipped:$skips)"; else echo "CHECK: PASS"; fi

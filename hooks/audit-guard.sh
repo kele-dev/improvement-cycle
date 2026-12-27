@@ -76,21 +76,29 @@ nl='
 '
 flat=$input
 case $input in *"$nl"*) flat=$(printf '%s' "$input" | tr '\n' ' ') ;; esac
-# No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII), one hex code per pass.
+# No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII) via pure POSIX sh (0 external forks).
 jdec() {
 	s=$1
+	out=""
 	i=0
 	while [ "$i" -lt 64 ]; do
-		h=$(printf '%s\n' "$s" | sed -n -E 's/.*\\u00([2-7][0-9A-Fa-f]).*/\1/p')
-		[ -n "$h" ] || break
-		c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
-		case $c in '\' | '&' | '/') c="\\$c" ;; esac
-		s=$(printf '%s\n' "$s" | sed -E "s/\\\\u00$h/$c/g")
-		i=$((i + 1))
+		case $s in
+			*'\u00'[2-7][0-9A-Fa-f]*)
+				pre=${s%%'\u00'[2-7][0-9A-Fa-f]*}
+				rest=${s#"$pre"'\u00'}
+				h=${rest%"${rest#??}"}
+				s=${rest#??}
+				c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
+				out="$out$pre$c"
+				i=$((i + 1))
+				;;
+			*) break ;;
+		esac
 	done
+	out="$out$s"
 	# Escapes left after the pass limit: fail closed.
-	case $s in *'\u00'[2-7]*) s='/../ >' ;; esac
-	printf '%s\n' "$s"
+	case $out in *'\u00'[2-7]*) out='/../ >' ;; esac
+	printf '%s\n' "$out"
 }
 if command -v node >/dev/null 2>&1; then
 	info=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s),t=j.tool_input||{},f=v=>typeof v==="string"?v:"";const o=f(j.tool_name).replace(/\n/g," ")+"\n"+(typeof t.file_path==="string"?t.file_path:f(t.notebook_path)).replace(/\n/g," ")+"\n"+f(t.command).replace(/\n/g,";");process.stdout.write(o)}catch(e){}})' 2>/dev/null)
@@ -108,7 +116,8 @@ else
 	case $flat in
 		*'"file_path"'* | *'"notebook_path"'*) path=$(printf '%s\n' "$flat" | sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\2/p') ;;
 	esac
-	case $flat in *'\u00'*) tool=$(jdec "$tool"); path=$(jdec "$path") ;; esac
+	case $tool in *'\u00'*) tool=$(jdec "$tool") ;; esac
+	case $path in *'\u00'*) path=$(jdec "$path") ;; esac
 fi
 if [ -z "$tool" ]; then
 	case $flat in

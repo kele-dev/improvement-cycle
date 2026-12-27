@@ -97,6 +97,15 @@ printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed 
 	sh evals/score-backlog.sh "$root/decoy-a.md" "$root/decoy.tsv" 2>/dev/null | grep -qx 'RECALL 1/1' || ok=1
 	printf '%s\n' "$ok" > "$sc/decoy.rc"
 ) &
+# Run behavioral evals concurrently with scorer/fixture checks (IC-365).
+has_node=0
+if command -v node >/dev/null 2>&1; then
+	has_node=1
+	(
+		node evals/run-behavioral-evals.mjs >"$sc/beh.out" 2>&1
+		printf '%s\n' "$?" > "$sc/beh.rc"
+	) &
+fi
 wait
 
 check "scenario-fixtures" "$(cat "$sc/fx.rc")" "evals/scenario-fixtures.sh failed to generate the S1-S9 fixture repos"
@@ -114,10 +123,9 @@ fi
 check "scorer-substring-decoy" "$(cat "$sc/decoy.rc")" "score-backlog.sh counted data.sh as a.sh, or missed a.sh:3"
 
 # Automated behavioral eval suite (Node 18+)
-if command -v node >/dev/null 2>&1; then
-	beh_out=$(node evals/run-behavioral-evals.mjs 2>&1)
-	beh_rc=$?
-	[ "$beh_rc" -eq 0 ] || printf '%s\n' "$beh_out" >&2
+if [ "$has_node" -eq 1 ]; then
+	beh_rc=$(cat "$sc/beh.rc" 2>/dev/null || echo 1)
+	[ "$beh_rc" -eq 0 ] || cat "$sc/beh.out" >&2
 	check "behavioral-evals" "$beh_rc" "evals/run-behavioral-evals.mjs failed"
 elif [ "${CI:-}" = "true" ]; then
 	check "behavioral-evals" 1 "node is required in CI (behavioral-evals would be skipped)"

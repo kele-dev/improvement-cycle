@@ -120,16 +120,25 @@ function getHome() {
 }
 
 function hasCmd(cmd) {
-	try {
-		if (process.platform === 'win32') {
-			execFileSync('where.exe', [cmd], { stdio: 'ignore' });
-		} else {
-			execFileSync('which', [cmd], { stdio: 'ignore' });
+	const rawPath = process.env.PATH || process.env.Path || '';
+	if (!rawPath) return false;
+	const dirs = rawPath.split(path.delimiter).filter(Boolean);
+	const exts = process.platform === 'win32'
+		? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+		: [''];
+	const hasExt = process.platform === 'win32' && /\.[A-Za-z0-9]+$/.test(cmd);
+	for (const dir of dirs) {
+		for (const ext of (hasExt ? [''] : exts)) {
+			const full = path.join(dir, cmd + ext);
+			try {
+				const st = fs.statSync(full);
+				if (!st.isFile()) continue;
+				if (process.platform !== 'win32') fs.accessSync(full, fs.constants.X_OK);
+				return true;
+			} catch {}
 		}
-		return true;
-	} catch {
-		return false;
 	}
+	return false;
 }
 
 function existsPath(p) {
@@ -232,17 +241,22 @@ function isOurGuardEntry(entry) {
 function guardStatusTag(h) {
 	const spec = guardSpecFor(h);
 	if (!spec) return '';
-	const hasScript = existsPath(spec.scriptPath);
+	const hasScriptEntry = existsPath(spec.scriptPath);
+	const hasScriptTarget = hasScriptEntry && fs.existsSync(spec.scriptPath);
+	if (hasScriptEntry && !hasScriptTarget) return '+guard?';
 	let hasConfig = false;
 	if (fs.existsSync(spec.configPath)) {
+		const raw = fs.readFileSync(spec.configPath, 'utf8');
 		try {
-			const data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+			const data = JSON.parse(raw);
 			const list = data && data.hooks && Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
 			hasConfig = list.some(isOurGuardEntry);
-		} catch {}
+		} catch {
+			if (raw.includes(GUARD_TAG)) return '+guard?';
+		}
 	}
-	if (hasScript && hasConfig) return '+guard';
-	if (hasScript || hasConfig) return '+guard?';
+	if (hasScriptTarget && hasConfig) return '+guard';
+	if (hasScriptTarget || hasConfig) return '+guard?';
 	return '';
 }
 
