@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/audit-guard.sh\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/audit-guard.mjs\"",
             "timeout": 15
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/hooks/next-step.mjs\" || true",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/next-step.mjs\"",
             "timeout": 10
           }
         ]

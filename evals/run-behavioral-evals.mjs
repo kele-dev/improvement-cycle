@@ -92,6 +92,36 @@ test('hard-stop-guard-lifecycle', () => {
 		// After Phase 3 pick (marker removed): project edits allowed
 		fs.rmSync(marker);
 		assert(callGuard({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }) === 0, 'project edit must be allowed after marker removal');
+
+		// Verify hooks/hooks.json invokes Node directly without POSIX sh (IC-338)
+		const hooksCfg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks', 'hooks.json'), 'utf8'));
+		const preCmd = hooksCfg?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command || '';
+		const stopCmd = hooksCfg?.hooks?.Stop?.[0]?.hooks?.[0]?.command || '';
+		assert(preCmd.startsWith('node ') && preCmd.includes('audit-guard.mjs') && !preCmd.includes('sh '), `unexpected PreToolUse hook command: ${preCmd}`);
+		assert(stopCmd.startsWith('node ') && stopCmd.includes('next-step.mjs') && !stopCmd.includes('command -v'), `unexpected Stop hook command: ${stopCmd}`);
+
+		// Restore marker briefly for sh-free direct Node invocation parity check
+		fs.writeFileSync(marker, '');
+		const noShEnv = { ...process.env, CLAUDE_PROJECT_DIR: tmp, PATH: '' };
+		const directBlock = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'audit-guard.mjs')], {
+			input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(directBlock.status === 2, `sh-free audit-guard.mjs failed to block Edit: ${directBlock.status}`);
+		const directAllow = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'audit-guard.mjs')], {
+			input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/BACKLOG.md' } }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(directAllow.status === 0, `sh-free audit-guard.mjs blocked state write: ${directAllow.status}`);
+		const stopNoSh = spawnSync(process.execPath, [path.join(repoRoot, 'hooks', 'next-step.mjs')], {
+			input: JSON.stringify({ cwd: tmp }),
+			env: noShEnv,
+			encoding: 'utf8',
+		});
+		assert(stopNoSh.status === 0, `sh-free next-step.mjs failed: ${stopNoSh.status}`);
+		fs.rmSync(marker);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -462,6 +492,173 @@ test('utility-script-selftests', () => {
 	for (const [rel, expected] of cases) {
 		const out = execFileSync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
 		assert(out.includes(expected), `${rel} --selftest unexpected output: ${out}`);
+	}
+});
+
+// 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
+test('goal-partner-target-lifecycle', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-goals-'));
+	try {
+		const stateDir = path.join(tmp, 'docs', 'improvement');
+		fs.mkdirSync(path.join(stateDir, 'cycles'), { recursive: true });
+		fs.writeFileSync(path.join(stateDir, 'cycles', '001-2026-12-27.md'), '# Improvement Cycle 001\n');
+		const mkBacklog = (st1, st2) => [
+			'# Improvement Backlog',
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			`| IC-010 | P1 | 6.0 | Security | Fix auth check | auth.js:10; std: CWE-862; goal: G1: auth check | S | ${st1} | 001 |`,
+			`| IC-011 | P1 | 4.0 | New features | Add export command | cli.js:20; std: none: judgement; goal: G2: export cmd | S | ${st2} | 001 |`,
+		].join('\n');
+		const mkGoals = (s1, e1, s2, e2) => [
+			'# Project goals',
+			'- Status: confirmed',
+			'## Targets',
+			'| ID | Target | Kind | Verify / Signal | Status | Evidence |',
+			'|----|--------|------|-----------------|--------|----------|',
+			`| G1 | Enforce auth middleware | quality | auth tests pass | ${s1} | ${e1} |`,
+			`| G2 | Ship export CLI | capability | export --selftest OK | ${s2} | ${e2} |`,
+			'## History',
+			'| Date | Cycle | Field | Old | New |',
+			'|------|-------|-------|-----|-----|',
+		].join('\n');
+
+		const csScript = path.join(repoRoot, 'scripts', 'cycle-state.mjs');
+		const mcpScript = path.join(repoRoot, 'scripts', 'backlog-mcp.mjs');
+		const runCs = (args) => execFileSync(process.execPath, [csScript, ...args, '--state', stateDir], { encoding: 'utf8' });
+		const readMcpGoals = () => {
+			const res = execFileSync(process.execPath, [mcpScript], {
+				input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'next_steps', arguments: {} } }) + '\n',
+				env: { ...process.env, IC_STATE_DIR: stateDir },
+				encoding: 'utf8',
+			});
+			return JSON.parse(res.trim()).result.structuredContent.goals;
+		};
+
+		// Stage 1: both unmet
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('proposed', 'proposed'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('unmet', 'pending', 'unmet', 'pending'));
+		assert(runCs(['validate']).includes('targets 0/2 met (2 open)'), 'stage 1 validate mismatch');
+		let gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.unmet === 2 && gJson.partial === 0 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 1 goals --json mismatch');
+		assert(readMcpGoals().unmet === 2 && readMcpGoals().openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
+
+		// Stage 2: G1 partial, G2 unmet
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'proposed'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('partial', 'IC-010 committed; unit tests remain', 'unmet', 'pending'));
+		gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.partial === 1 && gJson.unmet === 1 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 2 partial mismatch');
+		assert(readMcpGoals().partial === 1, 'stage 2 MCP next_steps mismatch');
+
+		// Stage 3: both met
+		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'done'));
+		fs.writeFileSync(path.join(stateDir, 'GOALS.md'), mkGoals('met', 'cycle 001: all guards pass', 'met', 'cycle 001: selftest OK'));
+		assert(runCs(['validate']).includes('targets 2/2 met (0 open)'), 'stage 3 met validate mismatch');
+		gJson = JSON.parse(runCs(['goals', '--json']));
+		assert(gJson.met === 2 && gJson.partial === 0 && gJson.unmet === 0 && gJson.openTargets.length === 0, 'stage 3 met goals --json mismatch');
+		const mcpFinal = readMcpGoals();
+		assert(mcpFinal.met === 2 && mcpFinal.openTargets.length === 0, 'stage 3 MCP next_steps mismatch');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+// 10. Opt-in cross-harness --with-mcp registration & --doctor live check (IC-339)
+test('cross-harness-mcp-installer', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-mcp-inst-'));
+	try {
+		const inst = path.join(repoRoot, 'scripts', 'install.mjs');
+		const proj = path.join(tmp, 'proj');
+		const fakeHome = path.join(tmp, 'home');
+		fs.mkdirSync(path.join(proj, '.gemini'), { recursive: true });
+		fs.mkdirSync(path.join(proj, '.cursor'), { recursive: true });
+		fs.mkdirSync(path.join(proj, '.vscode'), { recursive: true });
+		fs.mkdirSync(fakeHome, { recursive: true });
+		let noShPath = '';
+		if (process.platform === 'win32') {
+			const gitLine = execFileSync('where.exe', ['git'], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
+			noShPath = `${path.dirname(gitLine)};${path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')}`;
+		} else {
+			const fakeBin = path.join(tmp, 'bin');
+			fs.mkdirSync(fakeBin, { recursive: true });
+			for (const cmd of ['git', 'which']) {
+				const found = execFileSync('which', [cmd], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
+				fs.symlinkSync(found, path.join(fakeBin, cmd));
+			}
+			noShPath = fakeBin;
+		}
+		const noShEnv = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, PATH: noShPath };
+		const runNoSh = (args) => spawnSync(process.execPath, [inst, ...args], { encoding: 'utf8', env: noShEnv });
+
+		// Pre-existing user settings + unrelated MCP servers must stay intact
+		const gemCfgPath = path.join(proj, '.gemini', 'settings.json');
+		fs.writeFileSync(gemCfgPath, JSON.stringify({ theme: 'dark', mcpServers: { userSrv: { command: 'echo', args: ['hi'] } } }));
+		fs.writeFileSync(path.join(proj, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { existingCursor: { command: 'npx', args: ['-y', 'tool'] } } }));
+
+		// Dry run writes nothing
+		const dr = runNoSh(['gemini', '--project', proj, '--with-mcp', '--dry-run']);
+		assert(dr.status === 0 && dr.stdout.includes('would configure mcp (gemini)'), `dry-run missing mcp message: ${dr.stdout}`);
+		assert(!JSON.parse(fs.readFileSync(gemCfgPath, 'utf8')).mcpServers['improvement-backlog'], 'dry-run modified gemini MCP config');
+
+		// Gemini coexists safely with --with-guard AND --with-mcp in shared .gemini/settings.json
+		const gemRes = runNoSh(['gemini', '--project', proj, '--with-guard', '--with-mcp']);
+		assert(gemRes.status === 0, `gemini --with-guard --with-mcp failed: ${gemRes.stderr}`);
+		const gemData = JSON.parse(fs.readFileSync(gemCfgPath, 'utf8'));
+		assert(gemData.theme === 'dark' && gemData.mcpServers.userSrv.command === 'echo', 'gemini user settings lost');
+		assert(gemData.hooks?.BeforeTool?.length === 1 && gemData.mcpServers['improvement-backlog']?.command === 'node', 'gemini guard+mcp coexistence failed');
+		assert(gemData.mcpServers['improvement-backlog']?.env?.IC_STATE_DIR?.endsWith(path.join('docs', 'improvement')), 'gemini missing IC_STATE_DIR env');
+
+		// Cursor (.mcpServers), Claude (.mcp.json), Copilot (.vscode/mcp.json servers + type stdio)
+		assert(runNoSh(['cursor', '--project', proj, '--with-mcp']).status === 0, 'cursor --with-mcp failed');
+		const curData = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'mcp.json'), 'utf8'));
+		assert(curData.mcpServers.existingCursor.command === 'npx' && curData.mcpServers['improvement-backlog'].command === 'node', 'cursor mcp merge failed');
+
+		assert(runNoSh(['claude', '--project', proj, '--with-mcp']).status === 0, 'claude --with-mcp failed');
+		const clData = JSON.parse(fs.readFileSync(path.join(proj, '.mcp.json'), 'utf8'));
+		assert(clData.mcpServers['improvement-backlog'].command === 'node', 'claude .mcp.json failed');
+
+		assert(runNoSh(['copilot', '--project', proj, '--with-mcp']).status === 0, 'copilot --with-mcp failed');
+		const copData = JSON.parse(fs.readFileSync(path.join(proj, '.vscode', 'mcp.json'), 'utf8'));
+		assert(copData.servers['improvement-backlog'].type === 'stdio' && copData.servers['improvement-backlog'].command === 'node', 'copilot .vscode/mcp.json failed');
+
+		// --status shows (+guard, +mcp) and --doctor reports registeredHarnesses without sh
+		const stGem = runNoSh(['gemini', '--project', proj, '--status']);
+		assert(stGem.status === 0 && stGem.stdout.includes('(+guard, +mcp)'), `expected (+guard, +mcp) in status, got: ${stGem.stdout}`);
+		const doc = runNoSh(['--doctor', '--project', proj, '--json']);
+		assert(doc.status === 0, `doctor failed: ${doc.stderr} ${doc.stdout}`);
+		const docJson = JSON.parse(doc.stdout);
+		assert(
+			docJson.ok === true
+			&& docJson.prereqs?.sh?.status === 'advisory'
+			&& ['claude', 'cursor', 'gemini', 'copilot'].every((h) => docJson.mcp?.registeredHarnesses?.includes(h)),
+			`doctor unexpected MCP/sh output: ${doc.stdout}`,
+		);
+		const curDoc = runNoSh(['cursor', '--project', proj, '--status']);
+		assert(curDoc.status === 0 && curDoc.stdout.includes('(+mcp)'), `cursor status missing (+mcp): ${curDoc.stdout}`);
+
+		// Unrelated JSONC (no improvement-backlog) leaves --doctor healthy; corrupt entry mentioning us fails --doctor
+		const jsoncProj = path.join(tmp, 'jsonc-proj');
+		fs.mkdirSync(path.join(jsoncProj, '.vscode'), { recursive: true });
+		fs.writeFileSync(path.join(jsoncProj, '.vscode', 'mcp.json'), '// VS Code comment\n{ "servers": {} }\n');
+		const jsoncDoc = runNoSh(['--doctor', '--project', jsoncProj, '--json']);
+		assert(jsoncDoc.status === 0 && JSON.parse(jsoncDoc.stdout).ok === true, `unrelated JSONC must not fail doctor: ${jsoncDoc.stdout}`);
+
+		// Bad MCP JSON fails before installing skills AND fails --doctor when mentioning improvement-backlog
+		const badDir = path.join(tmp, 'bad-mcp');
+		fs.mkdirSync(path.join(badDir, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(badDir, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: [] }));
+		const badRes = runNoSh(['cursor', '--project', badDir, '--with-mcp']);
+		assert(badRes.status === 1 && badRes.stderr.includes('mcpServers must be object') && !fs.existsSync(path.join(badDir, '.agents', 'skills', 'improvement-cycle')), 'corrupt MCP config must fail before skill write');
+		fs.writeFileSync(path.join(badDir, '.cursor', 'mcp.json'), '{ "mcpServers": { "improvement-backlog": "bad"');
+		const badDoc = runNoSh(['--doctor', '--project', badDir, '--json']);
+		assert(badDoc.status === 1 && JSON.parse(badDoc.stdout).ok === false, `corrupt MCP config mentioning improvement-backlog must fail doctor: ${badDoc.stdout}`);
+
+		// --remove --yes cleans our entry while keeping unrelated user MCP servers intact
+		const rmRes = runNoSh(['gemini', '--project', proj, '--remove', '--yes', '--with-mcp']);
+		assert(rmRes.status === 0, `gemini --remove --with-mcp failed: ${rmRes.stderr}`);
+		const gemAfter = JSON.parse(fs.readFileSync(gemCfgPath, 'utf8'));
+		assert(!gemAfter.mcpServers['improvement-backlog'] && gemAfter.mcpServers.userSrv.command === 'echo' && !gemAfter.hooks?.BeforeTool?.length, 'gemini remove corrupted user settings');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 

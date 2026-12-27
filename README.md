@@ -43,7 +43,7 @@ node scripts/install.mjs auto --user --update --link
 
 ## Other harnesses
 
-Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash (or on any OS when using `--with-guard` to merge cross-harness `audit-guard.mjs` hooks for Cursor, Gemini CLI, Copilot, and Codex), run the native Node 18+ installer `node scripts/install.mjs`.
+Install into one harness with `sh install.sh <id> --project <repo>` (default scope is `--project .`; use `auto` to detect harnesses installed on this machine, `--user` for the home folder, `--update` to refresh only already-installed folders, `--link` to symlink/junction directly to this repo, `--status` to inspect installs, `--with-cyclegoal` to include `cyclegoal`, `--dry-run` to preview, and `--help` for usage); `sh install.sh all` targets every harness. On Windows without Git Bash (or on any OS when using `--with-guard` for Cursor, Gemini CLI, Copilot, and Codex or opt-in `--with-mcp` for Claude, Cursor, Gemini CLI, and Copilot/VS Code), run the native Node 18+ installer `node scripts/install.mjs`.
 
 "Group (a)" in the table below is the high-risk audit group (Security + Stability + Observability & ops), which runs in a read-only subagent when supported and inline otherwise.
 
@@ -150,17 +150,17 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Requirements
 
-- POSIX shell (Git Bash on Windows) for evidence commands and install.sh
-- `sh` on the PATH of the agent harness for the audit guard hook (`hooks/hooks.json` runs `sh hooks/audit-guard.sh`; on Windows this is the Git Bash `sh`). If `sh` is missing, the guard hook does not run, nothing is blocked during the audit, and read-only audit rests on the skill's rules only.
+- Node 18+ for utility scripts, MCP server, and plugin hooks (`hooks/hooks.json` invokes `hooks/audit-guard.mjs` and `hooks/next-step.mjs` directly via `node`, so plugin hooks run across Windows, macOS, and Linux without requiring POSIX `sh` on PATH; `hooks/audit-guard.sh` stays as a POSIX/no-node fallback)
+- Optional: POSIX shell (Git Bash on Windows) for `install.sh` and shell-based evidence commands during audits
 - Check them with `node scripts/install.mjs --doctor` (cross-OS native Node check without requiring POSIX `sh`: verifies Node 18+, `git`, optional `sh`, installed skills, guard hooks, and MCP/state readiness; pass `--json` for machine output) or `sh scripts/check-prereqs.sh` (read-only POSIX shell check; names a missing git or a Node older than 18, and notes the Windows shell in use)
 - Optional: an orchestrator skill for item execution
 
 ## Utility scripts (Node 18+, zero dependencies)
 
-- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` and `GOALS.md` `## Targets` validator (`validate`, `goals`), budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
-- `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (for VS Code SARIF Viewer / GitHub Code Scanning, with `partialFingerprints` and `rejected` suppressions) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
+- `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` and `GOALS.md` `## Targets` validator (`validate`, `goals`), budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `summary` (PR & `$GITHUB_STEP_SUMMARY` Markdown/JSON reporter with diff-touched open items), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
+- `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (with `partialFingerprints`, `rejected` suppressions, plus differential PR gating `--category`, `--baseline-backlog`, `--only-new`, `--fail-on P0|P1`) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
-- `scripts/prove-guard.mjs`: red-green regression guard prover verifying allow-listed Phase 4 `Guard:` commands fail on pre-fix code and pass on `HEAD` in disposable git worktrees.
+- `scripts/prove-guard.mjs`: red-green regression guard prover (`--commit` / `--guard` / `--overlay`) plus whole-cycle PR verification (`--from-report <cycle-report.md>`) proving per-item `Scope`, diff budget, and allow-listed Guards in disposable git worktrees.
 - `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
 - `scripts/lint-workflow.mjs`: zero-dependency GitHub Actions workflow YAML and security-hygiene linter (checks SHA pinning, `timeout-minutes`, `permissions`, and `persist-credentials: false`).
 - `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors (`--touched` lists open items whose anchor file has uncommitted edits or whose anchor vanished) alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
@@ -173,6 +173,8 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 ```bash
 claude mcp add improvement-backlog --env IC_STATE_DIR=/path/to/project/docs/improvement -- node /path/to/improvement-cycle/scripts/backlog-mcp.mjs
 ```
+
+Or opt in per harness with `node scripts/install.mjs <claude|cursor|gemini|copilot> --project <repo> --with-mcp` (and check registration via `node scripts/install.mjs --doctor`).
 
 It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+. Node 18 is the tested compatibility floor (CI runs it on Linux, macOS and Windows), even though upstream Node 18 is end of life.
 

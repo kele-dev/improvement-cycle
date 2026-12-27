@@ -129,10 +129,10 @@ if doc_has 'State rewrite safety:' && doc_has 'with the file tool' && doc_has 'N
 else
 	fail "state-rewrite-safety" "skill docs must require a file-tool .prev backup that is never overwritten when it has more rows, and a phase 0 leftover check, for BACKLOG.md and GOALS.md rewrites"
 fi
-if grep -qF 'the guard hook does not run' README.md && grep -qF 'if `sh` is not on the harness PATH' "$SKILLDIR/references/harnesses.md"; then
+if grep -qF 'node \"${CLAUDE_PLUGIN_ROOT}/hooks/audit-guard.mjs\"' hooks/hooks.json && grep -qF 'node \"${CLAUDE_PLUGIN_ROOT}/hooks/next-step.mjs\"' hooks/hooks.json && ! grep -qF 'audit-guard.sh' hooks/hooks.json && grep -qF 'without requiring POSIX `sh` on PATH' README.md && grep -qF 'without requiring POSIX `sh` on the harness PATH' "$SKILLDIR/references/harnesses.md"; then
 	pass "guard-needs-sh"
 else
-	fail "guard-needs-sh" "README Requirements and harnesses.md must say the guard hook needs sh on PATH"
+	fail "guard-needs-sh" "hooks/hooks.json must invoke audit-guard.mjs and next-step.mjs directly via node without sh, and README/harnesses.md must document shell-free Node 18+ execution"
 fi
 if grep -qF '"show last cycle"' "$SKILL" && grep -qF '"show last cycle"' README.md; then
 	pass "status-last-cycle"
