@@ -356,6 +356,38 @@ test('installer-doctor-cross-os', () => {
 		const pbRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projBrk, '--json'], { encoding: 'utf8', env: emptyEnv });
 		const pbJson = JSON.parse(pbRes.stdout);
 		assert(pbRes.status === 1 && pbJson.ok === false && pbJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `expected broken project guard detection, got: ${pbRes.stdout}`);
+
+		// IC-369: corrupt guard JSON mentioning our guard (without script file) and dangling guard symlink report +guard?
+		const projCorruptGuard = path.join(tmp, 'proj-corrupt-guard');
+		fs.mkdirSync(path.join(projCorruptGuard, '.cursor'), { recursive: true });
+		fs.writeFileSync(path.join(projCorruptGuard, '.cursor', 'hooks.json'), '{ "hooks": "improvement-cycle-audit-guard.mjs"');
+		const pcRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projCorruptGuard, '--json'], { encoding: 'utf8', env: emptyEnv });
+		const pcJson = JSON.parse(pcRes.stdout);
+		assert(pcRes.status === 1 && pcJson.ok === false && pcJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `IC-369 expected corrupt guard JSON +guard?, got: ${pcRes.stdout}`);
+
+		const projDangle = path.join(tmp, 'proj-dangle-guard');
+		const dangleHooksDir = path.join(projDangle, '.cursor', 'hooks');
+		const dangleTarget = path.join(tmp, 'deleted-guard-target.mjs');
+		const dangleLink = path.join(dangleHooksDir, 'improvement-cycle-audit-guard.mjs');
+		fs.mkdirSync(dangleHooksDir, { recursive: true });
+		fs.writeFileSync(dangleTarget, '// temp target\n');
+		let dangleCreated = false;
+		try {
+			fs.symlinkSync(dangleTarget, dangleLink, 'file');
+			dangleCreated = true;
+		} catch {
+			// Restricted Windows accounts without symlink privilege skip this branch
+		}
+		if (dangleCreated) {
+			fs.rmSync(dangleTarget, { force: true });
+			fs.writeFileSync(
+				path.join(projDangle, '.cursor', 'hooks.json'),
+				JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: `node "${dangleLink}"` }] } }),
+			);
+			const pdRes = spawnSync(process.execPath, [instScript, '--doctor', '--project', projDangle, '--json'], { encoding: 'utf8', env: emptyEnv });
+			const pdJson = JSON.parse(pdRes.stdout);
+			assert(pdRes.status === 1 && pdJson.ok === false && pdJson.harnesses.some((h) => h.harness === 'cursor' && h.guardStatus === '+guard?' && h.healthy === false), `IC-369 expected dangling guard symlink +guard?, got: ${pdRes.stdout}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

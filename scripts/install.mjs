@@ -241,17 +241,22 @@ function isOurGuardEntry(entry) {
 function guardStatusTag(h) {
 	const spec = guardSpecFor(h);
 	if (!spec) return '';
-	const hasScript = existsPath(spec.scriptPath);
+	const hasScriptEntry = existsPath(spec.scriptPath);
+	const hasScriptTarget = hasScriptEntry && fs.existsSync(spec.scriptPath);
+	if (hasScriptEntry && !hasScriptTarget) return '+guard?';
 	let hasConfig = false;
 	if (fs.existsSync(spec.configPath)) {
+		const raw = fs.readFileSync(spec.configPath, 'utf8');
 		try {
-			const data = JSON.parse(fs.readFileSync(spec.configPath, 'utf8'));
+			const data = JSON.parse(raw);
 			const list = data && data.hooks && Array.isArray(data.hooks[spec.eventKey]) ? data.hooks[spec.eventKey] : [];
 			hasConfig = list.some(isOurGuardEntry);
-		} catch {}
+		} catch {
+			if (raw.includes(GUARD_TAG)) return '+guard?';
+		}
 	}
-	if (hasScript && hasConfig) return '+guard';
-	if (hasScript || hasConfig) return '+guard?';
+	if (hasScriptTarget && hasConfig) return '+guard';
+	if (hasScriptTarget || hasConfig) return '+guard?';
 	return '';
 }
 
