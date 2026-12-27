@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { lintSkillDir } from '../scripts/lint-skill.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +42,22 @@ async function testAsync(name, fn) {
 function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
 }
+
+// Start async utility script selftests early so they overlap with synchronous tests 1-7 (IC-365).
+const utilitySelftestCases = [
+	['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+	['hooks/next-step.mjs', 'next-step selftest OK'],
+	['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
+	['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
+	['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
+	['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
+	['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
+];
+const utilitySelftestsPromise = Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
+	const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
+	assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
+}));
+utilitySelftestsPromise.catch(() => {});
 
 // 1. Progressive disclosure & prompt-budget contract
 test('progressive-disclosure-budget', () => {
@@ -460,8 +477,10 @@ test('backlog-mcp-tools-contract', () => {
 
 // 6. Skill-smell & per-phase context-budget contract (IC-239)
 test('skill-smell-and-context-budget', () => {
-	const lintOut = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'lint-skill.mjs'), '--selftest'], { encoding: 'utf8' });
-	assert(lintOut.includes('lint-skill selftest OK'), `unexpected lint-skill output: ${lintOut}`);
+	const mainLint = lintSkillDir(path.join(repoRoot, 'skills', 'improvement-cycle'));
+	const cgLint = lintSkillDir(path.join(repoRoot, 'skills', 'cyclegoal'));
+	assert(mainLint.ok && mainLint.warnings.length === 0, `improvement-cycle lint issues: ${JSON.stringify(mainLint)}`);
+	assert(cgLint.ok && cgLint.warnings.length === 0, `cyclegoal lint issues: ${JSON.stringify(cgLint)}`);
 });
 
 // 7. Cross-harness --with-guard installer merge & removal contract (IC-235 slice 2)
@@ -581,19 +600,7 @@ test('cross-harness-guard-installer', () => {
 
 // 8. Utility script selftest suite (IC-245)
 await testAsync('utility-script-selftests', async () => {
-	const cases = [
-		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
-		['hooks/next-step.mjs', 'next-step selftest OK'],
-		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
-		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
-		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
-		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
-		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
-	];
-	await Promise.all(cases.map(async ([rel, expected]) => {
-		const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
-		assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
-	}));
+	await utilitySelftestsPromise;
 });
 
 // 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
