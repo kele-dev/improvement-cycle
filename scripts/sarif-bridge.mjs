@@ -415,6 +415,22 @@ function runSelftest() {
 		if (missRes.status !== 1 || dirRes.status !== 1) {
 			throw new Error('expected exit 1 on missing backlog and directory ingest path');
 		}
+		// IC-359: invalid-JSON ingest, stdout export, and unwritable --out error exit
+		const badJsonFile = path.join(tmp, 'bad.sarif');
+		fs.writeFileSync(badJsonFile, '{not valid json', 'utf8');
+		const badIngRes = spawnSync(process.execPath, [selfPath, 'ingest', '--in', badJsonFile], { encoding: 'utf8' });
+		if (badIngRes.status !== 1 || !badIngRes.stderr.includes('error: invalid SARIF input')) {
+			throw new Error(`expected invalid SARIF input error, got status=${badIngRes.status} stderr=${badIngRes.stderr}`);
+		}
+		const stdoutExp = spawnSync(process.execPath, [selfPath, 'export', '--backlog', curFile], { encoding: 'utf8' });
+		const stdoutSarif = stdoutExp.status === 0 ? JSON.parse(stdoutExp.stdout) : null;
+		if (!stdoutSarif || stdoutSarif.version !== '2.1.0' || !Array.isArray(stdoutSarif.runs?.[0]?.results)) {
+			throw new Error(`expected valid SARIF 2.1.0 on stdout export, got status=${stdoutExp.status} stderr=${stdoutExp.stderr}`);
+		}
+		const badOutRes = spawnSync(process.execPath, [selfPath, 'export', '--backlog', curFile, '--out', tmp], { encoding: 'utf8' });
+		if (badOutRes.status !== 1 || !badOutRes.stderr.includes('error: cannot write SARIF output')) {
+			throw new Error(`expected cannot write SARIF output error, got status=${badOutRes.status} stderr=${badOutRes.stderr}`);
+		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
@@ -527,7 +543,12 @@ function main() {
 	});
 	const json = JSON.stringify(sarif, null, 2) + '\n';
 	if (opts.outPath) {
-		fs.writeFileSync(path.resolve(opts.outPath), json, 'utf8');
+		try {
+			fs.writeFileSync(path.resolve(opts.outPath), json, 'utf8');
+		} catch (e) {
+			process.stderr.write(`error: cannot write SARIF output (${e?.message || 'write failed'})\n`);
+			process.exit(1);
+		}
 	} else {
 		process.stdout.write(json);
 	}
