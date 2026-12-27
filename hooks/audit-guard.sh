@@ -370,7 +370,7 @@ if [ "$deny" -eq 0 ] && [ -z "${noredir:-}" ]; then
 	fi
 fi
 if [ "$deny" -eq 1 ]; then
-	if has git && printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(` ])git +'; then guard_log git-write; else guard_log bash-mutation; fi
+	guard_log "${rule:-write-command}"
 	unmark="rm -f '$marker'"
 	[ "$tool" = PowerShell ] && unmark="Remove-Item -Force '$marker'"
 	printf '%s\n' "Blocked (rule: $rule): the improvement audit is running, so commands that change files are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: $unmark (the user can also delete that file in a file manager)" >&2

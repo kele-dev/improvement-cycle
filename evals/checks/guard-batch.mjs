@@ -540,6 +540,25 @@ try {
 		fails++;
 	}
 
+	// IC-320: .guard.log records exact matched rule token and avoids mislabeling non-git blocks mentioning git
+	fs.rmSync(logPath, { force: true });
+	const [pkgRes, rmRes] = runBatch([
+		{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'npm install x; echo git status' } }), projDir: proj },
+		{ payload: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf SECRETWORD' } }), projDir: proj },
+	]);
+	const ruleLogLines = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split(/\r?\n/) : [];
+	if (
+		pkgRes.code !== 2
+		|| rmRes.code !== 2
+		|| ruleLogLines.length !== 2
+		|| !/ package-or-build$/.test(ruleLogLines[0])
+		|| !/ write-command$/.test(ruleLogLines[1])
+		|| ruleLogLines.join('\n').includes('SECRETWORD')
+	) {
+		console.error(`  guard-batch FAIL [IC-320 rule-log]: lines=${JSON.stringify(ruleLogLines)}`);
+		fails++;
+	}
+
 	// Stale marker (4h) fails open and notifies once as JSON systemMessage
 	const oldTime = new Date(Date.now() - 250 * 60 * 1000);
 	fs.utimesSync(marker, oldTime, oldTime);
@@ -692,7 +711,7 @@ try {
 	}
 
 	if (fails === 0) {
-		console.log(`guard-batch: ${reqs.length + 12 + symlinkChecked} cases OK in ${dt}ms`);
+		console.log(`guard-batch: ${reqs.length + 14 + symlinkChecked} cases OK in ${dt}ms`);
 	}
 } finally {
 	cleanup();

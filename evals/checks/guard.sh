@@ -315,11 +315,16 @@ guard_cases_messages_and_logs() {
 	guard_expect 2 'rm -rf SECRETWORD'
 	if [ "$(wc -l < "$root/guard/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
 		|| grep -q SECRETWORD "$root/guard/docs/improvement/.guard.log" \
-		|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ bash-mutation$' "$root/guard/docs/improvement/.guard.log"; then
+		|| ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ write-command$' "$root/guard/docs/improvement/.guard.log"; then
 		guard_ok=1; echo "  guard: denial did not log exactly one command-free line"
 	fi
 	guard_expect 0 'git status'
 	[ "$(wc -l < "$root/guard/docs/improvement/.guard.log" | tr -d ' ')" = 1 ] || { guard_ok=1; echo "  guard: an allowed call wrote to the guard log"; }
+	rm -f "$root/guard/docs/improvement/.guard.log"
+	guard_expect 2 'npm install x; echo git status'
+	if ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [A-Za-z0-9_-]+ package-or-build$' "$root/guard/docs/improvement/.guard.log"; then
+		guard_ok=1; echo "  guard: denial logged wrong rule token for non-git block mentioning git"
+	fi
 	rm -f "$root/guard/docs/improvement/.guard.log"
 	m230="$root/guard/docs/improvement/.audit-active"
 	if { command -v node >/dev/null 2>&1 && node -e 'const t=new Date(Date.now()-230*60000);require("fs").utimesSync(process.argv[1],t,t)' "$m230" 2>/dev/null; } || touch -d '230 minutes ago' "$m230" 2>/dev/null; then

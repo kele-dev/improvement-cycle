@@ -690,8 +690,7 @@ function evaluate(input, projDir, markerDisplayOverride, markerFsOverride, fsPro
 	}
 
 	if (matchedRule) {
-		const isGit = matchedRule.startsWith('git-') || /(?:^|[;&|(` ])git +/.test(linesToCheck.join('\n'));
-		guardLog(markerDir, tool, isGit ? 'git-write' : 'bash-mutation');
+		guardLog(markerDir, tool, matchedRule);
 		const unmark = tool === 'PowerShell' ? `Remove-Item -Force '${marker}'` : `rm -f '${marker}'`;
 		return {
 			code: 2,
