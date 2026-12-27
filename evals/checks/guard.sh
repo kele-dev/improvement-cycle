@@ -202,6 +202,12 @@ guard_core_w6() {
 	guard_expect 2 '{ touch x; }'
 	guard_expect 2 'GIT_EXEC_PATH=x git status'
 	guard_expect 0 'GIT_PAGER=cat git log'
+	guard_expect 2 'tar -f a.tar -x'
+	guard_expect 2 'tar -f a.tar -c src'
+	guard_expect 2 'tar -zf a.tar -xv'
+	guard_expect 0 'tar -tf foo_x.tar'
+	guard_expect 0 'tar -tf a.tar --exclude=x'
+	guard_expect 0 'tar -tf a.tar -C dir'
 }
 guard_core_w7() {
 	guard_expect 2 'python3.12 x.py'

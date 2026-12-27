@@ -243,7 +243,7 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(awk|gawk|mawk|nawk) .*((print|printf)[^;&|>]*>>? *([^ &/]|/[^d])|system\\(|-i +inplace)" \
 	-e "${cmdpos}sed .*(/[gpIiM0-9]*[wWe]( |'|"'"'"'|\$)|['"'"'" ;{}]([0-9,$]+)?[wW] +[^ '"'"'"]|--in-place)" \
 	-e "${cmdpos}sort( .*)? (-[a-zA-Z]*o|--output)" \
-	-e "${cmdpos}tar +(-[a-zA-Z]*[xc][a-zA-Z]*|[a-zA-Z]*[xc][a-zA-Z]*)( |\$)" \
+	-e "${cmdpos}tar +(-?[a-zA-Z]*[xc][a-zA-Z]*|[^;&|]* +-[a-zA-Z]*[xc][a-zA-Z]*)( |\$)" \
 	-e "${cmdpos}tar .*--(extract|get|create)" \
 	-e '(^|[ :])migrate([ :]|$)' \
 	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \

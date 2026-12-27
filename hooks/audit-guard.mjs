@@ -273,7 +273,7 @@ const RE_WRITE_CMD_LIST = [
 	new RegExp(`${CMDPOS}(?:awk|gawk|mawk|nawk) .*(?:(?:print|printf)[^;&|>]*>>? *(?:[^ &/]|\\/[^d])|system\\(|-i +inplace)`),
 	new RegExp(`${CMDPOS}sed .*(?:\\/[gpIiM0-9]*[wWe](?: |'|"|$)|['" ;{}](?:[0-9,$]+)?[wW] +[^ '"]|--in-place)`),
 	new RegExp(`${CMDPOS}sort(?: .*)? (?:-[a-zA-Z]*o|--output)`),
-	new RegExp(`${CMDPOS}tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)`),
+	new RegExp(`${CMDPOS}tar +(?:-?[a-zA-Z]*[xc][a-zA-Z]*|[^;&|]* +-[a-zA-Z]*[xc][a-zA-Z]*)(?: |$)`),
 	new RegExp(`${CMDPOS}tar .*--(?:extract|get|create)`),
 	/(?:^|[ :])migrate(?:[ :]|$)/,
 	new RegExp(`${CMDPOS}(?:patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)(?: |$)`),
