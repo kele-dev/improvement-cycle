@@ -4,11 +4,19 @@ Contributions to `improvement-cycle` are welcome via pull requests against `main
 
 ## Requirements
 
-- POSIX `sh` (Git Bash on Windows)
-- Node.js 18+ (zero third-party runtime or test dependencies)
+- Node.js 18+ (zero third-party runtime or test dependencies; hooks, `scripts/install.mjs`, and core Node evals run natively without POSIX `sh`)
+- POSIX `sh` (Git Bash on Windows) — required only for `sh evals/check-skill.sh`, `sh -n`, and `install.sh`
 - Optional: `shellcheck` (`-S warning` in CI) and `claude` CLI (`claude plugin validate` in strict CI)
 
 ## Local Checks
+
+Fast native Node checks (no POSIX `sh` required):
+
+```sh
+node scripts/install.mjs --doctor
+node evals/checks/guard-batch.mjs
+node evals/run-behavioral-evals.mjs
+```
 
 Run the full check suite before opening a PR (`check-skill.sh` runs `guard-batch.mjs`, `run-behavioral-evals.mjs`, and all script `--selftest` checks):
 
