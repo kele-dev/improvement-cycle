@@ -43,22 +43,6 @@ function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
 }
 
-// Start async utility script selftests early so they overlap with synchronous tests 1-7 (IC-365).
-const utilitySelftestCases = [
-	['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
-	['hooks/next-step.mjs', 'next-step selftest OK'],
-	['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
-	['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
-	['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
-	['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
-	['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
-];
-const utilitySelftestsPromise = Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
-	const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8' });
-	assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
-}));
-utilitySelftestsPromise.catch(() => {});
-
 // 1. Progressive disclosure & prompt-budget contract
 test('progressive-disclosure-budget', () => {
 	const skillPath = path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md');
@@ -600,7 +584,20 @@ test('cross-harness-guard-installer', () => {
 
 // 8. Utility script selftest suite (IC-245)
 await testAsync('utility-script-selftests', async () => {
-	await utilitySelftestsPromise;
+	// Run parallel execFileAsync calls together here to avoid spawnSync interleaving on macOS Node 18.
+	const utilitySelftestCases = [
+		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
+		['hooks/next-step.mjs', 'next-step selftest OK'],
+		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
+		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
+		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
+		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
+		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
+	];
+	await Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
+		const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8', timeout: 60000 });
+		assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
+	}));
 });
 
 // 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
