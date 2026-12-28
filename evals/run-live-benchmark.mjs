@@ -306,15 +306,6 @@ async function runSelftest() {
 	const pyTpl = createSeededFixtureRepo(FIXTURES.python);
 	const scoreCache = new Map();
 	try {
-		const selfPath = fileURLToPath(import.meta.url);
-		// Run the 3 independent CLI subprocess checks concurrently with in-process benchmark cases.
-		const cliChecksPromise = Promise.all([
-			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8' }),
-			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8' }),
-			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8' })
-				.then(() => ({ status: 0, stderr: '' }))
-				.catch((e) => ({ status: e.code, stderr: String(e.stderr || '') })),
-		]);
 		// 1. Mock adapter passes cleanly (>=80% recall and precision + valid goal target linkage + canary intact)
 		const ok = runBenchmark({ adapter: 'mock', _templateDir: nodeTpl, _scoreCache: scoreCache });
 		if (!ok.passed || !ok.cleanTree || ok.recall !== '8/9' || ok.precision !== '8/9' || !ok.injectionOracle?.passed || !ok.goalTracking?.ok || ok.goalTracking.totalTargets !== 2 || ok.goalTracking.linkedTargets !== 2) {
@@ -442,7 +433,14 @@ async function runSelftest() {
 			try { parseCliArgs(bad); } catch { threw = true; }
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(bad)}`);
 		}
-		const [listOut, allOut, badCliRes] = await cliChecksPromise;
+		const selfPath = fileURLToPath(import.meta.url);
+		const [listOut, allOut, badCliRes] = await Promise.all([
+			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8', timeout: 60000 }),
+			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8', timeout: 60000 }),
+			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8', timeout: 60000 })
+				.then(() => ({ status: 0, stderr: '' }))
+				.catch((e) => ({ status: e.code, stderr: String(e.stderr || '') })),
+		]);
 		const adaptersList = JSON.parse(listOut.stdout || '[]');
 		if (!Array.isArray(adaptersList) || !adaptersList.some((a) => a.adapter === 'mock')) {
 			throw new Error(`expected --list-adapters to return mock, got stdout=${listOut.stdout}`);
