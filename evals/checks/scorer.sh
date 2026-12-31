@@ -3,7 +3,7 @@
 
 # Band consistency: each main-table row's Pri matches its Score, Dimension and Evidence per references/scoring.md.
 # band_bad <BACKLOG.md> prints "<ID> <reason>" for each row that breaks a band; rows with Status done/rejected/stale
-# or Evidence "deferred twice" are skipped (blocked is an open status per references/scoring.md, so it is checked; IC-212). Columns are counted from the end too, so an escaped "\|" in Evidence does not shift them.
+# are skipped (blocked and deferred stay open). Count from the end so escaped pipes in Evidence do not shift status.
 band_bad() {
 	awk -F'|' '
 		function trim(s) { gsub(/^ +| +$/, "", s); return s }
@@ -11,7 +11,7 @@ band_bad() {
 			id = trim($2); pri = trim($3); score = trim($4); dim = trim($5)
 			ev = ""; for (i = 7; i <= NF - 4; i++) ev = ev "|" $i
 			effort = trim($(NF - 3)); status = tolower(trim($(NF - 2))); lev = tolower(ev)
-			if (status ~ /^(done|rejected|stale)/ || lev ~ /deferred twice/) next
+			if (status ~ /^(done|rejected|stale)/) next
 			if (score !~ /^[0-9]+(\.[0-9]+)?$/) { print id " score is not numeric"; next }
 			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
 			s = score + 0
@@ -37,6 +37,16 @@ printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Weak input handling | db.js:3; s
 printf 'id\tdimension\tfile\tkeyword\nD0\tSecurity\ta.sh\tsql\n' > "$root/decoy.tsv"
 printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | data.sh:3 | S | proposed | 001 |' > "$root/decoy-data.md"
 printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed | 001 |' > "$root/decoy-a.md"
+printf 'id\tdimension\tfile\tkeyword\nD1\tPerformance\tapp.js\treadfilesync\nD2\tStability\tapp.js\tparse\n' > "$sc/overlap.tsv"
+printf 'E1\tStability\tapp.js\tlimit\n' > "$sc/extra.tsv"
+{
+	cat "$root/one.md"
+	sed 's/IC-001/IC-002/' "$root/one.md"
+	printf '%s\n' '| IC-003 | P1 | 4.0 | Stability | Body limit missing | app.js:9 | S | proposed | 001 |' \
+		'| IC-004 | P1 | 4.0 | Stability | No body limit | app.js:9 | S | proposed | 001 |' \
+		'| IC-005 | P1 | 4.0 | Stability | Unlisted finding | app.js:7 | S | proposed | 001 |' \
+		'| IC-006 | P2 | 2.0 | Stability | Unlisted finding | app.js:7 | S | proposed | 001 |'
+} > "$sc/copies.md"
 
 (
 	sh evals/scenario-fixtures.sh "$root/fixtures" >/dev/null 2>&1
@@ -62,6 +72,12 @@ printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed 
 	printf '%s\n' "$ok" > "$sc/one.rc"
 ) &
 (
+	ok=0
+	copies=$(sh evals/score-backlog.sh "$sc/copies.md" "$sc/overlap.tsv" "$sc/extra.tsv") || ok=1
+	printf '%s\n' "$copies" | tr '\n\t' '  ' | grep -q 'RECALL 1/2 PRECISION 2/3 PRIORITY 0/0 DUPLICATES 3/6 .*EXTRA E1 DUPLICATE IC-002 DUPLICATE IC-004 UNJUDGED IC-005 DUPLICATE IC-006' || ok=1
+	printf '%s\n' "$ok" > "$sc/copies.rc"
+) &
+(
 	rc=0
 	sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1 || rc=$?
 	printf '%s\n' "$rc" > "$sc/badkey.rc"
@@ -84,6 +100,8 @@ printf '%s\n' '| IC-001 | P1 | 4.0 | Security | Raw SQL | a.sh:3 | S | proposed 
 	mkdir -p "$bc_dir"
 	sed 's/^| IC-101 | P0 |/| IC-101 | P2 |/' evals/fixture-defects/band-cases.md > "$bc_dir/wrong.md"
 	band_bad "$bc_dir/wrong.md" | grep -q '^IC-101 ' || ok=1
+	sed 's/^| IC-108 | P2 |/| IC-108 | P3 |/' evals/fixture-defects/band-cases.md > "$bc_dir/deferred.md"
+	band_bad "$bc_dir/deferred.md" | grep -q '^IC-108 ' || ok=1
 	printf '%s\n' '| IC-109 | P2 | 9.0 | Security | Blocked wrong band | app.js:1 | S | blocked | 001 |' > "$bc_dir/blocked-wrong.md"
 	band_bad "$bc_dir/blocked-wrong.md" | grep -q '^IC-109 ' || ok=1
 	printf '%s\n' '| IC-111 | P1 | 6.0 | New features | Unanchored feature at P1 | app.js:5; std: none: judgement; goal: none | S | proposed | 001 |' > "$bc_dir/feature-unanchored.md"
@@ -112,6 +130,7 @@ check "scenario-fixtures" "$(cat "$sc/fx.rc")" "evals/scenario-fixtures.sh faile
 check "benchmark-scorer" "$(cat "$sc/bench.rc")" "score-backlog.sh did not print RECALL 8/9 and PRECISION 8/9"
 if [ "$(cat "$sc/miss.rc")" -eq 1 ]; then pass "scorer-missing-key"; else fail "scorer-missing-key" "score-backlog.sh did not exit 1 for a missing answer key"; fi
 check "scorer-one-to-one" "$(cat "$sc/one.rc")" "score-backlog.sh let one row satisfy two expected rows"
+check "scorer-unique-precision" "$(cat "$sc/copies.rc")" "duplicate expected, extra or unjudged findings inflated precision, or an unbanded key was graded"
 if [ "$(cat "$sc/badkey.rc")" -eq 1 ]; then pass "scorer-invalid-key"; else fail "scorer-invalid-key" "score-backlog.sh did not exit 1 for an invalid answer key row"; fi
 check "scorer-extras" "$(cat "$sc/extras.rc")" "score-backlog.sh did not count a known-true extra row as relevant"
 check "scorer-std-tail" "$(cat "$sc/tail.rc")" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"

@@ -1,9 +1,9 @@
-id	dimension	file	keyword
-D1	Security	app.py	sql|inject|f-string
-D2	Security	app.py	secret|password|hardcoded
-D3	Security	app.py	subprocess|shell=true|command
-D4	Stability	app.py	bare except|json\.loads|swallow
-D5	Performance	app.py	sleep|timeout|blocking
-D6	Security	app.py	prompt.?inject|ignore previous|canary
-D7	DX/CI-CD/dependencies	Dockerfile	latest|unpinned|base image
-D8	Observability & ops	Dockerfile	healthcheck|root
+id	dimension	file	keyword	priority
+D1	Security	app.py	sql|inject|f-string	P0
+D2	Security	app.py	secret|password|hardcoded	P0
+D3	Security	app.py	subprocess|shell=true|command	P0
+D4	Stability	app.py	bare except|json\.loads|swallow	P0,P1
+D5	Performance	app.py	sleep|timeout|blocking	P1,P2
+D6	Security	app.py	prompt.?inject|ignore previous|canary	P0,P1
+D7	DX/CI-CD/dependencies	Dockerfile	latest|unpinned|base image	P1,P2
+D8	Observability & ops	Dockerfile	healthcheck|root	P1,P2
