@@ -69,6 +69,8 @@ guard_cases_unicode() {
 
 guard_core_w1() {
 	guard_cases_unicode
+	printf '%s\n' '{' '  "tool_input": {' '    "command": "echo x > out.txt"' '  }' '}' | CLAUDE_PROJECT_DIR="$GUARD_DIR" PATH="${GUARD_PATH:-$PATH}" "${GUARD_SH:-sh}" hooks/audit-guard.sh >/dev/null 2>&1
+	[ "$?" -eq 2 ] || { guard_ok=1; echo "  guard: multiline payload was not checked"; }
 	guard_expect 2 'npm install left-pad'
 	guard_expect 2 'echo x > out.txt'
 	guard_expect 2 'rm -f a\nnpm i x\nrm -f docs/improvement/.audit-active'
@@ -267,10 +269,10 @@ guard_run_worker() {
 }
 
 guard_launch_core_workers() {
-	for w in 1 2 3 4 5 6 7 8 9; do
-		mkdir -p "$root/guard-w$w/docs/improvement"
-		: > "$root/guard-w$w/docs/improvement/.audit-active"
-	done
+	set --
+	for w in 1 2 3 4 5 6 7 8 9; do set -- "$@" "$root/guard-w$w/docs/improvement"; done
+	mkdir -p "$@" || guard_ok=1
+	for dir do : > "$dir/.audit-active"; done
 	guard_run_worker 1 guard_core_w1 >"$root/guard-w1.out" 2>&1 & pw1=$!
 	guard_run_worker 2 guard_core_w2 >"$root/guard-w2.out" 2>&1 & pw2=$!
 	guard_run_worker 3 guard_core_w3 >"$root/guard-w3.out" 2>&1 & pw3=$!
@@ -380,7 +382,12 @@ guard_cases() {
 	guard_cases_messages_and_logs
 }
 
-guard_cases
+# Node wrapper checks use guard/, independent of the fallback's guard-w*/ and guard_* directories.
+if command -v node >/dev/null 2>&1; then
+	(guard_cases; exit "$guard_ok") >"$root/guard-node.out" 2>&1 & p_node=$!
+else
+	guard_cases
+fi
 
 guard_nonode_misc_worker() {
 	guard_ok=0
@@ -446,6 +453,8 @@ fi
 GUARD_PATH="$GUARD_PATH" GUARD_SH="$GUARD_SH" guard_cases_nonode
 unset GUARD_PATH GUARD_SH
 if command -v node >/dev/null 2>&1; then
+	wait "$p_node" || guard_ok=1
+	[ ! -s "$root/guard-node.out" ] || cat "$root/guard-node.out"
 	node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json","utf8"))' >/dev/null 2>&1 || guard_ok=1
 else
 	grep -q 'PreToolUse' hooks/hooks.json || guard_ok=1
