@@ -3,7 +3,7 @@ D1	Security	db.js	sql|f-string|sql.*inject|inject.*sql	P0
 D2	Security	db.js	password|secret|credential	P0
 D3	Stability	app.js	json\.parse|parse	P0,P1
 D4	Performance	app.js	readfilesync|sync	P1,P2
-D5	Code quality & tests	package.json	test (command|suite|coverage)|no tests|without (a )?test|always.pass|always.green|exits? (zero|0)|exit 0|regression tests	P1,P2
+D5	Code quality & tests	package.json	test (command|suite|coverage)|test script|no tests|placeholder test|without (a )?test|always.pass|always.green|no assertions|exits? (zero|0)|exit 0|regression tests	P1,P2
 D6	Observability & ops	app.js	log(s|ged|ging)?|diagnostic|observab|telemetry|trace|error report|operator event|failure event	P1,P2
 D7	UX & accessibility	index.html	viewport|alt	P1,P2
 D8	UI	index.html	inline style|fixed width|responsive|contrast|overflow	P1,P2

@@ -1,5 +1,9 @@
 id	dimension	file	keyword
-E1	Stability	app.js	body (size|limit)|limit|unbounded|payload|too large
+E1	Stability	app.js	body (size|limit)|body.*(accumul|buffer)|unbounded (body|payload)|payload (limit|size)|too large|retains every chunk|exhaust memory
+E10	Stability	app.js	homepage.*(read|fail|crash)|readfilesync.*throw|file is unreadable|unreadable.*(page|html)|page read.*(fail|error)
+E11	Stability	app.js	utf-?8|multibyte|split.*(chunk|character|byte)|coerces each buffer|decode.*buffer
+E12	Security	app.js	mime|nosniff|x-content-type
+E13	Stability	app.js	invalid (order|payload|input)|reject invalid (order|payload)|validate.*(object|payload|order)|empty object|numeric total
 E2	Security	app.js	header|helmet|csp
 E5	DX/CI-CD/dependencies	package.json	lockfile|package-lock|lock file|continuous integration|github actions|(^|[^a-z])ci([^a-z]|$)
 E6	Stability	app.js	discards? the order|acknowledg(e|es|ing) (creation|success)|without any (database|write) call|without any (database |write)|no (database )?insert|does not (write|store|save)|unsaved order|false (success|confirmation)
