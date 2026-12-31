@@ -498,6 +498,20 @@ test('ranking-parity', () => {
 			input: messages.join('\n') + '\n', env: { ...process.env, IC_STATE_DIR: state }, encoding: 'utf8',
 		}).trim().split('\n').map((line) => JSON.parse(line).result.structuredContent.items);
 		assert(ids(out[0]) === '002,001,004' && ids(out[1]) === expected, 'MCP ordering differs from cycle recommendations');
+		assert(data.warnings.length === 0, data.warnings.join('\n'));
+		fs.writeFileSync(path.join(state, 'BACKLOG.md'), [
+			...rows,
+			'| IC-012 | P1 | 5 | Observability & ops | LOST orders! | `b:2`; override: data loss | L | blocked (waiting) | 001 |',
+			'| IC-013 | P0 | 9 | Stability | Rounding | b:2; needs investigation; std: none: judgement; goal: none | S | deferred | 001 |',
+			'| IC-014 | P0 | 5 | Stability | Lost orders | b:3; override: data loss, needs investigation; std: none: judgement; goal: baseline safety | L | proposed | 001 |',
+			'| IC-015 | P1 | 6 | Stability | Lost orders | b:2 | S | done | 001 |',
+			'## Archive',
+			'| IC-016 | P1 | 6 | Stability | Lost orders | b:2 | S | rejected | 001 |',
+		].join('\n'));
+		const checked = validateState(state);
+		assert(checked.ok && checked.warnings.length === 3 && checked.warnings.some((w) => /IC-012: .*requires P0/.test(w))
+			&& checked.warnings.some((w) => /IC-012: possible duplicate of IC-002/.test(w))
+			&& checked.warnings.some((w) => /IC-013: judgement P0/.test(w)), `wrong triage warnings: ${checked.warnings}`);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

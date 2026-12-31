@@ -16,6 +16,7 @@ const VALID_STATUSES = new Set(['proposed', 'picked', 'in-progress', 'done', 'bl
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
 const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const OVERRIDE = /(?:^|;)\s*(?:P0 )?override\s*:\s*[^;\s]/i;
 const VALID_TARGET_KINDS = new Set(['quality', 'capability']);
 const VALID_TARGET_STATUSES = new Set(['unmet', 'partial', 'met']);
 const MAX_STATE_BYTES = 2 * 1024 * 1024;
@@ -206,7 +207,7 @@ export function rankOpenItems(rows, goals, stateDir, priority, dimension) {
 		&& (!priority || r.priority === priority) && (!dim || r.dimension.toLowerCase() === dim));
 	if (open.length < 2) return open;
 	const targets = new Set(goals?.confirmed ? goals.openTargets.map((t) => t.id) : []);
-	const override = (r) => r.priority === 'P0' && /(?:^|;)\s*(?:P0 )?override\s*:/i.test(r.evidence);
+	const override = (r) => r.priority === 'P0' && OVERRIDE.test(r.evidence);
 	const target = (r) => targets.has(/(?:^|;)\s*goal:\s*(G\d+)\b/i.exec(r.evidence)?.[1]);
 	const tier = (r) => r.dimension === 'Security' ? 0 : r.dimension === 'Stability' ? 1 : 2;
 	const prior = (r) => {
@@ -476,6 +477,27 @@ export function summarizeGoals(stateDir) {
 	};
 }
 
+// Flag contradictory decisions, never infer severity from prose or merge on the user's behalf.
+function checkOpenFindings(rows, warnings) {
+	const seen = new Map();
+	for (const { id, section, status, priority, evidence, title } of rows) {
+		if (section !== 'main' || !OPEN_STATUSES.has(status)) continue;
+		const override = OVERRIDE.test(evidence);
+		if (override && priority !== 'P0') warnings.push(`${id}: confirmed override requires P0, got ${priority}`);
+		if (priority === 'P0' && /;\s*std:\s*none:\s*judgement\s*(?:;|$)/i.test(evidence)
+			&& (!override || !/\bneeds investigation\b/i.test(evidence))) {
+			warnings.push(`${id}: judgement P0 requires an override reason and needs investigation`);
+		}
+		const anchor = /^`?([^;`\s]+:\d+)\b/.exec(evidence)?.[1];
+		if (!anchor) continue;
+		const normalized = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+		if (!normalized) continue;
+		const key = `${anchor} ${normalized}`;
+		if (seen.has(key)) warnings.push(`${id}: possible duplicate of ${seen.get(key)}; compare the fixes`);
+		else seen.set(key, id);
+	}
+}
+
 export function validateState(stateDir) {
 	const backlogPath = path.join(stateDir, 'BACKLOG.md');
 	if (!fs.existsSync(backlogPath)) {
@@ -488,6 +510,7 @@ export function validateState(stateDir) {
 		return { ok: false, errors: [e?.message || 'cannot read BACKLOG.md'], warnings: [], rows: [], budget: null, goals: null };
 	}
 	const { rows, errors, warnings } = parseBacklogFull(backlogRaw);
+	checkOpenFindings(rows, warnings);
 	const goals = summarizeGoals(stateDir);
 	const allErrors = goals.hasSection || goals.errors.length ? errors.concat(goals.errors) : errors;
 	const allWarnings = goals.hasSection ? warnings.concat(goals.warnings) : warnings;
@@ -786,7 +809,7 @@ function runSelftest() {
 		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
 		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
 		'| IC-010 | P1 | 6.0 | Security | Fix check | a.js:1 \\| b.js:2; std: none: judgement; goal: baseline safety | S | proposed | 002 |',
-		'| IC-011 | P0 | 9.0 | Stability | Crash fix | b.js:4; std: none: judgement; goal: baseline safety | S | picked | 002 |',
+		'| IC-011 | P0 | 9.0 | Stability | Crash fix | b.js:4; override: main flow crash, needs investigation; std: none: judgement; goal: baseline safety | S | picked | 002 |',
 		'| IC-012 | P2 | 3.0 | Performance | Slow loop | c.js:9; std: none: judgement; goal: none | M | deferred | 002 |',
 		'| IC-013 | P2 | 2.0 | Security | Rejected item | d.js:1; std: none: judgement; goal: none | S | rejected | 002 |',
 		'| IC-014 | P1 | 4.0 | Stability | Blocked item | e.js:2; std: none: judgement; goal: baseline safety | S | blocked | 002 |',

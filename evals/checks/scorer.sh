@@ -16,10 +16,15 @@ band_bad() {
 			if (effort !~ /^[SML]$/) print id " effort is not S, M or L"
 			s = score + 0
 			secsta = (dim == "Security" || dim == "Stability")
-			ovr = (lev ~ /(^|[^a-z])override([^a-z]|$)/ || index(lev, "needs investigation") > 0)
+			ovr = (lev ~ /[;|][ \t]*(p0 )?override[ \t]*:[ \t]*[^;| \t]/)
+			judgement = (lev ~ /;[ \t]*std:[ \t]*none:[ \t]*judgement[ \t]*(;|$)/)
 			ft_lift = (lev ~ /(^|[|; \t])goal:[ \t]*g[0-9]+([:; \t]|$)/ || index(lev, "record: cycles/") > 0)
-			if (pri == "P0") { if (!((s >= 8 && secsta) || ovr)) print id " P0 without score band or override" }
-			else if (pri == "P1") { if ((dim == "New features" && !ft_lift) || !((s >= 4 && s < 8) || (s >= 8 && !secsta))) print id " P1 does not match score " score " in " dim }
+			if (ovr && pri != "P0") print id " override requires P0"
+			else if (pri == "P0") {
+				if (judgement && (!ovr || !index(lev, "needs investigation"))) print id " judgement P0 needs an override and investigation note"
+				else if (!ovr && !(s >= 8 && secsta)) print id " P0 without score band or override"
+			}
+			else if (pri == "P1") { if ((dim == "New features" && !ft_lift) || s < 4 || (s >= 8 && secsta && !judgement)) print id " P1 does not match score " score " in " dim }
 			else if (pri == "P2") { if (!((s >= 2 && s < 4) || (dim == "New features" && s >= 2))) print id " P2 does not match score " score }
 			else if (pri == "P3") { if (s >= 2) print id " P3 but score " score " is not below 2.0" }
 			else print id " unknown priority " pri
@@ -106,6 +111,10 @@ printf 'E1\tStability\tapp.js\tlimit\n' > "$sc/extra.tsv"
 	band_bad "$bc_dir/blocked-wrong.md" | grep -q '^IC-109 ' || ok=1
 	printf '%s\n' '| IC-111 | P1 | 6.0 | New features | Unanchored feature at P1 | app.js:5; std: none: judgement; goal: none | S | proposed | 001 |' > "$bc_dir/feature-unanchored.md"
 	band_bad "$bc_dir/feature-unanchored.md" | grep -q '^IC-111 ' || ok=1
+	sed -e 's/^| IC-107 | P0 |/| IC-107 | P2 |/' -e 's/^| IC-112 | P1 |/| IC-112 | P0 |/' evals/fixture-defects/band-cases.md > "$bc_dir/overrides.md"
+	bad=$(band_bad "$bc_dir/overrides.md")
+	printf '%s\n' "$bad" | grep -q '^IC-107 ' || ok=1
+	printf '%s\n' "$bad" | grep -q '^IC-112 ' || ok=1
 	rm -rf "$bc_dir"
 	printf '%s\n' "$ok" > "$sc/bc.rc"
 ) &
