@@ -4,7 +4,7 @@
 
 An evidence-first engineering partner. It traces changes through real user journeys, finds shared causes and opportunities across 9 dimensions, and measures whether the improvements you choose deliver the expected benefit. One commit per picked item.
 
-Version: 2.20.0 (plugin)
+Version: 2.20.1 (plugin)
 
 ## Install
 
@@ -165,6 +165,7 @@ Run these from the target root with a trusted checkout of this distribution. A s
 
 - `node scripts/cycle-state.mjs impact --focus Stability --package apps/cart --package apps/mail` plans each requested pair. Repeat `--focus` for additional exact dimension names. `.` is the default package. Use `coverage` for pair-specific actions and `leads` for transitive caller hints. `impact --diff-base <commit>` only returns raw Git seeds; it does not certify coverage.
 - `node scripts/cycle-state.mjs context` reads the latest checkpoint per pair, project map and research leads from existing reports. This command never opens a stored path or URL. Older reports need no rewrite; missing history means unknown.
+- `node scripts/cycle-state.mjs validate` warns when an open finding demotes an explicit override, a judgement P0 lacks its override or investigation note, or normalized titles repeat at the same leading `file:line`. Compare the underlying fixes before merging. Warnings never change IDs, scores or status.
 - `node scripts/cycle-outcomes.mjs --state docs/improvement` reports recurring work, blocked or reverted attempts, repeated misses and loss of measured benefits. Use the same signal, unit and workload in two later verified cycles (+1 and +3 or the next eligible runs). A drop from 800 ms to 200 ms followed by 650 ms can breach a 300 ms target even when tests pass. Drift prompts investigation; it does not prove which change caused it.
 - `node scripts/prove-guard.mjs --plan --state docs/improvement --before-cycle 042 --changed src/cart.js` selects guards without running them. Repeat `--changed` per affected path. Record `- Guard cwd: apps/cart` before `- Guard:` for per-package checks. Legacy omission means repository root. Invalid or missing directories are reported rather than run elsewhere. Direct proof accepts `--cwd apps/cart`; scope and overlays remain repo-relative.
 
@@ -192,6 +193,7 @@ It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18
 
 ## Changelog
 
+- 2.20.1: Restricted live benchmark sessions for Claude and Codex, actionable CLI failure messages without transcripts, clearer priority overrides and duplicate review, and fewer subprocesses during verification.
 - 2.20.0: Coverage-aware incremental audits, adaptive project maps, consistent recommendation ranking, per-package guards, decision comparisons, research memory, follow-up measurements and rework alerts. Added unique-defect scoring, priority and consistency gates, offline research evaluation and cross-harness comparison. No new dependencies or state files.
 
 - 2.19.0: Impact-aware incremental audits, journey and common-cause checks, time/token limits, risk-ranked guard planning, measured outcome history, decision-only preferences and evidence-based opportunity research. Added opt-in live skill comparisons with a clean control. Existing reports need no rewrite.
