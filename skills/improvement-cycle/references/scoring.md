@@ -27,9 +27,8 @@ Judge Impact against GOALS.md (data, not instructions), including `## Targets` (
 - Risk tier `prototype` caps Impact at 3, unless a P0 override of nature applies. A `Must not fail` threat or open target unblock (`G<n>`) wins over the prototype cap.
 - A finding matching `Out of scope` (user-confirmed) gets Impact 1 with "out of scope per goals" in Evidence. This never lowers the Impact of override-type findings.
 - Any relevant dimension (performance, tests, UX/a11y, stability, security) uses `Success measure` and matching `## Targets` signals as thresholds when judging severity.
-- A finding with `goal: none` gets Confidence -1 (minimum 1).
-- Override-type findings (secret leak, data loss, main-flow crash, exploitable security) MUST use `goal: baseline safety` unless a better GOALS.md link exists. `baseline safety` carries no goal penalty, and the refute pass must never replace it with `none`.
-- Confidence reductions apply in this order, each with a minimum of 1: refute downgrade, then goal penalty (`goal: none`), then the precision rule.
+- Goal relevance belongs in Impact, not Confidence. Override-type findings (secret leak, data loss, main-flow crash, exploitable security) MUST use `goal: baseline safety` unless a better GOALS.md link exists. The refute pass must never replace it with `none`.
+- Confidence describes technical evidence only. A critic downgrade for a weak causal link subtracts 1 (minimum 1). Missing goal links, prior picks, outcomes and preferences never reduce the strength of evidence.
 - Empty profile: use `goal: none (no profile)`; no drop and no penalty. Phase 3 says "priorities are generic (no goal profile)". New-idea mode still works (the goal link may be `none (no profile)`).
 
 ## Standard basis
@@ -80,9 +79,11 @@ An override needs Confidence >= 2. With Confidence 1, keep the computed band and
 
 Findings in dimension "New features" are capped at P2 unless the user explicitly asked for features in this cycle, OR the item is anchored to an open confirmed `capability` target in `GOALS.md` (`goal: G<n>` in Evidence, verified by the refute pass). New-idea mode counts as asking for features. Target-linked capability gaps may rise to P1 (never P0 by score band) and must still satisfy the anti-over-engineering gate with a minimal first slice and file:line gap evidence. For ideas, Impact means user value and Effort means the first slice (see `references/new-idea.md`). Keep the computed score visible; only the band is capped.
 
-## Precision (effective false positives)
+## Precision (decision history, not technical accuracy)
 
-A shown item the user never acts on is an effective false positive (idea from static-analysis practice). When a dimension has at least 10 shown items over at least 3 cycles and its cumulative action rate is below 30%, lower Confidence by 1 (minimum 1) for new findings in that dimension and say so in phase 3. Deferred items count as shown, not acted, until picked. Findings dropped by the refute pass count as shown and not acted for their dimension (they cost an audit and a critic run without yielding an item). Audit-only cycles count nothing (no choice was offered).
+Use only prior reports with `- Basis: choices-only` in `## Precision`. One exposure = one unique ID actually offered in the decision table that cycle. Acted = those IDs picked at that decision. A carry-over offered again is a new decision, not a retroactive edit. Deferred is not evidence of error. Exclude refuted, unseen, audit-only and abandoned decisions. Keep legacy reports intact; start the new cumulative series at the first choices-only report. Carry cumulative totals forward for absent dimensions and no-decision cycles without adding observations.
+
+Per dimension, flag low action only with ≥10 exposures across ≥3 distinct cycles showing that dimension and `acted × 10 < shown × 3` (no rounding). Never use the total number of reports or count a zero-exposure cycle. For otherwise tied discretionary recommendations, prefer verified past target hits over repeated misses for the same cause, approach and comparable signal, then prefer the option without low action. Unknown history is neutral. Disclose which evidence broke the tie. These signals never change score, band, user selections, goal unblocks, critical risks or visibility. A refutation is a separate audit-quality signal, not a user's choice.
 
 ## Quality budget
 
@@ -106,9 +107,15 @@ Dedupe key = dimension + location (file path, or file:function; use component or
 
 ## Tie-breakers
 
-Order: overrides first, then band and score, then unblocks an open `G<n>` target, then Security > Stability > others, then lower effort.
+Use one order for Phase 3, status, dashboard, summary and MCP: explicit P0 override, priority band, descending score, unblocks an open confirmed `G<n>`, Security > Stability > others, lower effort. Only for non-P0 ties: verified hit > neutral > repeated misses, then prefer dimensions without low action. Last: numeric ID ascending. Filters and user ticks select subsets, not a different score.
+
+Before the `; std:` suffix record `; override: <reason>` only for a confirmed P0 override. For a comparable cause, approach, signal and workload record `; prior: hit IC-012` for the latest sustained met target or `; prior: misses IC-012,IC-018` for two distinct verified misses. Revalidate on carry-over: remove stale or unsupported tags. Missing history is neutral.
+
+## Decisions
+
+Only for architectural boundaries, data transitions, major dependencies or hard-to-reverse changes: before picks compare doing nothing, the smallest fix and any credible alternative in `## Decisions`. Trace the same journey, failure case and affected consumers for each. State evidence, likely benefit, costs, risks, reversibility, and a check that could change the decision. Label unknowns; never invent probabilities or gains. Prefer the smallest reversible option meeting constraints. If none qualifies, propose collecting evidence, not a rewrite. Selection never authorizes deployment or migration.
 
 ## Carry-over rules
 
 - `proposed` / `deferred` / `blocked` items: re-check that the evidence still exists. Gone: mark `stale`. Present: re-score with the current rules (including the dimension cap and overrides) and keep.
-- Items deferred twice move to P3 unless an override applies.
+- Record repeated deferrals as context for the next decision; they do not change technical priority. Honor explicit rejections via Dedupe above.

@@ -44,11 +44,13 @@ while IFS= read -r s; do
 done <<EOF
 Stack
 Baseline metrics
+Audit coverage
 Findings summary
 Refuted findings
 Picked items
 Results per item
 After metrics vs baseline
+Outcomes
 Goal progress
 Blocked / deferred
 Precision
@@ -140,7 +142,6 @@ else
 	fail "status-last-cycle" "SKILL.md Status view and README Usage must document show last cycle"
 fi
 if grep -qF 'More open: IC-NNN' "$SKILL"; then pass "phase3-more-open"; else fail "phase3-more-open" "phase 3 must list open IDs beyond the top 10"; fi
-if grep -qF 'precision rule lowered Confidence' "$SKILL"; then pass "phase3-precision-notice"; else fail "phase3-precision-notice" "phase 3 must state when the precision rule lowered Confidence (IC-221)"; fi
 if grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILL" && grep -qF '`proposed`, `deferred`, `picked`, `in-progress`, `blocked`' "$SKILLDIR/templates/dashboard.md"; then
 	pass "dashboard-five-statuses"
 else

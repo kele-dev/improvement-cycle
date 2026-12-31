@@ -9,7 +9,7 @@ Scoring and priority bands: see the improvement-cycle skill `references/scoring.
 |----|-----|-------|-----------|-------|----------|--------|--------|-------|
 | IC-001 | P1 | 6.0 | Security | <specific title> | <file:line or command> | S | proposed | 001 |
 
-Evidence ends with `; std: <standard>; goal: <goal link>` (see references/standards.md); never put `|` inside a cell.
+Evidence ends with `; std: <standard>; goal: <goal link>` (see references/standards.md); never put `|` inside a cell. Place applicable `; override: <reason>` and verified `; prior: hit IC-NNN` or `; prior: misses IC-NNN,IC-NNN` before this suffix per `references/scoring.md`.
 
 ## Archive
 
