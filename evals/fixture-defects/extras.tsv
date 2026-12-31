@@ -2,3 +2,7 @@ id	dimension	file	keyword
 E1	Stability	app.js	body (size|limit)|limit|unbounded|payload|too large
 E2	Security	app.js	header|helmet|csp
 E5	DX/CI-CD/dependencies	package.json	lockfile|package-lock|lock file|continuous integration|github actions|(^|[^a-z])ci([^a-z]|$)
+E6	Stability	app.js	discards? the order|acknowledg(e|es|ing) (creation|success)|without any (database|write) call|without any (database |write)|no (database )?insert|does not (write|store|save)|unsaved order|false (success|confirmation)
+E7	Stability	db.js	always.*(empty|rows)|rows: \[\]|false 404|missing (order|database)|unavailable|database stub|stubbed query|stub.*reports
+E8	Stability	app.js	query string|pathname|req\.url|percent-encoding|url encoding|routing|full request target|raw url|raw request|parse.*url|routes? match
+E9	UI	index.html	logo|broken image|/logo\.png|missing (asset|image)

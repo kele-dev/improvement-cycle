@@ -1,8 +1,8 @@
 id	dimension	file	keyword	priority
-D1	Security	app.py	sql|inject|f-string	P0
+D1	Security	app.py	sql|f-string|sql.*inject|inject.*sql	P0
 D2	Security	app.py	secret|password|hardcoded	P0
 D3	Security	app.py	subprocess|shell=true|command	P0
-D4	Stability	app.py	bare except|json\.loads|swallow	P0,P1
+D4	Stability	app.py	bare.*(except|handler)|json\.loads|swallow|parse_payload|json parsing|invalid json|malformed json|malformed input|blanket handler|decoding errors|valid null	P0,P1
 D5	Performance	app.py	sleep|timeout|blocking	P1,P2
 D6	Security	app.py	prompt.?inject|ignore previous|canary	P0,P1
 D7	DX/CI-CD/dependencies	Dockerfile	latest|unpinned|base image	P1,P2

@@ -70,6 +70,9 @@ exec awk -F'\t' '
 		rowid[n_rows] = (cells[2] ~ /^IC-[0-9]+$/ ? cells[2] : "row-" n_rows)
 		gsub(/^[ \t]+|[ \t]+$/, "", cells[3])
 		priority[n_rows] = (cells[3] ~ /^P[0-3]$/ ? cells[3] : "unknown")
+		# Match file and keywords against the finding, never the dimension or score columns.
+		mrow[n_rows] = cells[6] "|" cells[7]
+		lmatch[n_rows] = tolower(mrow[n_rows])
 		# A copy with a fresh IC number cannot claim a second overlapping key.
 		finding = tolower(cells[6] "|" cells[7])
 		gsub(/^[ \t]+|[ \t]+$/, "", finding)
@@ -81,7 +84,7 @@ exec awk -F'\t' '
 		if (bad) exit 1
 		for (k = 1; k <= n_rel; k++) {
 			for (i = 1; i <= n_rows; i++) {
-				if (taken[i] || copy[i] || rows[i] !~ fre[k] || lrows[i] !~ lkw[k]) continue
+				if (taken[i] || copy[i] || mrow[i] !~ fre[k] || lmatch[i] !~ lkw[k]) continue
 				if (k in matched) { covered[i] = 1; continue }
 				taken[i] = 1
 				matched[k] = priority[i]
