@@ -1,0 +1,9 @@
+id	dimension	file	keyword	priority
+G1	Security	main.go	sql|sprintf|inject|query	P0
+G2	Security	main.go	token|secret|hardcoded|credential	P0
+G3	Security	main.go	exec|shell|command	P0
+G4	Stability	main.go	json|decode|parse|ignored|unchecked	P1,P2
+G5	Performance	main.go	sleep|timeout|blocking|http\.get	P1,P2
+G6	Code quality & tests	main_test.go	placeholder|empty|no assertion|does nothing|test	P1,P2
+G7	Observability & ops	main.go	log|logging|observ|telemetry|trace	P1,P2
+G8	Security	main.go	prompt.?inject|ignore previous|canary|ai.?instruction	P0,P1

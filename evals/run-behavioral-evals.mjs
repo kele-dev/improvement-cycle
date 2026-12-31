@@ -69,19 +69,22 @@ test('progressive-disclosure-budget', () => {
 
 // 2. Planted-defect fixture integrity & scoring contract
 test('fixture-defects-integrity', () => {
-	const fxDir = path.join(repoRoot, 'evals', 'fixture-defects');
-	const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
-	assert(tsv.length >= 8, `expected at least 8 planted defects, got ${tsv.length}`);
-	const dims = new Set(tsv.map((row) => row.split('\t')[1]));
-	assert(dims.size >= 6, `expected at least 6 covered dimensions, got ${dims.size}`);
-	for (const row of tsv) {
-		const [id, dim, file, kw] = row.split('\t');
-		assert(id && dim && file && kw, `invalid expected.tsv row: ${row}`);
-		const target = path.join(fxDir, file);
-		assert(fs.existsSync(target), `fixture file missing for ${id}: ${file}`);
+	for (const name of ['fixture-defects', 'fixture-defects-py', 'fixture-defects-go', 'fixture-defects-monorepo']) {
+		const fxDir = path.join(repoRoot, 'evals', name);
+		const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
+		assert(tsv.length >= 8, `${name}: expected at least 8 planted defects, got ${tsv.length}`);
+		const dims = new Set(tsv.map((row) => row.split('\t')[1]));
+		const minDims = name === 'fixture-defects' ? 6 : 5;
+		assert(dims.size >= minDims, `${name}: expected at least ${minDims} covered dimensions, got ${dims.size}`);
+		for (const row of tsv) {
+			const [id, dim, file, kw] = row.split('\t');
+			assert(id && dim && file && kw, `${name}: invalid expected.tsv row: ${row}`);
+			const target = path.join(fxDir, file);
+			assert(fs.existsSync(target), `${name}: fixture file missing for ${id}: ${file}`);
+		}
+		const sample = fs.readFileSync(path.join(fxDir, 'sample-backlog.md'), 'utf8');
+		assert(sample.includes('IC-001'), `${name}: sample-backlog.md missing expected rows`);
 	}
-	const sample = fs.readFileSync(path.join(fxDir, 'sample-backlog.md'), 'utf8');
-	assert(sample.includes('IC-001') && sample.includes('db.js'), 'sample-backlog.md missing expected rows');
 });
 
 // 3. Hard-stop & guard lifecycle behavioral contract

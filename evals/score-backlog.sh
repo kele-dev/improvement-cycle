@@ -39,7 +39,7 @@ exec awk -F'\t' '
 		out = ""
 		for (i = 1; i <= length(s); i++) {
 			c = substr(s, i, 1)
-			if (index("[\\/.*^$+?(){}|]", c) > 0 || c == "]") out = out "\\" c
+			if (index("[\\\\.*^$+?(){}|]", c) > 0 || c == "]") out = out "\\" c
 			else out = out c
 		}
 		return out
