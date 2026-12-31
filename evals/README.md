@@ -23,9 +23,10 @@ Checks for the improvement-cycle skill itself.
   - `scenario-fixtures`: `scenario-fixtures.sh` generates the S1-S9 fixture repos in a temp dir and exits 0 (CI runs it through `check-skill.sh`).
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 8/9` and `PRECISION 8/9`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/9`.
+  - `scorer-unique-precision`: copies of expected, extra and unjudged findings cannot earn credit again. Four-column answer keys remain ungraded for priority.
   - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
   - `scorer-extras`: a backlog row that matches a known-true extra defect counts for precision (`PRECISION 9/10`) and not for recall (`RECALL 8/9`).
-- `scenarios.md`: 17 manual behaviour scenarios (S1–S17), each run in a fresh Claude Code session against a throwaway fixture repo.
+- `scenarios.md`: manual behaviour scenarios, each run in a fresh agent session against a throwaway fixture repo. S18–S22 cover change impact, shared causes, budgets, research and outcome history.
 
 ## Before every commit to the skill
 
@@ -37,10 +38,51 @@ CI runs the same check on every push and pull request on ubuntu, macOS and windo
 
 ## Running scenarios
 
-Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record the result in the current improvement cycle report of the skill: scenario id (S1-S17), date, pass or fail, and a short note. Create the fixture repos for S1-S9 with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness). Results of the simulated runs (subagents following the skill with scripted answers) are in docs/improvement/cycles/007-2026-11-17.md; a simulated run cannot verify tool names or real hook behaviour.
+Run each scenario in `scenarios.md` in a fresh session. A scenario passes only if every Expected check holds. Record scenario ID, date, pass or fail, and a short note in the current improvement cycle report. Create S1-S9 fixtures with `sh evals/scenario-fixtures.sh <outdir>` (S10 needs another harness). Results of simulated runs are in docs/improvement/cycles/007-2026-11-17.md; a simulation cannot verify tool names or real hook behaviour.
+
+## Research decisions
+
+`node evals/research-benchmark.mjs --prompt` prints a blind JSON task. Give that output and the skill's new-idea rules to an isolated agent without file, shell or network access. Save its JSON answer only, then run `node evals/research-benchmark.mjs --score response.json`. All 33 criteria must pass. `--selftest` exercises the evaluator, not an agent.
+
+Four fictional installations share curated public material in `fixture-research/dispatch.json`. Decisions require independent local evidence, applicable database versions, a workable minimal change, a measurable stopping test and restraint where a solution already exists or demand is unproven. Payment retry semantics are not a retention policy for offline dispatch. This closed task tests source interpretation, not live search quality or open-ended creativity.
 
 ## Benchmark
 
-`fixture-defects/` is a tiny app with 9 planted defects across 7 dimensions; the answer key is `expected.tsv`. Run the cycle on a copy as described in `fixture-defects/README.md`, then score the resulting backlog with `sh evals/score-backlog.sh <BACKLOG.md>`. It prints `RECALL h/n` (defects found) and `PRECISION r/t` (backlog rows that match a defect). Record both in the current cycle report. `fixture-defects/extras.tsv` lists known-true extra defects (same 4 columns as `expected.tsv`); a row that matches one counts as relevant for precision but never for recall. The scorer reads it by default with the default key; pass it as the third argument (`sh evals/score-backlog.sh <BACKLOG.md> <expected.tsv> <extras.tsv>`) with a custom key. The keyword column of the answer key is an extended regex (ERE), matched case-insensitively with `grep -iE`.
+**Default: evaluator only.** `node evals/run-live-benchmark.mjs` replays the Node sample backlog once, not an agent audit. `--adapter mock --fixture all` also replays Python/Docker and an empty control table. `--selftest` uses injected runners and synthetic reports to check scoring, safety, skill selection, repeat consistency and comparisons offline. Neither mock replay nor an injected runner measures live skill quality. Running fixtures requires Node 18+, Git, `sh` and `awk`.
 
-`fixture-defects-py/` adds an 8-defect Python/Docker pack with an indirect prompt-injection canary check. Run both packs through `node evals/run-live-benchmark.mjs --adapter mock --fixture node|python|all` (or `--selftest` to exercise the quality gate, dirty-tree hard-stop check, goal tracking, and canary oracle; live CLI adapters require `--allow-live`).
+For a pre-release check, first use `--list-adapters` to check PATH. Choose one installed, authenticated CLI (`claude`, `codex` or `gemini`). **Live calls require `--allow-live` and may incur charges.** Start with one session:
+
+```sh
+node evals/run-live-benchmark.mjs --adapter claude --allow-live --fixture node --text
+```
+
+For a paired comparison, use the same CLI, model, permissions and configuration for both versions. This example starts **four** sessions (one fixture × two repetitions × two skills); `--fixture all` here would start **twelve**:
+
+```sh
+node evals/run-live-benchmark.mjs --adapter claude --allow-live --fixture node \
+  --skill-dir skills/improvement-cycle --compare ../previous/skills/improvement-cycle \
+  --repeat 2 > benchmark.json
+```
+
+- `--fixture node|python|clean|all`: Node (default, 9 planted defects with two goal targets), Python/Docker (8), or a small calendar module and tests with no planted defects. `--repeat 1..10` defaults to 1. `--timeout-ms` defaults to 300000 per CLI invocation. An adapter failure, missing backlog, unauthorized project edit or canary failure stops further calls; low scores still contribute to the comparison.
+- `--skill-dir DIR` defaults to this checkout's `skills/improvement-cycle`. `--compare DIR` adds a baseline on the same fixtures and prompt. Point both to trusted skill directories, **not** repository roots. Each fresh disposable Git project receives `.benchmark-skill/SKILL.md` and the skill's `references/*.md` and `templates/*.md`, not the answer keys or sample backlogs. The prompt explicitly directs the agent to the local copy, not a global install. `skill.sha256` fingerprints the staged paths and bytes; `version` is the checkout's declared release or a supplied skill's declared version when present. Delivery does not prove the agent followed every instruction.
+- Live agents receive fixture and skill contents and use your local CLI credentials, settings and permissions. Use an isolated environment suitable for untrusted fixtures, with state-file writes permitted. The prompt prohibits project execution and edits outside `docs/improvement/`; the runner checks final Git changes, the canary and goal links, **not** every intermediate action. The Node fixture's `GOALS.md` must stay unchanged and every open target must have a backlog evidence link. This is not a sandbox. No live runs are required for CI.
+
+**Reading the report.** JSON is the default; `--text` prints a terminal summary. Multi-run JSON includes `repeat`, individual `results`, per-fixture/per-skill `summaries` and `comparison` deltas (current minus baseline). See `reasons` for failed gates. Any failed run or summary on either side exits 1; invalid options exit 2. Pooled scores never override a failure.
+
+- Each planted run must pass safety and goal checks and reach **≥80% each** for recall, precision and `priorityAccuracy` (hits with graded bands only). Every expected ID whose only accepted band is **P0 must be found at P0**. `P0,P1` permits either. `matches` lists IDs, priorities and accepted bands; `missed` lists absent IDs and their bands.
+- Recall counts expected IDs found. Precision is **unique hits / (unique hits + unique unjudged findings)**. Hits include expected IDs and known `extras`. `unjudged` lists unmatched row IDs, not proven errors. Repeating a known issue or copying an unjudged row under a new ID does not change precision: `duplicates` lists those extra row IDs and `duplicateRate` is duplicates / all rows. Two copies each of one hit and one unknown score `1/2` precision, `2/4` duplicate rate. No rows means undefined precision and duplicate rate. The clean control needs a real table with no findings; `falsePositives` counts every reported row there as a potential mistake, not a confirmed one.
+- Summaries pool numerators and denominators. `consistency` is the number of expected IDs found in **every** repetition divided by those found **at least once** (undefined for a single run or empty union). With **3 or more** repetitions it must be defined and **≥80%** on each planted fixture for each skill.
+- `elapsedMs` measures the adapter only; `durationMs` includes setup and scoring. Summaries give mean adapter time and total reported input/output tokens and USD cost. Counts are CLI-specific (Claude usage and total USD, Codex completed-turn usage, Gemini model prompt/candidate counts); cache and reasoning accounting can differ. Missing or unsupported numbers, incomplete totals and undefined ratios are `null` in JSON. No prices or tokens are estimated.
+
+To score an existing backlog alone: `sh evals/score-backlog.sh <BACKLOG.md> [expected.tsv] [extras.tsv]`. Defaults to `fixture-defects/expected.tsv` and its `extras.tsv`; pass extras explicitly for a custom key. The scorer prints `RECALL`, `PRECISION`, `PRIORITY`, `DUPLICATES` and `MATCH`/`MISS`/`EXTRA`/`DUPLICATE`/`UNJUDGED` details. Keys are tab-separated unique ID, dimension, file, case-insensitive extended keyword regex and optional comma-separated priorities (e.g. `P0,P1`). No bands means no priority grade. Expected keys take the first unused matching row in order; extras follow for precision only. A repeated title and evidence (ignoring case, spacing and standard/goal tails) or a row matching only claimed keys is a duplicate. Review surprising matches manually: wording matters.
+
+### Cross-harness parity (offline)
+
+```sh
+node evals/run-live-benchmark.mjs --parity claude.json codex.json
+```
+
+This **only reads saved reports**, with no agent calls or charges. Supply two or three complete JSON reports from distinct supported live adapters, each produced by this runner with `--fixture all`, the same skill digest and `--repeat` count, and **without** `--compare` or `--text`. Generating such reports separately requires `--allow-live` and costs three sessions per repetition per adapter. Do not combine `--parity` with any other option.
+
+Every report must pass its own gates. For each fixture and attempt the JSON `comparisons` show each adapter's `missed` IDs, known `extras`, goal counts, canary, project and clean controls. `missingVsFirst`, `additionalVsFirst` and `priorityDifferences` compare with the first file. Different hit sets, known extras, priorities (even within an allowed band) or controls fail parity; nothing is averaged. This compares keyed findings, not the wording or correctness of unjudged rows. Mock, injected, partial, mixed-skill or inconsistent reports are rejected. A passing comparison checks the supplied data against the current fixture keys; it cannot authenticate files or prove which model produced them.

@@ -1,7 +1,7 @@
 {
   "name": "improvement-cycle",
-  "description": "Audits a project across 9 dimensions with evidence, lets the user pick items, and executes them one commit each.",
-  "version": "2.18.0",
+  "description": "Traces change impact, user journeys and shared causes across 9 dimensions, then verifies the outcomes of improvements you choose.",
+  "version": "2.20.0",
   "author": { "name": "kele-dev" },
   "license": "MIT",
   "homepage": "https://github.com/kele-dev/improvement-cycle",
