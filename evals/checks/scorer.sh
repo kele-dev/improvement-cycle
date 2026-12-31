@@ -85,7 +85,17 @@ printf 'E1\tStability\tapp.js\tlimit\n' > "$sc/extra.tsv"
 (
 	rc=0
 	sh evals/score-backlog.sh evals/fixture-defects/sample-backlog.md "$root/badkey.tsv" >/dev/null 2>&1 || rc=$?
-	printf '%s\n' "$rc" > "$sc/badkey.rc"
+	ok=0
+	[ "$rc" -eq 1 ] || ok=1
+	printf 'D1\tPerformance\tapp.js\treadfilesync\tP1\r\n' > "$sc/key=one file.tsv"
+	printf 'D1\tStability\tapp.js\tparse\tP2\n' > "$sc/-extra.tsv"
+	score=$PWD/evals/score-backlog.sh
+	cd "$sc" || exit 1
+	sh "$score" copies.md 'key=one file.tsv' | grep -qx 'PRIORITY 1/1' || ok=1
+	rc=0
+	sh "$score" copies.md 'key=one file.tsv' -extra.tsv > duplicate.out 2>/dev/null || rc=$?
+	[ "$rc" -eq 1 ] && [ ! -s duplicate.out ] || ok=1
+	printf '%s\n' "$ok" > "$sc/badkey.rc"
 ) &
 (
 	ok=0
@@ -140,7 +150,7 @@ check "benchmark-scorer" "$(cat "$sc/bench.rc")" "score-backlog.sh did not print
 if [ "$(cat "$sc/miss.rc")" -eq 1 ]; then pass "scorer-missing-key"; else fail "scorer-missing-key" "score-backlog.sh did not exit 1 for a missing answer key"; fi
 check "scorer-one-to-one" "$(cat "$sc/one.rc")" "score-backlog.sh let one row satisfy two expected rows"
 check "scorer-unique-precision" "$(cat "$sc/copies.rc")" "duplicate expected, extra or unjudged findings inflated precision, or an unbanded key was graded"
-if [ "$(cat "$sc/badkey.rc")" -eq 1 ]; then pass "scorer-invalid-key"; else fail "scorer-invalid-key" "score-backlog.sh did not exit 1 for an invalid answer key row"; fi
+check "scorer-invalid-key" "$(cat "$sc/badkey.rc")" "score-backlog.sh mishandled a relative path, invalid row or duplicate key ID"
 check "scorer-extras" "$(cat "$sc/extras.rc")" "score-backlog.sh did not count a known-true extra row as relevant"
 check "scorer-std-tail" "$(cat "$sc/tail.rc")" "score-backlog.sh counted a keyword that appears only in the std: tail as a hit"
 check "backlog-band-consistency" "$(cat "$sc/bc.rc")" "band-cases.md has a row off its band, or a wrong Pri was not reported"

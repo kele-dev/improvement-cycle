@@ -3,7 +3,7 @@
 Checks for the improvement-cycle skill itself.
 
 - `check-skill.sh`: static checks (frontmatter, description length, referenced files, template fields referenced by SKILL.md, README version and changelog, phase headings). Run it from any directory.
-  - `checks/`: the area files (`skill.sh`, `manifest.sh`, `standards-goals.sh`, `installer.sh`, `guard.sh`, `scorer.sh`) that `check-skill.sh` sources in order; it keeps the setup, the `check` helper and the summary.
+  - `checks/`: `check-skill.sh` runs independent groups concurrently, keeps the installer and guard worker pools separate and prints results in order (`skill.sh`, `manifest.sh`, `standards-goals.sh`, `installer.sh`, `guard.sh`, `scorer.sh`).
   - `harness-neutral`: no Claude-only tool or agent names under `skills/improvement-cycle` outside `references/harnesses.md`.
   - `harness-table`: every harness id in `install.sh` (`all_harnesses=`, the single list) has a row in `references/harnesses.md` and an install row in README.md.
   - `name-matches-folder`: the SKILL.md `name:` equals the skill folder name.
@@ -19,12 +19,12 @@ Checks for the improvement-cycle skill itself.
   - `license-field`: the SKILL.md frontmatter has a `license:` value.
   - `license-file`: `LICENSE` exists and starts with `MIT License`.
   - `audit-guard`: the audit guard hook blocks writes and allows reads, and `hooks.json` is valid. When `node` is present, `checks/guard-batch.mjs` runs 500+ cases in under 1 second via `hooks/audit-guard.mjs --batch` alongside end-to-end `sh hooks/audit-guard.sh` smoke tests; the no-node path tests the POSIX shell fallback.
-  - `behavioral-evals`: `run-behavioral-evals.mjs` verifies progressive-disclosure prompt budgets, planted-defect fixture integrity, hard-stop guard lifecycle, cross-platform `scripts/install.mjs` lifecycle (including cross-OS `--doctor` without `sh`, `--with-guard`, and `--with-mcp`), `scripts/lint-skill.mjs`, `scripts/backlog-mcp.mjs` JSON-RPC contracts, the utility script `--selftest` suite, and the goal-partner target-tracking lifecycle.
+  - `behavioral-evals`: `run-behavioral-evals.mjs` verifies progressive-disclosure prompt budgets, planted-defect fixture integrity, hard-stop guard lifecycle, cross-platform `scripts/install.mjs` lifecycle (including cross-OS `--doctor` without `sh`, `--with-guard`, and `--with-mcp`), `scripts/lint-skill.mjs`, `scripts/backlog-mcp.mjs` JSON-RPC contracts, the utility script `--selftest` suite (`checks/utilities.mjs`), and the goal-partner target-tracking lifecycle.
   - `scenario-fixtures`: `scenario-fixtures.sh` generates the S1-S9 fixture repos in a temp dir and exits 0 (CI runs it through `check-skill.sh`).
   - `benchmark-scorer`: `score-backlog.sh` on the sample backlog prints `RECALL 8/9` and `PRECISION 8/9`.
   - `scorer-one-to-one`: one backlog row that names two defects still scores `RECALL 1/9`.
   - `scorer-unique-precision`: copies of expected, extra and unjudged findings cannot earn credit again. Four-column answer keys remain ungraded for priority.
-  - `scorer-invalid-key`: `score-backlog.sh` exits 1 for an answer key row with an empty file or keyword.
+  - `scorer-invalid-key`: caller-relative paths work even with spaces or option-like names. Empty file or keyword fields and duplicate IDs across keys fail without partial scores.
   - `scorer-extras`: a backlog row that matches a known-true extra defect counts for precision (`PRECISION 9/10`) and not for recall (`RECALL 8/9`).
 - `scenarios.md`: manual behaviour scenarios, each run in a fresh agent session against a throwaway fixture repo. S18–S22 cover change impact, shared causes, budgets, research and outcome history.
 

@@ -44,6 +44,11 @@ function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
 }
 
+// Do not interleave execFile and spawnSync on macOS Node 18.
+const runUtilities = () => testAsync('utility-script-selftests', () =>
+	execFileAsync(process.execPath, [path.join(__dirname, 'checks/utilities.mjs')]));
+const utilities = process.platform === 'win32' ? runUtilities() : null;
+
 // 1. Progressive disclosure & prompt-budget contract
 test('progressive-disclosure-budget', () => {
 	const skillPath = path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md');
@@ -640,26 +645,6 @@ test('cross-harness-guard-installer', () => {
 	}
 });
 
-// 8. Utility script selftest suite (IC-245)
-await testAsync('utility-script-selftests', async () => {
-	// Run parallel execFileAsync calls together here to avoid spawnSync interleaving on macOS Node 18.
-	const utilitySelftestCases = [
-		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
-		['scripts/cycle-outcomes.mjs', 'cycle-outcomes selftest OK'],
-		['hooks/next-step.mjs', 'next-step selftest OK'],
-		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
-		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
-		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
-		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
-		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
-		['evals/research-benchmark.mjs', 'research-benchmark selftest OK'],
-	];
-	await Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
-		const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8', timeout: 60000 });
-		assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
-	}));
-});
-
 // 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
 test('goal-partner-target-lifecycle', () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-goals-'));
@@ -705,7 +690,8 @@ test('goal-partner-target-lifecycle', () => {
 		assert(runCs(['validate']).includes('targets 0/2 met (2 open)'), 'stage 1 validate mismatch');
 		let gJson = JSON.parse(runCs(['goals', '--json']));
 		assert(gJson.unmet === 2 && gJson.partial === 0 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 1 goals --json mismatch');
-		assert(readMcpGoals().unmet === 2 && readMcpGoals().openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
+		const mcpInitial = readMcpGoals();
+		assert(mcpInitial.unmet === 2 && mcpInitial.openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
 
 		// Stage 2: G1 partial, G2 unmet
 		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'proposed'));
@@ -905,5 +891,6 @@ test('cross-harness-mcp-installer', () => {
 	}
 });
 
+await (utilities ?? runUtilities());
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -27,10 +27,14 @@ if [ -z "$missing" ]; then pass "referenced-files"; else fail "referenced-files"
 # Template fields referenced by SKILL.md
 tmpl=$SKILLDIR/templates/cycle-report.md
 fields=$(grep -o -E '`- [A-Z][A-Za-z ]+:`' "$SKILL" | sed 's/`//g' | sort -u)
+# Keep the template in memory rather than starting a process per field or heading.
+template_text=$(cat "$tmpl")
+nl='
+'
 missing=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
-	awk -v f="$f" 'index($0,f)==1{found=1} END{exit !found}' "$tmpl" || missing="$missing $f"
+	case "$nl$template_text" in *"$nl$f"*) ;; *) missing="$missing $f" ;; esac
 done <<EOF
 $fields
 EOF
@@ -40,7 +44,7 @@ if [ -z "$missing" ]; then pass "template-fields"; else fail "template-fields" "
 missing=""
 while IFS= read -r s; do
 	[ -n "$s" ] || continue
-	grep -qxF "## $s" "$tmpl" || missing="$missing $s"
+	case "$nl$template_text$nl" in *"$nl## $s$nl"*) ;; *) missing="$missing $s" ;; esac
 done <<EOF
 Stack
 Baseline metrics
@@ -76,15 +80,17 @@ missing=""
 oldifs=$IFS
 IFS='
 '
+skill_text=$(cat "$SKILL")
 for n in $dimnames; do
-	grep -qF "| $n |" "$SKILLDIR/templates/cycle-report.md" || missing="$missing [$n: template]"
-	grep -qF "$n" "$SKILL" || missing="$missing [$n: SKILL.md]"
+	case $template_text in *"| $n |"*) ;; *) missing="$missing [$n: template]" ;; esac
+	case $skill_text in *"$n"*) ;; *) missing="$missing [$n: SKILL.md]" ;; esac
 done
 IFS=$oldifs
 if [ -z "$missing" ]; then pass "dimension-names"; else fail "dimension-names" "dimension names differ:$missing"; fi
 SKILL_DOCS="$SKILL $SKILLDIR/references/status-and-goals.md $SKILLDIR/references/execution-and-verify.md"
 # shellcheck disable=SC2086 # intentional word splitting over fixed doc paths
-doc_has() { grep -qF -- "$1" $SKILL_DOCS; }
+skill_docs_text=$(cat $SKILL_DOCS)
+doc_has() { case $skill_docs_text in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 # shellcheck disable=SC2086
 doc_has_re() { grep -qE -- "$1" $SKILL_DOCS; }
 

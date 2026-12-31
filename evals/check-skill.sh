@@ -53,17 +53,19 @@ run_group() {
 	) > "$root/grp_${grp}.out" 2>&1
 }
 
-# Run fast+scorer together, then guard.sh alone to avoid Windows/MSYS2 worker oversubscription (IC-363).
-run_group fast skill.sh manifest.sh standards-goals.sh installer.sh & p_fast=$!
+# Keep the installer and guard worker pools apart on MSYS; overlap the independent Node checks.
+run_group skill skill.sh & p_skill=$!
+run_group metadata manifest.sh standards-goals.sh & p_metadata=$!
 run_group scorer scorer.sh & p_scorer=$!
-wait "$p_fast" "$p_scorer"
+run_group installer installer.sh
 run_group guard guard.sh
+wait "$p_skill" "$p_metadata" "$p_scorer"
 
-for grp in fast guard scorer; do
+for grp in skill metadata installer guard scorer; do
 	cat "$root/grp_${grp}.out"
-	gf=$(cat "$root/grp_${grp}.fails" 2>/dev/null || echo 1)
+	IFS= read -r gf < "$root/grp_${grp}.fails" || gf=1
 	fails=$((fails + gf))
-	gs=$(cat "$root/grp_${grp}.skips" 2>/dev/null || true)
+	IFS= read -r gs < "$root/grp_${grp}.skips" || gs=""
 	[ -n "$gs" ] && skips="$skips$gs"
 done
 
