@@ -172,7 +172,34 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	case "$(printf '%s' "$p" | tr 'A-Z' 'a-z')" in
 		docs/improvement/.audit-active|docs/improvement/.guard.log|docs/improvement/.guard.stale) p="" ;;
 	esac
-	case "$p" in docs/improvement/?*) exit 0 ;; esac
+	# POSIX shell fallback: reject symlinks at every component below the project state root.
+	state_path_has_symlink() {
+		sstate="$base/docs/improvement"
+		[ -L "$base/docs" ] && return 0
+		[ -L "$sstate" ] && return 0
+		srel=${p#docs/improvement/}
+		scur="$sstate"
+		while [ -n "$srel" ]; do
+			case $srel in
+				*/*) spart=${srel%%/*}; srel=${srel#*/} ;;
+				*) spart=$srel; srel="" ;;
+			esac
+			[ -n "$spart" ] || return 0
+			scur="$scur/$spart"
+			[ -L "$scur" ] && return 0
+			if [ -n "$srel" ] && [ -e "$scur" ] && [ ! -d "$scur" ]; then return 0; fi
+		done
+		return 1
+	}
+	case "$p" in
+		docs/improvement/?*)
+			if state_path_has_symlink; then
+				guard_log file-write-symlink
+				printf '%s\n' "Blocked (rule: file-write-symlink): symlink under docs/improvement/ resolves outside the state directory. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker' (in PowerShell: Remove-Item -Force '$marker'; the user can also delete that file in a file manager)" >&2
+				exit 2
+			fi
+			exit 0 ;;
+	esac
 	guard_log file-write
 	printf '%s\n' "Blocked (rule: file-write): the improvement audit is running, so changes outside docs/improvement/ are not allowed yet. This block ends when the user answers the pick question (phase 3), or by itself after 4 hours without a hooked call. Do not remove the marker yourself to get past a block: ask the user. If the user asks you to end it, run: rm -f '$marker' (in PowerShell: Remove-Item -Force '$marker'; the user can also delete that file in a file manager)" >&2
 	exit 2
