@@ -602,7 +602,8 @@ function impactSeeds(repoDir, stateDir, base) {
 		const commit = git('rev-parse', '--verify', `${base}^{commit}`).trim();
 		if (!commit.startsWith(base)) return { mode: 'full', reason: 'ambiguous base commit' };
 		git('merge-base', '--is-ancestor', commit, 'HEAD');
-		const state = path.relative(git('rev-parse', '--show-toplevel').trim(), stateDir).split(path.sep).join('/');
+		const canonical = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+		const state = path.relative(canonical(git('rev-parse', '--show-toplevel').trim()), canonical(stateDir)).split(path.sep).join('/');
 		if (!state) return { mode: 'full', reason: 'state directory is the project root' };
 		const paths = new Set();
 		const deleted = new Set();
@@ -1182,6 +1183,19 @@ function runSelftest() {
 		fs.writeFileSync(ledgerFile, [checkpoint, `| Performance | . | complete | ${base} |`].join('\r\n'));
 		if (scopedPlan('--focus', 'Performance').mode !== 'unchanged' || scopedPlan('--focus', 'Stability').mode !== 'full') {
 			throw new Error('unchanged HEAD must not skip a previously unaudited dimension');
+		}
+		let linkedRepo = null;
+		try {
+			linkedRepo = path.join(tmp, 'sum-linked-repo');
+			fs.symlinkSync(gitRepo, linkedRepo, process.platform === 'win32' ? 'junction' : 'dir');
+			const linkedState = path.join(linkedRepo, 'custom', 'state');
+			if (impactSeeds(linkedRepo, linkedState, base).mode !== 'unchanged') {
+				throw new Error('aliased state path must not look like a changed project file');
+			}
+		} catch (err) {
+			if (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'EEXIST') throw err;
+		} finally {
+			if (linkedRepo) fs.rmSync(linkedRepo, { recursive: false, force: true });
 		}
 		fs.writeFileSync(ledgerFile, [checkpoint, `| Stability | apps/cart | complete | ${previous} |`, `| Stability | apps/mail | complete | ${base} |`,
 			'## Project map', '| Consumer | Provider | Journey | Evidence |', '| cli.js | src/a.js | import | cli.js:2 |',
