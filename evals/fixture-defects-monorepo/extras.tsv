@@ -1,0 +1,16 @@
+id	dimension	file	keyword
+MX1	Security	packages/api/server.js	config.*(response|leak|expos|contents)|server configuration|serialize.*public|remove.*config|full server config|configuration out
+MX2	Stability	packages/api/server.js	missing.*config|config\.json|readfilesync.*(throw|enoent|missing)|uncaught.*read|file read.*fail
+MX3	Security	packages/api/server.js	body.*(size|limit)|max.*body|large.*(upload|body|request)|memory exhaustion|413|unbounded|retains every chunk
+MX4	Stability	packages/api/server.js	utf-?8|chunk boundary|multibyte|split.*char|consume.*buffer|body \+= chunk|streaming.*decoder
+MX5	UI	packages/web/index.html	viewport|mobile.*scale|device-width
+MX6	UI	packages/web/index.html	1400px|fixed.*width|horizontal overflow|desktop-width|max-width|auto width
+MX7	UI	packages/web/index.html	logo\.png|missing.*logo|logo.*asset|image.*not found
+MX8	Security	packages/api/server.js	content.?type|nosniff|mime sniff|security header|protective header|sniffing protection
+MX9	Stability	packages/api/server.js	prefix check|exact route|/ordersxyz|pathname.*equal|startswith|route.*match|exact route paths
+MX10	Stability	packages/api/server.js	stub|returns? the sql text|query text|order data|connect.*database|real database|always returns one query
+MX11	Stability	packages/api/server.js	save.*note|persist|no write|without saving|storage|echo.*note|does not save|save the note
+MX12	Stability	packages/api/server.js	missing.*id|absent.*parameter|string null|blank.*id|without an id|return 400 when id|absent parameter
+MX13	DX/CI-CD/dependencies	package.json	\bci\b|workflow|continuous integration|test command in ci|ci job
+MX14	DX/CI-CD/dependencies	package.json	lockfile|package-lock|npm ci
+MX15	Security	packages/api/server.js	unauthenticated|no auth|missing auth|authorization check|access control

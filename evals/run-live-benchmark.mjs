@@ -41,17 +41,17 @@ export const FIXTURES = {
 	go: {
 		dir: path.join(repoRoot, 'evals', 'fixture-defects-go'),
 		projectFiles: ['go.mod', 'main.go', 'main_test.go'],
-		hasExtras: false,
+		hasExtras: true,
 	},
 	monorepo: {
 		dir: path.join(repoRoot, 'evals', 'fixture-defects-monorepo'),
 		projectFiles: [
-			'package.json',
+			'package.json', 'config.json',
 			'packages/api/package.json', 'packages/api/server.js', 'packages/api/api.test.js',
 			'packages/web/package.json', 'packages/web/index.html',
 			'packages/shared/package.json', 'packages/shared/format.js',
 		],
-		hasExtras: false,
+		hasExtras: true,
 	},
 };
 
@@ -205,7 +205,7 @@ function adapterResult(bin, res, timeoutMs) {
 	else if (res.error?.code === 'ENOBUFS') hint = 'CLI output exceeded 16 MiB';
 	else if (/unknown (option|flag|feature)|unexpected argument|unrecognized option/i.test(detail)) hint = 'unsupported isolated CLI options; update the CLI';
 	else if (/not logged in|unauthorized|authentication|invalid api key|please (log|sign) in/i.test(detail)) hint = 'check CLI authentication';
-	else if (/out of credits|credit balance|5-hour limit|usage limit|quota|rate.limit|too many requests/i.test(detail)) hint = 'provider quota or credits exhausted; refill or wait for reset';
+	else if (/out of credits|credit balance|5-hour limit|weekly limit|monthly limit|hit your .*limit|usage limit|quota|rate.limit|too many requests/i.test(detail)) hint = 'provider quota or credits exhausted; refill or wait for reset';
 	else if (records.some((r) => r?.permission_denials?.length) || /permission denied|sandbox setup failed|read.only file system|access is denied/i.test(detail)) hint = 'check sandbox write access to docs/improvement/';
 	else if (bin === 'codex') {
 		let commands = 0, failures = 0;
@@ -1089,6 +1089,7 @@ async function runSelftest() {
 		assert.deepEqual(fs.readdirSync(os.homedir()).filter((name) => name.startsWith('.codex-bench-') && !beforeHomeDirs.has(name)), []);
 		for (const [failure, hint] of [
 			[result('claude', '{"is_error":true,"result":"Not logged in PRIVATE"}'), /authentication/],
+			[result('claude', JSON.stringify({ is_error: true, result: "You've hit your weekly limit PRIVATE" })), /provider quota or credits/],
 			[result('codex', '{"type":"turn.failed","error":{"message":"sandbox permission denied PRIVATE"}}'), /write access/],
 			[result('codex', '', { status: 2, stderr: 'unexpected argument PRIVATE' }), /update the CLI/],
 			[result('claude', 'PRIVATE', { error: { code: 'ETIMEDOUT' } }), /1234 ms/],

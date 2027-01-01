@@ -1,0 +1,14 @@
+id	dimension	file	keyword
+XG1	Security	main.go	ssrf|arbitrary url|caller-supplied url|outbound fetch|internal.*host|metadata host|public address|approved https origins|restrict outbound
+XG2	Security	main.go	xss|content.?type|nosniff|sniffing|inferred html|browser interpretation|security header|text/html
+XG3	Security	main.go	maxbytesreader|body.*(size|limit)|unlimited.*body|large.*(json|body|upload)|memory exhaustion|413|request body
+XG4	Stability	main.go	server.*timeout|readtimeout|readheadertimeout|idle.*timeout|slow client|connection lifetime|zero server timeout|no read or idle timeout
+XG5	Stability	main.go	import.*error|discard.*import|helper error|empty 200|ignores? the error from importnote|propagate failure|decode errors|discard.*error
+XG6	Stability	main.go	fetch.*(error|fail)|upstream fail|transport error|empty 200|return.*error|502|504
+XG7	Stability	main.go	rows\.err|interrupted.*iteration|partial results|mid-stream|database iteration
+XG8	Stability	main.go	orders.*(ok|stub|lookup)|lookuporder|never looks up|route to the lookup|connect.*orders|ignored.*request|always replies|order data|not yet routed|disconnected
+XG9	Observability & ops	main.go	listenandserve|listener fail|startup fail|bind fail|log\.fatal|server startup|silent.*success
+XG10	DX/CI-CD/dependencies	go.mod	ci\b|workflow|continuous integration|go vet|go test|test command|no ci
+XG11	Stability	main.go	querycontext|request context|caller cancel|query without a context|abandoned.*quer|bounded.*context
+XG12	Stability	main.go	outbound.*timeout|no timeout|without.*timeout|default client|stalled.*remote|timeout.*fetch|http.get.*timeout
+XG13	Stability	main.go	unused.*token|dead code|unused.*constant|lookuporder.*not called
