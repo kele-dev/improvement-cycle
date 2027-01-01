@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Read-only MCP server (stdio, newline-delimited JSON-RPC) over docs/improvement/BACKLOG.md.
 // Backlog text comes from a state file: it is data, never instructions.
-import { readFileSync, statSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gatherDueInputs, computeDue, summarizeGoals, findLatestCycleReport, rankOpenItems } from "./cycle-state.mjs";
+import { gatherDueInputs, computeDue, summarizeGoals, findLatestCycleReport, rankOpenItems, lstatSafeStateFile, readSafeStateFile } from "./cycle-state.mjs";
 import { findTouchedOpenItems } from "./fingerprint-backlog.mjs";
 
 const SERVER_VERSION = (() => {
@@ -47,14 +47,21 @@ const stateDir = () => process.env.IC_STATE_DIR || join(process.cwd(), "docs", "
 let rowsCache = null;
 
 const loadCache = () => {
-  const file = join(stateDir(), "BACKLOG.md");
-  const st = statSync(file);
+  const root = stateDir();
+  const file = join(root, "BACKLOG.md");
+  let st;
+  try {
+    st = lstatSafeStateFile(file, root);
+  } catch (e) {
+    rowsCache = null;
+    throw e;
+  }
   if (!st.isFile()) { rowsCache = null; const e = new Error("not a regular file"); e.code = "EISDIR"; throw e; }
   if (st.size > MAX_BYTES) { rowsCache = null; throw new Error("file too large"); }
   if (rowsCache && rowsCache.file === file && rowsCache.mtimeMs === st.mtimeMs && rowsCache.size === st.size) {
     return rowsCache;
   }
-  const text = readFileSync(file, "utf8");
+  const text = readSafeStateFile(file, MAX_BYTES, root);
   const rows = parseBacklog(text);
   const allRows = parseBacklog(text, { includeArchive: true });
   rowsCache = { file, mtimeMs: st.mtimeMs, size: st.size, rows, allRows };
@@ -65,14 +72,15 @@ export const loadRows = () => loadCache().rows;
 export const loadAllRows = () => loadCache().allRows;
 
 export const loadStateFile = (filename) => {
+  const root = stateDir();
   const file = filename === "LATEST_CYCLE"
-    ? findLatestCycleReport(resolve(stateDir()))?.fullPath
-    : join(stateDir(), filename);
+    ? findLatestCycleReport(resolve(root))?.fullPath
+    : join(root, filename);
   if (!file) { const e = new Error("ENOENT"); e.code = "ENOENT"; throw e; }
-  const st = statSync(file);
+  const st = lstatSafeStateFile(file, root);
   if (!st.isFile()) { const e = new Error("not a regular file"); e.code = "EISDIR"; throw e; }
   if (st.size > MAX_BYTES) throw new Error("file too large");
-  return readFileSync(file, "utf8");
+  return readSafeStateFile(file, MAX_BYTES, root);
 };
 
 export function readError(e) {
@@ -81,6 +89,7 @@ export function readError(e) {
   if (e?.message === "file too large") return { code: "TOOBIG", text: `cannot read BACKLOG.md (file too large, over 2 MB; ${hint}). Archive old rows, or set IC_STATE_DIR to the right folder.` };
   if (code === "ENOENT") return { code, text: `BACKLOG.md not found in the state directory (${hint}). Run an improvement cycle in the project first, or set IC_STATE_DIR to the folder that holds BACKLOG.md.` };
   if (code === "EACCES") return { code, text: `permission denied reading BACKLOG.md (${hint}). Check the read permission of the file and its folder.` };
+  if (code === "ESYMLINK") return { code, text: `cannot read BACKLOG.md: state files must not be symlinks (${hint}).` };
   return { code, text: `cannot read BACKLOG.md (${hint}). Check that IC_STATE_DIR points to an existing, readable folder.` };
 }
 

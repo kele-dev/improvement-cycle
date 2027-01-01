@@ -79,21 +79,21 @@ function isInsideRealStateDir(baseDir, rel) {
 	}
 	if (cmp(realState) !== cmp(`${realBase}/docs/improvement`)) return false;
 	const subRel = rel.replace(/^docs\/improvement\/?/, '');
-	const fullTarget = path.resolve(stateDir, subRel);
-	// Walk up to nearest existing path to resolve symlinks on existing files or parent dirs.
-	let probe = fullTarget;
-	const tail = [];
-	while (!fs.existsSync(probe)) {
-		const parent = path.dirname(probe);
-		if (parent === probe) break;
-		tail.unshift(path.basename(probe));
-		probe = parent;
+	const parts = subRel.split('/').filter(Boolean);
+	if (!parts.length || parts.some((part) => part === '.' || part === '..')) return false;
+	// Check every existing component with lstat: existsSync misses dangling symlinks.
+	let cur = stateDir;
+	for (let i = 0; i < parts.length; i++) {
+		cur = path.join(cur, parts[i]);
+		let st;
+		try { st = fs.lstatSync(cur); } catch (e) {
+			if (e?.code === 'ENOENT') return true;
+			return false;
+		}
+		if (st.isSymbolicLink()) return false;
+		if (i < parts.length - 1 && !st.isDirectory()) return false;
 	}
-	if (!fs.existsSync(probe)) return false;
-	let realProbe;
-	try { realProbe = fs.realpathSync(probe); } catch { return false; }
-	const resolved = normPath(tail.length ? path.join(realProbe, ...tail) : realProbe);
-	return cmp(resolved) === cmp(realState) || cmp(resolved).startsWith(`${cmp(realState)}/`);
+	return true;
 }
 
 function extractPayload(j) {

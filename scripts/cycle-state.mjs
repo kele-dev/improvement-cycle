@@ -19,13 +19,52 @@ const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const OVERRIDE = /(?:^|;)\s*(?:P0 )?override\s*:\s*[^;\s]/i;
 const VALID_TARGET_KINDS = new Set(['quality', 'capability']);
 const VALID_TARGET_STATUSES = new Set(['unmet', 'partial', 'met']);
-const MAX_STATE_BYTES = 2 * 1024 * 1024;
+export const MAX_STATE_BYTES = 2 * 1024 * 1024;
 const MAX_GOALS_BYTES = MAX_STATE_BYTES;
 export const DUE_COMMITS = 20;
 export const DUE_DAYS = 14;
 
-export function readSafeStateFile(filePath, maxBytes = MAX_STATE_BYTES) {
-	const st = fs.statSync(filePath);
+function symlinkStateError(filePath) {
+	const e = new Error(`${path.basename(filePath)} must not be a symlink`);
+	e.code = 'ESYMLINK';
+	return e;
+}
+
+// Reject symlinks at the leaf and, when rootDir is known, every component below that root.
+export function lstatSafeStateFile(filePath, rootDir = null) {
+	const abs = path.resolve(filePath);
+	let st;
+	if (rootDir !== null) {
+		const root = path.resolve(rootDir);
+		const rootSt = fs.lstatSync(root);
+		if (rootSt.isSymbolicLink()) throw symlinkStateError(root);
+		const rel = path.relative(root, abs);
+		if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+			const e = new Error(`${path.basename(filePath)} is outside the state directory`);
+			e.code = 'EOUTSIDE';
+			throw e;
+		}
+		let cur = root;
+		const parts = rel.split(path.sep);
+		for (let i = 0; i < parts.length; i++) {
+			cur = path.join(cur, parts[i]);
+			st = fs.lstatSync(cur);
+			if (st.isSymbolicLink()) throw symlinkStateError(cur);
+			if (i < parts.length - 1 && !st.isDirectory()) {
+				const e = new Error(`${path.basename(cur)} is not a directory`);
+				e.code = 'ENOTDIR';
+				throw e;
+			}
+		}
+		return st;
+	}
+	st = fs.lstatSync(abs);
+	if (st.isSymbolicLink()) throw symlinkStateError(abs);
+	return st;
+}
+
+export function readSafeStateFile(filePath, maxBytes = MAX_STATE_BYTES, rootDir = null) {
+	const st = lstatSafeStateFile(filePath, rootDir);
 	if (!st.isFile()) {
 		const e = new Error(`${path.basename(filePath)} is not a regular file`);
 		e.code = 'EISDIR';
@@ -36,7 +75,34 @@ export function readSafeStateFile(filePath, maxBytes = MAX_STATE_BYTES) {
 		e.code = 'TOOBIG';
 		throw e;
 	}
-	return fs.readFileSync(filePath, 'utf8');
+	const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(filePath, flags);
+	try {
+		const opened = fs.fstatSync(fd);
+		if (!opened.isFile()) {
+			const e = new Error(`${path.basename(filePath)} is not a regular file`);
+			e.code = 'EISDIR';
+			throw e;
+		}
+		if (opened.size > maxBytes) {
+			const e = new Error(`${path.basename(filePath)} exceeds ${maxBytes} bytes`);
+			e.code = 'TOOBIG';
+			throw e;
+		}
+		return fs.readFileSync(fd, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+function writeRegularStateFile(filePath, text, { exclusive = false } = {}) {
+	const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC) | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(filePath, flags, 0o600);
+	try {
+		fs.writeFileSync(fd, text, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
 }
 
 export function resolveStateDir(args) {
@@ -58,28 +124,51 @@ export function atomicWriteStateFile(stateDir, filename, newContent, { checkRowC
 	const prevPath = path.join(stateDir, `.${filename}.prev`);
 	const tmpPath = path.join(stateDir, `${filename}.tmp.${process.pid}`);
 
-	if (fs.existsSync(target)) {
-		const curText = fs.readFileSync(target, 'utf8');
+	let targetExists = false;
+	try {
+		const st = lstatSafeStateFile(target, stateDir);
+		if (!st.isFile()) throw new Error(`${filename} is not a regular file`);
+		targetExists = true;
+	} catch (e) {
+		if (e?.code !== 'ENOENT') throw e;
+	}
+	if (targetExists) {
+		const curText = readSafeStateFile(target, MAX_STATE_BYTES, stateDir);
 		const curRows = checkRowCount ? countBacklogRows(curText) : 0;
 		const newRows = checkRowCount ? countBacklogRows(newContent) : 0;
 		if (checkRowCount && newRows < curRows) {
 			throw new Error(`refusing write: row count dropped from ${curRows} to ${newRows}`);
 		}
 		let keepExistingPrev = false;
-		if (checkRowCount && fs.existsSync(prevPath)) {
-			const prevRows = countBacklogRows(fs.readFileSync(prevPath, 'utf8'));
-			if (prevRows > curRows) keepExistingPrev = true;
+		if (checkRowCount) {
+			try {
+				const st = lstatSafeStateFile(prevPath, stateDir);
+				if (!st.isFile()) throw new Error(`.${filename}.prev is not a regular file`);
+				const prevRows = countBacklogRows(readSafeStateFile(prevPath, MAX_STATE_BYTES, stateDir));
+				if (prevRows > curRows) keepExistingPrev = true;
+			} catch (e) {
+				if (e?.code !== 'ENOENT') throw e;
+			}
 		}
 		if (!keepExistingPrev) {
-			fs.writeFileSync(prevPath, curText, 'utf8');
+			try {
+				const st = lstatSafeStateFile(prevPath, stateDir);
+				if (!st.isFile()) throw new Error(`.${filename}.prev is not a regular file`);
+			} catch (e) {
+				if (e?.code !== 'ENOENT') throw e;
+			}
+			writeRegularStateFile(prevPath, curText);
 		}
 	}
 
-	fs.writeFileSync(tmpPath, newContent, 'utf8');
+	// Exclusive create refuses a pre-existing temp path or symlink; rename replaces only the target name.
+	writeRegularStateFile(tmpPath, newContent, { exclusive: true });
 	try {
 		fs.renameSync(tmpPath, target);
 	} finally {
-		if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+		try {
+			if (fs.lstatSync(tmpPath).isFile()) fs.rmSync(tmpPath, { force: true });
+		} catch {}
 	}
 }
 
@@ -313,7 +402,7 @@ export function computePrecision(stateDir) {
 	for (const report of reports.reverse()) {
 		if (seen.has(report.cycleNum)) continue;
 		seen.add(report.cycleNum);
-		const text = readSafeStateFile(report.fullPath);
+		const text = readSafeStateFile(report.fullPath, MAX_STATE_BYTES, stateDir);
 		if (/^- Options:.*\baudit-only\b/im.test(text)) continue;
 		const sec = (text.split(/^## Precision\b/m)[1] || '').split(/^## /m)[0] || '';
 		if (!sec) continue;
@@ -375,7 +464,7 @@ function trendArrow(prev, curr, higherIsBetter = true) {
 
 export function computeTrend(stateDir) {
 	const reports = listCycleReports(stateDir).slice(-3);
-	const pts = reports.map((r) => extractReportMetrics(readSafeStateFile(r.fullPath), r.cycleNum));
+	const pts = reports.map((r) => extractReportMetrics(readSafeStateFile(r.fullPath, MAX_STATE_BYTES, stateDir), r.cycleNum));
 	const fmt = (v) => (v === null ? 'n/a' : String(v));
 	const last = pts[pts.length - 1] || null;
 	const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
@@ -439,7 +528,7 @@ export function summarizeGoals(stateDir) {
 	}
 	let rawGoals;
 	try {
-		rawGoals = readSafeStateFile(goalsPath, MAX_GOALS_BYTES);
+		rawGoals = readSafeStateFile(goalsPath, MAX_GOALS_BYTES, stateDir);
 	} catch (e) {
 		const msg = e?.message || `cannot read GOALS.md`;
 		return { exists: true, hasSection: false, total: 0, met: 0, partial: 0, unmet: 0, openTargets: [], targets: [], errors: [msg], warnings: [], line: 'GOALS.md unreadable' };
@@ -505,7 +594,7 @@ export function validateState(stateDir) {
 	}
 	let backlogRaw;
 	try {
-		backlogRaw = readSafeStateFile(backlogPath);
+		backlogRaw = readSafeStateFile(backlogPath, MAX_STATE_BYTES, stateDir);
 	} catch (e) {
 		return { ok: false, errors: [e?.message || 'cannot read BACKLOG.md'], warnings: [], rows: [], budget: null, goals: null };
 	}
@@ -518,7 +607,7 @@ export function validateState(stateDir) {
 	let reportText = '';
 	if (latest) {
 		try {
-			reportText = readSafeStateFile(latest.fullPath);
+			reportText = readSafeStateFile(latest.fullPath, MAX_STATE_BYTES, stateDir);
 		} catch (e) {
 			allErrors.push(e?.message || `cannot read ${latest.name}`);
 		}
@@ -588,7 +677,7 @@ export function computeDiffChangedFiles(repoDir, diffBase = 'HEAD') {
 
 function* reportsForContext(stateDir) {
 	for (const { cycleNum, fullPath } of listCycleReports(stateDir)) {
-		yield { cycle: cycleNum, text: readSafeStateFile(fullPath) };
+		yield { cycle: cycleNum, text: readSafeStateFile(fullPath, MAX_STATE_BYTES, stateDir) };
 	}
 }
 
@@ -758,7 +847,7 @@ function appendStepSummarySafe(summaryPath, mdText) {
 export function gatherDueInputs(stateDir, now = new Date(), validated = null) {
 	const latest = findLatestCycleReport(stateDir);
 	if (!latest) return { noReport: true };
-	const reportText = readSafeStateFile(latest.fullPath);
+	const reportText = readSafeStateFile(latest.fullPath, MAX_STATE_BYTES, stateDir);
 	const baseMatch = /^- Base commit:\s*([0-9a-f]{7,40})\b/m.exec(reportText);
 	const base = baseMatch ? baseMatch[1] : null;
 	const date = latest.name.slice(4, 14);
@@ -891,6 +980,42 @@ function runSelftest() {
 		let rowDropBlocked = false;
 		try { atomicWriteStateFile(tmp, 'BACKLOG.md', '| IC-010 | P1 | 6.0 | Security | Only one | a:1 | S | proposed | 002 |\n', { checkRowCount: true }); } catch { rowDropBlocked = true; }
 		if (!rowDropBlocked) throw new Error('expected row count drop protection');
+
+		// IC-376/IC-377: state reads and atomic writes must refuse symlinks without touching the target.
+		try {
+			const victim = path.join(tmp, 'symlink-victim.txt');
+			fs.writeFileSync(victim, 'KEEP');
+			const leafLink = path.join(tmp, 'linked-BACKLOG.md');
+			fs.symlinkSync(victim, leafLink, 'file');
+			let leafBlocked = false;
+			try { readSafeStateFile(leafLink, MAX_STATE_BYTES, tmp); } catch (e) { leafBlocked = e.code === 'ESYMLINK'; }
+			if (!leafBlocked) throw new Error('state reader followed a leaf symlink');
+			const linkedDir = path.join(tmp, 'linked-dir');
+			fs.mkdirSync(path.join(tmp, 'linked-target'), { recursive: true });
+			fs.writeFileSync(path.join(tmp, 'linked-target', 'file.md'), 'SECRET');
+			fs.symlinkSync(path.join(tmp, 'linked-target'), linkedDir, process.platform === 'win32' ? 'junction' : 'dir');
+			let parentBlocked = false;
+			try { readSafeStateFile(path.join(linkedDir, 'file.md'), MAX_STATE_BYTES, tmp); } catch (e) { parentBlocked = e.code === 'ESYMLINK'; }
+			if (!parentBlocked) throw new Error('state reader followed a parent symlink');
+			const symState = path.join(tmp, 'sym-write-state');
+			fs.mkdirSync(symState);
+			fs.writeFileSync(path.join(symState, 'DASHBOARD.md'), 'original');
+			fs.symlinkSync(victim, path.join(symState, '.DASHBOARD.md.prev'), 'file');
+			let prevBlocked = false;
+			try { atomicWriteStateFile(symState, 'DASHBOARD.md', 'changed'); } catch (e) { prevBlocked = e.code === 'ESYMLINK'; }
+			if (!prevBlocked || fs.readFileSync(victim, 'utf8') !== 'KEEP' || fs.readFileSync(path.join(symState, 'DASHBOARD.md'), 'utf8') !== 'original') {
+				throw new Error('atomic writer followed a symlinked .prev path');
+			}
+			fs.rmSync(path.join(symState, '.DASHBOARD.md.prev'), { force: true });
+			fs.symlinkSync(victim, path.join(symState, `DASHBOARD.md.tmp.${process.pid}`), 'file');
+			let tmpBlocked = false;
+			try { atomicWriteStateFile(symState, 'DASHBOARD.md', 'changed'); } catch (e) { tmpBlocked = ['ESYMLINK', 'EEXIST'].includes(e.code); }
+			if (!tmpBlocked || fs.readFileSync(victim, 'utf8') !== 'KEEP' || fs.readFileSync(path.join(symState, 'DASHBOARD.md'), 'utf8') !== 'original') {
+				throw new Error('atomic writer followed a symlinked temp path');
+			}
+		} catch (e) {
+			if (!['EPERM', 'EACCES', 'EEXIST'].includes(e.code)) throw e;
+		}
 
 		// Archive test (>40 rows moves done <= cycle-2 preserving total count, skips empty Cycle, splits generic ## heading)
 		const bigMain = ['# Improvement Backlog', '| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |', '|---|---|---|---|---|---|---|---|---|'];
@@ -1451,7 +1576,7 @@ function main() {
 		const res = validateState(stateDir);
 		if (!res.ok) { for (const e of res.errors) process.stderr.write(`ERROR: ${e}\n`); process.exit(1); }
 		const dashPath = path.join(stateDir, 'DASHBOARD.md');
-		const prev = fs.existsSync(dashPath) ? readSafeStateFile(dashPath) : '';
+		const prev = fs.existsSync(dashPath) ? readSafeStateFile(dashPath, MAX_STATE_BYTES, stateDir) : '';
 		const today = new Date().toISOString().slice(0, 10);
 		const cycle = res.latest ? res.latest.cycleNum : '001';
 		const rendered = renderDashboard(res.rows, prev, today, cycle, res.goals, stateDir);
@@ -1474,7 +1599,7 @@ function main() {
 			process.stderr.write(`error: BACKLOG.md not found at ${backlogPath}\n`);
 			process.exit(1);
 		}
-		const text = readSafeStateFile(backlogPath);
+		const text = readSafeStateFile(backlogPath, MAX_STATE_BYTES, stateDir);
 		const latest = findLatestCycleReport(stateDir);
 		const cycleNum = opts.cycle !== null ? Number(opts.cycle) : Number(latest ? latest.cycleNum : 1);
 		if (!Number.isInteger(cycleNum) || cycleNum < 1) {

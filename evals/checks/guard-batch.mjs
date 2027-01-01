@@ -670,6 +670,41 @@ try {
 		symlinkChecked++;
 	} catch {}
 
+	// IC-373: file-tool writes must refuse existing and dangling file symlinks under state.
+	let fileSymlinkChecked = 0;
+	try {
+		const target = path.join(outsideDir, 'sym-file-target.txt');
+		const dangling = path.join(stateDir, 'dangling-file-link');
+		const existing = path.join(stateDir, 'existing-file-link');
+		fs.rmSync(dangling, { force: true });
+		fs.rmSync(existing, { force: true });
+		fs.rmSync(target, { force: true });
+		fs.symlinkSync(target, dangling, 'file');
+		const [danglingRes] = runBatch([{
+			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/dangling-file-link' } }),
+			projDir: proj,
+		}]);
+		if (danglingRes.code !== 2 || !danglingRes.stderr.includes('file-write-symlink') || fs.existsSync(target)) {
+			console.error(`  guard-batch FAIL [IC-373 dangling file symlink]: expected block, got (${danglingRes.code}, ${danglingRes.stderr})`);
+			fails++;
+		}
+		fs.writeFileSync(target, 'KEEP', 'utf8');
+		fs.symlinkSync(target, existing, 'file');
+		const [existingRes] = runBatch([{
+			payload: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'docs/improvement/existing-file-link' } }),
+			projDir: proj,
+		}]);
+		if (existingRes.code !== 2 || !existingRes.stderr.includes('file-write-symlink') || fs.readFileSync(target, 'utf8') !== 'KEEP') {
+			console.error(`  guard-batch FAIL [IC-373 existing file symlink]: expected block and untouched target, got (${existingRes.code}, ${existingRes.stderr})`);
+			fails++;
+		}
+		fileSymlinkChecked += 2;
+		fs.rmSync(dangling, { force: true });
+		fs.rmSync(existing, { force: true });
+		fs.rmSync(target, { force: true });
+	} catch {}
+	symlinkChecked += fileSymlinkChecked;
+
 	// IC-321: Refuse symlinks on .guard.log and .guard.stale
 	const symLogTarget = path.join(outsideDir, 'sym-log-target.txt');
 	const symStaleTarget = path.join(outsideDir, 'sym-stale-target.txt');

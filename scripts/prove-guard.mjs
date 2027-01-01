@@ -98,13 +98,20 @@ export function resolveSafeOverlay(baseDir, relPath) {
 		const full = path.resolve(realBase, norm);
 		const prefix = realBase.endsWith(path.sep) ? realBase : realBase + path.sep;
 		if (full !== realBase && !full.startsWith(prefix)) return null;
-		if (fs.existsSync(full)) {
-			if (fs.lstatSync(full).isSymbolicLink()) return null;
-			const realFull = fs.realpathSync(full);
-			if (realFull !== realBase && !realFull.startsWith(prefix)) return null;
-			return realFull;
+		const parts = norm.split('/').filter(Boolean);
+		let cur = realBase;
+		for (let i = 0; i < parts.length; i++) {
+			cur = path.join(cur, parts[i]);
+			let st;
+			try { st = fs.lstatSync(cur); } catch (e) {
+				if (e?.code === 'ENOENT') return full;
+				return null;
+			}
+			if (st.isSymbolicLink()) return null;
+			if (i < parts.length - 1 && !st.isDirectory()) return null;
 		}
-		return full;
+		const realFull = fs.realpathSync(full);
+		return realFull === realBase || realFull.startsWith(prefix) ? realFull : null;
 	} catch {
 		return null;
 	}
@@ -269,13 +276,20 @@ function stripOuterBackticks(s) {
 function readBoundedText(filePath, label) {
 	let st;
 	try {
-		st = fs.statSync(filePath);
+		st = fs.lstatSync(filePath);
 	} catch (e) {
 		throw new Error(`${label} not found: ${filePath} (${e.message})`);
 	}
+	if (st.isSymbolicLink()) throw new Error(`${label} must not be a symlink: ${filePath}`);
 	if (!st.isFile()) throw new Error(`${label} is not a regular file: ${filePath}`);
 	if (st.size > MAX_REPORT_BYTES) throw new Error(`${label} exceeds 2 MiB size limit (${st.size} bytes)`);
-	return fs.readFileSync(filePath, 'utf8');
+	const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(filePath, flags);
+	try {
+		return fs.readFileSync(fd, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
 }
 
 export function parseCycleReportItems(markdown) {
@@ -359,7 +373,7 @@ function planGuards({ stateDir, beforeCycle, changed }) {
 	const regressed = new Set();
 	const warnings = [];
 	if (fs.existsSync(backlog)) {
-		const parsed = parseBacklogFull(readSafeStateFile(backlog));
+		const parsed = parseBacklogFull(readSafeStateFile(backlog, MAX_REPORT_BYTES, stateDir));
 		warnings.push(...parsed.errors, ...parsed.warnings);
 		for (const row of parsed.rows) {
 			if (row.cycle >= beforeCycle) continue;
@@ -377,7 +391,7 @@ function planGuards({ stateDir, beforeCycle, changed }) {
 	const compare = (a, b) => b.priority - a.priority || b.cycle - a.cycle;
 	for (const { cycleNum: cycle, fullPath } of listCycleReports(stateDir).reverse()) {
 		if (cycle >= beforeCycle) continue;
-		for (const item of parseCycleReportItems(readSafeStateFile(fullPath))) {
+		for (const item of parseCycleReportItems(readSafeStateFile(fullPath, MAX_REPORT_BYTES, stateDir))) {
 			if (item.status !== 'done') continue;
 			const { id, cwd, guard: command } = item;
 			const key = `${cwd ?? ''}\0${command}`;
@@ -560,6 +574,20 @@ function runSelftest() {
 		git(['add', 'app.mjs', 'test-guard.mjs', 'vacuous.mjs']);
 		git(['commit', '-m', 'fix bug and add guard']);
 		const head = git(['rev-parse', 'HEAD']).trim();
+
+		// IC-375: overlay resolution must refuse dangling and parent symlinks.
+		try {
+			const overlayBase = path.join(fixture, 'overlay-base');
+			const victim = path.join(fixture, 'overlay-victim');
+			fs.mkdirSync(overlayBase);
+			fs.symlinkSync(victim, path.join(overlayBase, 'dangling.mjs'), 'file');
+			if (resolveSafeOverlay(overlayBase, 'dangling.mjs') !== null) throw new Error('dangling overlay symlink was accepted');
+			fs.mkdirSync(path.join(fixture, 'overlay-out'));
+			fs.symlinkSync(path.join(fixture, 'overlay-out'), path.join(overlayBase, 'linked-dir'), process.platform === 'win32' ? 'junction' : 'dir');
+			if (resolveSafeOverlay(overlayBase, 'linked-dir/file.mjs') !== null) throw new Error('parent overlay symlink was accepted');
+		} catch (e) {
+			if (!['EPERM', 'EACCES', 'EEXIST'].includes(e.code)) throw e;
+		}
 
 		// 1. Unsafe guards must be rejected
 		const unsafeCases = [

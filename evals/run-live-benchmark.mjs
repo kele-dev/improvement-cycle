@@ -73,8 +73,23 @@ export const LIVE_ADAPTERS = {
 };
 
 function hasCommand(bin) {
-	const checker = process.platform === 'win32' ? 'where.exe' : 'which';
-	return spawnSync(checker, [bin], { stdio: 'ignore' }).status === 0;
+	const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+	const exts = process.platform === 'win32'
+		? ['', ...String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)]
+		: [''];
+	for (const rawDir of dirs) {
+		const dir = rawDir.replace(/^"|"$/g, '');
+		if (!dir) continue;
+		for (const ext of exts) {
+			const candidate = path.join(dir, bin + ext);
+			try {
+				if (!fs.statSync(candidate).isFile()) continue;
+				if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+				return true;
+			} catch {}
+		}
+	}
+	return false;
 }
 
 let cachedShBin = undefined;
@@ -905,9 +920,9 @@ async function runSelftest() {
 		}
 		const selfPath = fileURLToPath(import.meta.url);
 		const [listOut, allOut, badCliRes] = await Promise.all([
-			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8', timeout: 60000 }),
-			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8', timeout: 60000 }),
-			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8', timeout: 60000 })
+			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8', timeout: 120000 }),
+			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8', timeout: 120000 }),
+			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8', timeout: 120000 })
 				.then(() => ({ status: 0, stderr: '' }))
 				.catch((e) => ({ status: e.code, stderr: String(e.stderr || '') })),
 		]);

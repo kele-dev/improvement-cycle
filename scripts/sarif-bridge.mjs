@@ -143,17 +143,27 @@ function makeFingerprint(row, loc) {
 }
 
 export function readBoundedBacklog(filePath) {
-	if (!fs.existsSync(filePath)) {
-		throw new Error(`BACKLOG.md not found at ${filePath}`);
+	let st;
+	try {
+		st = fs.lstatSync(filePath);
+	} catch (e) {
+		if (e?.code === 'ENOENT') throw new Error(`BACKLOG.md not found at ${filePath}`);
+		throw e;
 	}
-	const st = fs.statSync(filePath);
+	if (st.isSymbolicLink()) throw new Error(`BACKLOG.md at ${filePath} must not be a symlink`);
 	if (!st.isFile()) {
 		throw new Error(`BACKLOG.md at ${filePath} is not a regular file`);
 	}
 	if (st.size > 2 * 1024 * 1024) {
 		throw new Error('BACKLOG.md exceeds 2 MB limit');
 	}
-	return fs.readFileSync(filePath, 'utf8');
+	const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(filePath, flags);
+	try {
+		return fs.readFileSync(fd, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
 }
 
 function selectExportRows(rows, { includeAll = false, includeRejected = true } = {}) {

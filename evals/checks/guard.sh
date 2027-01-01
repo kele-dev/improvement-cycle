@@ -328,6 +328,18 @@ guard_cases_messages_and_logs() {
 		rm -f "$gd/docs/improvement/.guard.log"
 	fi
 	rm -f "$gd/sym-target.txt"
+	# IC-374: the POSIX fallback must also reject file symlinks under state.
+	rm -f "$gd/sym-file-target.txt" "$gd/docs/improvement/sym-file-link" "$gd/docs/improvement/sym-file-dangling"
+	if ln -s "$gd/sym-file-target.txt" "$gd/docs/improvement/sym-file-dangling" 2>/dev/null; then
+		guard_file_expect 2 Write file_path docs/improvement/sym-file-dangling
+		[ ! -e "$gd/sym-file-target.txt" ] || { guard_ok=1; echo "  guard: dangling symlink was followed"; }
+		printf 'KEEP\n' > "$gd/sym-file-target.txt"
+		ln -s "$gd/sym-file-target.txt" "$gd/docs/improvement/sym-file-link" 2>/dev/null
+		guard_file_expect 2 Write file_path docs/improvement/sym-file-link
+		[ "$(cat "$gd/sym-file-target.txt")" = KEEP ] || { guard_ok=1; echo "  guard: file symlink target was modified"; }
+		rm -f "$gd/sym-file-target.txt" "$gd/docs/improvement/sym-file-link" "$gd/docs/improvement/sym-file-dangling"
+	fi
+	rm -f "$gd/docs/improvement/.guard.log"
 	guard_expect 2 'rm -rf SECRETWORD'
 	if [ "$(wc -l < "$gd/docs/improvement/.guard.log" 2>/dev/null | tr -d ' ')" != 1 ] \
 		|| grep -q SECRETWORD "$gd/docs/improvement/.guard.log" \

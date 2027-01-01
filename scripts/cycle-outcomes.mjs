@@ -103,7 +103,7 @@ function history(stateDir) {
 			if (reports[index - 1]?.cycleNum !== cycle) warnings.push(`${cycle}: duplicate cycle reports ignored`);
 			continue;
 		}
-		const text = readSafeStateFile(fullPath);
+		const text = readSafeStateFile(fullPath, undefined, stateDir);
 		// Older cycles can finish several slices of one ID without recording any measurements.
 		if (!/^##[ \t]+(?:Outcomes|Follow-up measurements)[ \t]*\r?$/m.test(text)) continue;
 		if (/^- (?:Options|Branch):.*\baudit-only\b/im.test(text)) continue;

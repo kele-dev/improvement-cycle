@@ -110,7 +110,12 @@ export function readSafeRepoLines(repoDir, relFile, maxBytes = MAX_ANCHOR_FILE_B
 }
 
 function readBoundedStateText(filePath, maxBytes = MAX_ANCHOR_FILE_BYTES) {
-	const st = fs.statSync(filePath);
+	const st = fs.lstatSync(filePath);
+	if (st.isSymbolicLink()) {
+		const e = new Error(`${path.basename(filePath)} must not be a symlink`);
+		e.code = 'ESYMLINK';
+		throw e;
+	}
 	if (!st.isFile()) {
 		const e = new Error(`${path.basename(filePath)} is not a regular file`);
 		e.code = 'EISDIR';
@@ -121,7 +126,13 @@ function readBoundedStateText(filePath, maxBytes = MAX_ANCHOR_FILE_BYTES) {
 		e.code = 'TOOBIG';
 		throw e;
 	}
-	return fs.readFileSync(filePath, 'utf8');
+	const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+	const fd = fs.openSync(filePath, flags);
+	try {
+		return fs.readFileSync(fd, 'utf8');
+	} finally {
+		fs.closeSync(fd);
+	}
 }
 
 export function scanBacklogAnchors(repoDir, backlogPath, { maxBytes = MAX_ANCHOR_FILE_BYTES } = {}) {

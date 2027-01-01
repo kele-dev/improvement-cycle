@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Selftest suite for scripts/backlog-mcp.mjs (extracted from server file; IC-175).
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -259,7 +259,39 @@ export async function runBacklogMcpSelftest({
     const miss = parseFirstResult(missCall);
     const missOk = miss?.isError === true && hasMsg(miss.content[0].text, "BACKLOG.md not found in the state directory");
     const cycRealOk = Boolean(cycOkParsed?.result?.contents?.[0]?.text?.includes("# Improvement Cycle 001")) && cycMissOk;
-    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && dirOk && missOk && cycRealOk;
+    let symlinkReaderOk = true;
+    try {
+      const victim = join(tmp, "symlink-secret.txt");
+      writeFileSync(victim, "# SECRET\n");
+      const symState = join(tmp, "sym-backlog-state");
+      mkdirSync(symState, { recursive: true });
+      let linked = false;
+      try { symlinkSync(victim, join(symState, "BACKLOG.md"), "file"); linked = true; } catch { /* restricted Windows symlink privilege */ }
+      if (linked) {
+        const r = await runServerAsync(callIn, { ...process.env, IC_STATE_DIR: symState });
+        const parsed = parseFirstResult(r);
+        symlinkReaderOk = parsed?.isError === true && (parsed.content?.[0]?.text || "").includes("symlink")
+          && !(`${r.stdout}${r.stderr}`).includes("SECRET");
+      }
+      if (symlinkReaderOk) {
+        const symLatest = join(tmp, "sym-latest-state");
+        mkdirSync(join(symLatest, "cycles"), { recursive: true });
+        writeFileSync(join(symLatest, "BACKLOG.md"), sample);
+        let latestLinked = false;
+        try { symlinkSync(victim, join(symLatest, "cycles", "001-2020-01-01.md"), "file"); latestLinked = true; } catch { /* restricted Windows symlink privilege */ }
+        if (latestLinked) {
+          const rpc = JSON.stringify({ jsonrpc: "2.0", id: 260, method: "resources/read", params: { uri: "improvement://latest-cycle" } }) + "\n";
+          const r = await runServerAsync(rpc, { ...process.env, IC_STATE_DIR: symLatest });
+          let resp = null;
+          try { resp = JSON.parse((r.stdout || "").split("\n").filter(Boolean)[0]); } catch { /* leave null */ }
+          symlinkReaderOk = resp?.error?.code === -32603 && !(`${r.stdout}${r.stderr}`).includes("SECRET");
+        }
+      }
+    } catch (e) {
+      if (!["EPERM", "EACCES", "EEXIST"].includes(e.code)) throw e;
+      symlinkReaderOk = true;
+    }
+    real = rowsOk && rpcOk && nextE2eOk && dueDiagOk && bigOk && dirOk && missOk && cycRealOk && symlinkReaderOk;
   } finally {
     if (prevDir === undefined) delete process.env.IC_STATE_DIR; else process.env.IC_STATE_DIR = prevDir;
     rmSync(tmp, { recursive: true, force: true });
