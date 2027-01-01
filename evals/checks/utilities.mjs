@@ -17,6 +17,7 @@ const cases = [
 ];
 await Promise.all(cases.map(async ([rel, expected]) => {
 	const file = fileURLToPath(new URL(`../../${rel}`, import.meta.url));
-	const { stdout } = await run(process.execPath, [file, '--selftest'], { encoding: 'utf8', timeout: 60000 });
+	// macOS Node 18 runners can take >60s under the concurrent check-skill load.
+	const { stdout } = await run(process.execPath, [file, '--selftest'], { encoding: 'utf8', timeout: 180000 });
 	if (!stdout.includes(expected)) throw new Error(`${rel} --selftest unexpected output: ${stdout}`);
 }));
