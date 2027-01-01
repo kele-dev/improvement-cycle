@@ -73,8 +73,23 @@ export const LIVE_ADAPTERS = {
 };
 
 function hasCommand(bin) {
-	const checker = process.platform === 'win32' ? 'where.exe' : 'which';
-	return spawnSync(checker, [bin], { stdio: 'ignore' }).status === 0;
+	const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+	const exts = process.platform === 'win32'
+		? ['', ...String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)]
+		: [''];
+	for (const rawDir of dirs) {
+		const dir = rawDir.replace(/^"|"$/g, '');
+		if (!dir) continue;
+		for (const ext of exts) {
+			const candidate = path.join(dir, bin + ext);
+			try {
+				if (!fs.statSync(candidate).isFile()) continue;
+				if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+				return true;
+			} catch {}
+		}
+	}
+	return false;
 }
 
 let cachedShBin = undefined;
