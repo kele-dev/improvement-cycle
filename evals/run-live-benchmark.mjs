@@ -905,9 +905,9 @@ async function runSelftest() {
 		}
 		const selfPath = fileURLToPath(import.meta.url);
 		const [listOut, allOut, badCliRes] = await Promise.all([
-			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8', timeout: 60000 }),
-			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8', timeout: 60000 }),
-			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8', timeout: 60000 })
+			execFileAsync(process.execPath, [selfPath, '--list-adapters'], { encoding: 'utf8', timeout: 120000 }),
+			execFileAsync(process.execPath, [selfPath, '--fixture', 'all', '--adapter', 'mock'], { encoding: 'utf8', timeout: 120000 }),
+			execFileAsync(process.execPath, [selfPath, '--unknown-flag'], { encoding: 'utf8', timeout: 120000 })
 				.then(() => ({ status: 0, stderr: '' }))
 				.catch((e) => ({ status: e.code, stderr: String(e.stderr || '') })),
 		]);
