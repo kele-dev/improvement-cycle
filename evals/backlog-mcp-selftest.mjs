@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { rankOpenItems } from "../scripts/cycle-state.mjs";
 
 const SERVER_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "backlog-mcp.mjs");
 
@@ -39,7 +40,6 @@ function runServerAsync(input, env, extraOpts = {}) {
 
 export async function runBacklogMcpSelftest({
   parseBacklog,
-  openItems,
   loadRows,
   handle,
   createLineProcessor,
@@ -59,7 +59,7 @@ export async function runBacklogMcpSelftest({
   ].join("\n");
   const all = parseBacklog(sample);
   const allWithArch = parseBacklog(sample, { includeArchive: true });
-  const open = openItems(all);
+  const open = rankOpenItems(all);
   const list = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   const call = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_open_items", arguments: { priority: "P0" } } }, () => all);
   const getOk = handle({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "get_item", arguments: { id: "IC-003" } } }, () => all);
@@ -131,7 +131,7 @@ export async function runBacklogMcpSelftest({
   const hyg = init.result.protocolVersion === PROTOCOLS[0] && badPri.error?.code === -32602
     && protoPri.error?.code === -32602 && badArgs.error?.code === -32602
     && !leak.result.content[0].text.includes("secret") && parseBacklog("| IC-009 | P1 | 1 |").length === 0
-    && openItems(parseBacklog("| IC-010 | P1 | 5.0 | Stability | Blocked reason | x.js:1 | S | blocked (unverified: no runner) | 001 |\n## ArchiveNotes\n| IC-011 | P2 | 2.0 | Stability | After non-archive heading | y.js:2 | S | proposed | 001 |")).length === 2;
+    && rankOpenItems(parseBacklog("| IC-010 | P1 | 5.0 | Stability | Blocked reason | x.js:1 | S | blocked (unverified: no runner) | 001 |\n## ArchiveNotes\n| IC-011 | P2 | 2.0 | Stability | After non-archive heading | y.js:2 | S | proposed | 001 |")).length === 2;
   const mk = (code, message) => () => { const e = new Error(message || "x"); if (code) e.code = code; throw e; };
   const msgOf = (f) => handle({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "list_open_items", arguments: {} } }, f).result.content[0].text;
   const hasMsg = (t, pref) => typeof t === "string" && t.startsWith(pref) && t.includes("IC_STATE_DIR") && !t.includes("secret");

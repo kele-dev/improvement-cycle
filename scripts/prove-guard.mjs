@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evaluateDiff, normRel, parseNumstat } from './check-diff-budget.mjs';
+import { evaluateDiff, matchesScope, normRel, parseNumstat } from './check-diff-budget.mjs';
+import { listCycleReports, parseBacklogFull, readSafeStateFile } from './cycle-state.mjs';
 
 const FORBIDDEN_METACHARS = /[;&|<>`$\r\n]/;
 const MAX_REPORT_BYTES = 2 * 1024 * 1024;
@@ -43,6 +44,7 @@ export function tokenizeCommand(cmd) {
 export function isGuardSafe(guardCmd, cwd = process.cwd()) {
 	const cmd = String(guardCmd || '').trim();
 	if (!cmd) return { safe: false, reason: 'empty guard' };
+	if (cmd.includes('\0')) return { safe: false, reason: 'NUL in command' };
 	if (FORBIDDEN_METACHARS.test(cmd)) return { safe: false, reason: 'shell metacharacters forbidden' };
 	const tokens = tokenizeCommand(cmd);
 	if (!tokens || tokens.length === 0) return { safe: false, reason: 'unparseable guard' };
@@ -50,7 +52,7 @@ export function isGuardSafe(guardCmd, cwd = process.cwd()) {
 	const [bin, arg1, arg2] = tokens;
 	if (bin === 'sh' || bin === 'node') {
 		if (!arg1 || arg1.startsWith('-')) return { safe: false, reason: `${bin} flags (e.g. -c/-e) forbidden` };
-		const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', arg1], { cwd, encoding: 'utf8' });
+		const tracked = spawnSync('git', ['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', arg1], { cwd, encoding: 'utf8' });
 		if (tracked.status !== 0) return { safe: false, reason: `${arg1} is not tracked in git` };
 		return { safe: true, tokens };
 	}
@@ -108,6 +110,39 @@ export function resolveSafeOverlay(baseDir, relPath) {
 	}
 }
 
+// Keep the same repo-relative spelling in plans, Git paths and detached worktrees.
+function normalizeGuardCwd(value) {
+	if (typeof value !== 'string' || /[\x00-\x1f\x7f:*?"<>|`,;]/.test(value)) return null;
+	if (value === '.' || value === './' || value === '.\\') return '.';
+	const cwd = normRel(value).replace(/\/$/, '');
+	if (cwd.split('/').some((part) => !part || part !== part.trim() || part.endsWith('.'))) return null;
+	return cwd;
+}
+
+function resolveGuardCwd(root, cwd) {
+	if (cwd === '.') return root;
+	if (!cwd) return null;
+	// Reject symlinks/junctions at every level, including in historical checkouts.
+	let dir = root;
+	try {
+		for (const part of cwd.split('/')) {
+			dir = path.join(dir, part);
+			if (!fs.lstatSync(dir).isDirectory()) return null;
+		}
+		return dir;
+	} catch {
+		return null;
+	}
+}
+
+function cwdFailure(cwd) {
+	return cwd ? 'missing directory, non-directory or symlink' : 'invalid, misplaced or duplicate Guard cwd';
+}
+
+function guardFailure(verdict) {
+	return { ok: false, verdict, preExit: null, postExit: null };
+}
+
 function runTokens(tokens, cwd, timeoutMs = DEFAULT_TIMEOUT_MS) {
 	const spec = resolveGuardSpawn(tokens);
 	let res = spawnSync(spec.bin, spec.args, { cwd, encoding: 'utf8', timeout: timeoutMs });
@@ -141,20 +176,30 @@ export function classifyGuardRuns(pre, post) {
 	return { ok: true, verdict: 'proven-red-green', preExit: pre.status, postExit: post.status };
 }
 
-export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs = DEFAULT_TIMEOUT_MS }) {
-	const check = isGuardSafe(guardCmd, repoDir);
-	if (!check.safe) {
-		return { ok: false, verdict: `unsafe-guard (${check.reason})`, preExit: null, postExit: null };
-	}
-	const parentCheck = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${commit}~1^{commit}`], { cwd: repoDir, encoding: 'utf8' });
-	if (parentCheck.status !== 0) {
-		return { ok: false, verdict: 'no-parent-commit', preExit: null, postExit: null };
+export function proveGuard({ repoDir, commit, guardCmd, cwd = '.', overlays = [], timeoutMs = DEFAULT_TIMEOUT_MS }) {
+	cwd = normalizeGuardCwd(cwd);
+	const dir = resolveGuardCwd(repoDir, cwd);
+	const result = dir
+		? proveInWorktrees({ repoDir, commit, guardCmd, cwd, dir, overlays, timeoutMs })
+		: guardFailure(`unsafe-guard-cwd (${cwdFailure(cwd)})`);
+	return { cwd, ...result };
+}
+
+function proveInWorktrees({ repoDir, commit, guardCmd, cwd, dir, overlays, timeoutMs, entries = [] }) {
+	const check = isGuardSafe(guardCmd, dir);
+	if (!check.safe) return guardFailure(`unsafe-guard (${check.reason})`);
+	const [bin, arg] = check.tokens;
+	const script = bin === 'node' || bin === 'sh' ? normRel(path.relative(repoDir, path.resolve(dir, arg))) : '';
+	const coauthored = script && !overlays.length && entries.some((entry) => entry.file === script);
+	if (!coauthored) {
+		const parentCheck = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${commit}~1^{commit}`], { cwd: repoDir, encoding: 'utf8' });
+		if (parentCheck.status !== 0) return guardFailure('no-parent-commit');
 	}
 	// Reject lexically invalid overlay paths before creating disposable git worktrees.
 	for (const rel of overlays) {
 		const norm = String(rel || '').replace(/\\/g, '/');
 		if (!norm || path.isAbsolute(norm) || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) {
-			return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+			return guardFailure(`unsafe-overlay (${rel})`);
 		}
 	}
 
@@ -163,11 +208,17 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 	const postDir = path.join(tmpRoot, 'post');
 	try {
 		try {
-			execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
+			if (!coauthored) execFileSync('git', ['worktree', 'add', '--detach', preDir, `${commit}~1`], { cwd: repoDir, stdio: 'pipe' });
 			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
 		} catch (err) {
 			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
-			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
+			return guardFailure(`worktree-error (${msg})`);
+		}
+
+		const postCwd = resolveGuardCwd(postDir, cwd);
+		const preCwd = !coauthored && resolveGuardCwd(preDir, cwd);
+		if (!postCwd || (!coauthored && !preCwd)) {
+			return guardFailure(`unsafe-guard-cwd (${cwdFailure(cwd)} in ${postCwd ? 'pre-fix' : 'post-fix'} worktree)`);
 		}
 
 		// Overlay co-authored test/guard files from <commit> onto <commit>~1 when requested.
@@ -175,23 +226,30 @@ export function proveGuard({ repoDir, commit, guardCmd, overlays = [], timeoutMs
 			const src = resolveSafeOverlay(postDir, rel);
 			const dst = resolveSafeOverlay(preDir, rel);
 			if (!src || !dst) {
-				return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+				return guardFailure(`unsafe-overlay (${rel})`);
 			}
 			if (!fs.existsSync(src)) {
-				return { ok: false, verdict: `overlay-missing (${rel})`, preExit: null, postExit: null };
+				return guardFailure(`overlay-missing (${rel})`);
 			}
 			fs.mkdirSync(path.dirname(dst), { recursive: true });
 			const realPre = fs.realpathSync(preDir);
 			const realDstDir = fs.realpathSync(path.dirname(dst));
 			const prePref = realPre.endsWith(path.sep) ? realPre : realPre + path.sep;
 			if (realDstDir !== realPre && !realDstDir.startsWith(prePref)) {
-				return { ok: false, verdict: `unsafe-overlay (${rel})`, preExit: null, postExit: null };
+				return guardFailure(`unsafe-overlay (${rel})`);
 			}
 			fs.copyFileSync(src, dst);
 		}
 
-		const pre = runTokens(check.tokens, preDir, timeoutMs);
-		const post = runTokens(check.tokens, postDir, timeoutMs);
+		if (coauthored) {
+			const post = runTokens(check.tokens, postCwd, timeoutMs);
+			const error = post.error || post.signal;
+			if (error) return guardFailure(`exec-error (${error})`);
+			const ok = post.status === 0;
+			return { ok, verdict: ok ? 'skipped-coauthored (passed on commit)' : 'fail-on-commit', preExit: null, postExit: post.status };
+		}
+		const pre = runTokens(check.tokens, preCwd, timeoutMs);
+		const post = runTokens(check.tokens, postCwd, timeoutMs);
 		return classifyGuardRuns(pre, post);
 	} finally {
 		for (const d of [preDir, postDir]) {
@@ -221,8 +279,9 @@ function readBoundedText(filePath, label) {
 }
 
 export function parseCycleReportItems(markdown) {
-	const lines = String(markdown || '').replace(/\r/g, '').split('\n');
+	const lines = String(markdown || '').split(/\r?\n/);
 	let inResults = false;
+	let sawCwd = false;
 	const items = [];
 	let cur = null;
 	for (const line of lines) {
@@ -234,7 +293,8 @@ export function parseCycleReportItems(markdown) {
 		const head = /^###\s+(IC-\d+)\b(.*)$/.exec(line);
 		if (head) {
 			if (cur) items.push(cur);
-			cur = { id: head[1].toUpperCase(), title: head[2].trim(), commit: '', scope: [], guard: '', overlays: [], status: '' };
+			sawCwd = false;
+			cur = { id: head[1].toUpperCase(), title: head[2].trim(), commit: '', scope: [], verify: '', cwd: '.', guard: '', overlays: [], status: '' };
 			continue;
 		}
 		if (!cur) continue;
@@ -263,11 +323,24 @@ export function parseCycleReportItems(markdown) {
 				.map((s) => normRel(s));
 			continue;
 		}
+		const verifyM = /^-\s+Verify:\s*(.*)$/i.exec(line);
+		if (verifyM) {
+			cur.verify = verifyM[1];
+			continue;
+		}
+		const cwdM = /^\s*[-*+]\s*Guard\s+cwd\b([\s\S]*)$/i.exec(line);
+		if (cwdM) {
+			const value = /^:\s*(?:`([^`]*)`|([^`]*))$/.exec(cwdM[1].trim());
+			cur.cwd = !sawCwd && !cur.guard && value ? normalizeGuardCwd(value[1] ?? value[2]) : null;
+			sawCwd = true;
+			continue;
+		}
 		const guardM = /^-\s+Guard:\s*(.+)$/i.exec(line);
 		if (guardM) {
 			cur.guard = stripOuterBackticks(guardM[1]);
 			continue;
 		}
+		if (/^-\s+Risk:\s*critical\s*$/i.test(line)) cur.critical = true;
 		const statusM = /^-\s+Status:\s*(.+)$/i.exec(line);
 		if (statusM) {
 			const sm = /^([a-z-]+)/i.exec(statusM[1].trim());
@@ -276,6 +349,76 @@ export function parseCycleReportItems(markdown) {
 	}
 	if (cur) items.push(cur);
 	return items;
+}
+
+function planGuards({ stateDir, beforeCycle, changed }) {
+	const limit = 20;
+	if (!fs.statSync(stateDir).isDirectory()) throw new Error('--state must be a directory');
+	const backlog = path.join(stateDir, 'BACKLOG.md');
+	const critical = new Map();
+	const regressed = new Set();
+	const warnings = [];
+	if (fs.existsSync(backlog)) {
+		const parsed = parseBacklogFull(readSafeStateFile(backlog));
+		warnings.push(...parsed.errors, ...parsed.warnings);
+		for (const row of parsed.rows) {
+			if (row.cycle >= beforeCycle) continue;
+			const goal = /\bgoal:\s*(Must not fail|baseline safety)\b/i.exec(row.evidence);
+			if (row.priority === 'P0') critical.set(row.id, 'P0');
+			else if (goal) critical.set(row.id, `goal: ${goal[1]}`);
+			for (const text of [row.title, row.evidence]) {
+				for (const match of text.matchAll(/\bregression of (IC-\d+)\b/gi)) regressed.add(match[1].toUpperCase());
+			}
+		}
+	} else warnings.push('No BACKLOG.md: priority, goal and regression history unavailable');
+
+	// Keep the best *single* result's rank, not a composite of unrelated items sharing a command.
+	const groups = new Map();
+	const compare = (a, b) => b.priority - a.priority || b.cycle - a.cycle;
+	for (const { cycleNum: cycle, fullPath } of listCycleReports(stateDir).reverse()) {
+		if (cycle >= beforeCycle) continue;
+		for (const item of parseCycleReportItems(readSafeStateFile(fullPath))) {
+			if (item.status !== 'done') continue;
+			const { id, cwd, guard: command } = item;
+			const key = `${cwd ?? ''}\0${command}`;
+			const overlap = changed.find((file) => matchesScope(file, item.scope));
+			const risk = critical.get(id) || (item.critical && 'Risk: critical');
+			const regression = regressed.has(id);
+			// Descending bits implement overlap > critical > regression, then newest cycle.
+			const priority = (overlap ? 4 : 0) + (risk ? 2 : 0) + (regression ? 1 : 0);
+			const group = groups.get(key);
+			const ids = group ? group.ids : new Set();
+			ids.add(id);
+			if (group && compare(group, { priority, cycle }) <= 0) continue;
+			const reasons = [];
+			if (overlap) reasons.push(`scope overlap: ${overlap}`);
+			if (risk) reasons.push(`critical: ${risk}`);
+			if (regression) reasons.push('previous regression');
+			reasons.push(`cycle ${cycle}`);
+			groups.set(key, { cwd, command, ids, priority, rankedBy: id, cycle, reasons });
+		}
+	}
+
+	const selected = [];
+	const excluded = new Map();
+	for (const { cwd, command, ids, rankedBy, cycle, reasons } of [...groups.values()].sort(compare)) {
+		// Only tracked-script checks consult git. Never run guards.
+		const dir = resolveGuardCwd(process.cwd(), cwd);
+		let reason;
+		if (!dir) reason = `unsafe guard cwd: ${cwdFailure(cwd)}`;
+		else if (!command || /^(?:none|n\/a)\b/i.test(command)) reason = 'missing guard';
+		else {
+			const check = isGuardSafe(command, dir);
+			if (!check.safe) reason = `unsafe guard: ${check.reason}`;
+			else if (selected.length === limit) reason = `cap: ${limit} unique guards`;
+		}
+		if (reason) {
+			for (const id of ids) excluded.set(id, { id, cwd, reason });
+		} else selected.push({ cwd, command, ids: [...ids], rankedBy, cycle, reasons });
+	}
+	for (const guard of selected) for (const id of guard.ids) excluded.delete(id);
+	const uncovered = [...excluded.values()];
+	return { beforeCycle, limit, selected, uncovered, warnings };
 }
 
 export function loadBacklogEfforts(backlogPath, { required = false } = {}) {
@@ -296,33 +439,6 @@ export function loadBacklogEfforts(backlogPath, { required = false } = {}) {
 	return map;
 }
 
-function verifyGuardAtCommit({ repoDir, commit, tokens, timeoutMs }) {
-	const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-post-'));
-	const postDir = path.join(tmpRoot, 'post');
-	try {
-		try {
-			execFileSync('git', ['worktree', 'add', '--detach', postDir, commit], { cwd: repoDir, stdio: 'pipe' });
-		} catch (err) {
-			const msg = String(err.message || err).split(/\r?\n/)[0].slice(0, 120);
-			return { ok: false, verdict: `worktree-error (${msg})`, preExit: null, postExit: null };
-		}
-		const post = runTokens(tokens, postDir, timeoutMs);
-		if (post.error || post.signal) {
-			const why = post.error || post.signal;
-			return { ok: false, verdict: `exec-error (${why})`, preExit: null, postExit: post.status };
-		}
-		if (post.status !== 0) {
-			return { ok: false, verdict: 'fail-on-commit', preExit: null, postExit: post.status };
-		}
-		return { ok: true, verdict: 'skipped-coauthored (passed on commit)', preExit: null, postExit: post.status };
-	} finally {
-		if (fs.existsSync(postDir)) {
-			spawnSync('git', ['worktree', 'remove', '--force', postDir], { cwd: repoDir, stdio: 'pipe' });
-		}
-		fs.rmSync(tmpRoot, { recursive: true, force: true });
-	}
-}
-
 export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
 	const absReport = path.resolve(repoDir, reportPath);
 	const md = readBoundedText(absReport, 'cycle report');
@@ -338,27 +454,13 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 	const advisoryWarnings = [];
 	for (const item of doneItems) {
 		const effort = efforts.get(item.id) || 'S';
-		if (!item.commit) {
+		const dir = resolveGuardCwd(repoDir, item.cwd);
+		const rev = dir && item.commit && spawnSync('git', ['rev-parse', '--verify', '--quiet', `${item.commit}^{commit}`], { cwd: repoDir, encoding: 'utf8' });
+		if (rev?.status !== 0) {
+			const warning = !dir ? cwdFailure(item.cwd) : item.commit ? `commit not found: ${item.commit}` : 'missing - Commit: field';
 			results.push({
 				id: item.id,
-				commit: '',
-				effort,
-				fileCount: 0,
-				totalLines: 0,
-				scopeOk: false,
-				missingScope: item.scope.length === 0,
-				outOfScope: [],
-				warnings: ['missing - Commit: field'],
-				guardCmd: item.guard,
-				guard: { ok: false, verdict: 'missing-commit', preExit: null, postExit: null },
-				ok: false,
-			});
-			continue;
-		}
-		const rev = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${item.commit}^{commit}`], { cwd: repoDir, encoding: 'utf8' });
-		if (rev.status !== 0) {
-			results.push({
-				id: item.id,
+				cwd: item.cwd,
 				commit: item.commit,
 				effort,
 				fileCount: 0,
@@ -366,9 +468,9 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 				scopeOk: false,
 				missingScope: item.scope.length === 0,
 				outOfScope: [],
-				warnings: [`commit not found: ${item.commit}`],
+				warnings: [warning],
 				guardCmd: item.guard,
-				guard: { ok: false, verdict: 'missing-commit', preExit: null, postExit: null },
+				guard: guardFailure(dir ? 'missing-commit' : `unsafe-guard-cwd (${warning})`),
 				ok: false,
 			});
 			continue;
@@ -380,21 +482,12 @@ export function verifyCycleReport({ repoDir, reportPath, backlogPath = null, tim
 		const scopeOk = !missingScope && diff.outOfScope.length === 0;
 		for (const w of diff.warnings) advisoryWarnings.push(`${item.id}: ${w}`);
 
-		let guard;
-		const safeCheck = isGuardSafe(item.guard, repoDir);
-		if (!safeCheck.safe) {
-			guard = { ok: false, verdict: `unsafe-guard (${safeCheck.reason})`, preExit: null, postExit: null };
-		} else {
-			const isScriptGuard = (safeCheck.tokens[0] === 'node' || safeCheck.tokens[0] === 'sh') && safeCheck.tokens[1];
-			const scriptNorm = isScriptGuard ? normRel(safeCheck.tokens[1]) : '';
-			const coauthored = Boolean(scriptNorm && entries.some((e) => e.file === scriptNorm) && item.overlays.length === 0);
-			guard = coauthored
-				? verifyGuardAtCommit({ repoDir, commit: item.commit, tokens: safeCheck.tokens, timeoutMs })
-				: proveGuard({ repoDir, commit: item.commit, guardCmd: item.guard, overlays: item.overlays, timeoutMs });
-		}
-
+		const guard = proveInWorktrees({
+			repoDir, commit: item.commit, guardCmd: item.guard, cwd: item.cwd, dir, overlays: item.overlays, timeoutMs, entries,
+		});
 		results.push({
 			id: item.id,
+			cwd: item.cwd,
 			commit: item.commit,
 			effort,
 			fileCount: diff.fileCount,
@@ -425,8 +518,8 @@ export function formatCycleVerificationMarkdown(summary) {
 	const lines = [
 		`### Guard & Scope Verification (${summary.reportPath})`,
 		'',
-		'| ID | Commit | Scope | Diff | Guard | Result |',
-		`|----|--------|-------|------|-------|--------|`,
+		'| ID | Commit | Scope | Diff | Guard cwd | Guard | Result |',
+		'|----|--------|-------|------|-----------|-------|--------|',
 	];
 	for (const r of summary.items) {
 		const scopeCol = r.scopeOk
@@ -435,7 +528,7 @@ export function formatCycleVerificationMarkdown(summary) {
 		const diffCol = `${r.fileCount} files / ${r.totalLines} lines (${r.effort})`;
 		const guardCol = r.guard?.verdict || 'unknown';
 		const resCol = r.ok ? 'PASS' : 'FAIL';
-		lines.push(`| ${r.id} | \`${r.commit}\` | ${scopeCol} | ${diffCol} | ${guardCol} | ${resCol} |`);
+		lines.push(`| ${r.id} | \`${r.commit}\` | ${scopeCol} | ${diffCol} | \`${r.cwd ?? 'invalid'}\` | ${guardCol} | ${resCol} |`);
 	}
 	if (summary.advisoryWarnings.length > 0) {
 		lines.push('', `Advisory budget notes: ${summary.advisoryWarnings.join('; ')}`);
@@ -445,8 +538,10 @@ export function formatCycleVerificationMarkdown(summary) {
 }
 
 function runSelftest() {
-	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-selftest-'));
+	const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-prove-selftest-'));
+	const tmp = path.join(fixture, 'repo');
 	try {
+		fs.mkdirSync(tmp);
 		const git = (args) => execFileSync('git', args, { cwd: tmp, stdio: 'pipe', encoding: 'utf8' });
 		git(['init']);
 		git(['config', 'user.email', 'test@example.com']);
@@ -487,7 +582,7 @@ function runSelftest() {
 
 		// 2. Real guard with overlay must prove red-green
 		const proven = proveGuard({ repoDir: tmp, commit: head, guardCmd: 'node test-guard.mjs', overlays: ['test-guard.mjs'] });
-		if (!proven.ok || proven.verdict !== 'proven-red-green') {
+		if (!proven.ok || proven.cwd !== '.' || proven.verdict !== 'proven-red-green') {
 			throw new Error(`expected proven-red-green, got ${JSON.stringify(proven)}`);
 		}
 
@@ -534,6 +629,13 @@ function runSelftest() {
 		}
 
 		// 7. Whole-cycle report verification (--from-report, IC-341)
+		const outcomes = parseCycleReportItems([
+			'## Results per item', '### IC-001', '- Verify: `npm test` -> partial (missing runner)', '- Status: blocked',
+			'### IC-002', '- Status: done',
+		].join('\n'));
+		if (outcomes[0].verify !== '`npm test` -> partial (missing runner)' || outcomes[1].verify !== '' || outcomes[1].cwd !== '.') {
+			throw new Error('expected raw Verify text scoped to its own result');
+		}
 		const stateDir = path.join(tmp, 'docs', 'improvement', 'cycles');
 		fs.mkdirSync(stateDir, { recursive: true });
 		fs.writeFileSync(path.join(tmp, 'other.mjs'), 'export const v = 2;\n');
@@ -687,22 +789,52 @@ function runSelftest() {
 			throw new Error(`expected overlay proven-red-green, got ${JSON.stringify(repOverlay)}`);
 		}
 
-		fs.writeFileSync(path.join(tmp, 'bad-guard.mjs'), 'process.exit(1);\n');
-		git(['add', 'bad-guard.mjs']);
-		git(['commit', '-m', 'add failing guard']);
-		const badHead = git(['rev-parse', 'HEAD']).trim();
-		const repFailCoPath = path.join(stateDir, 'fail-co.md');
-		fs.writeFileSync(repFailCoPath, [
+		// The same command must prove the cart fix but fail in the other package.
+		const cart = 'apps/cart';
+		const shop = 'apps/shop ui';
+		fs.mkdirSync(path.join(tmp, cart), { recursive: true });
+		fs.writeFileSync(path.join(tmp, cart, 'flag.txt'), 'off\n');
+		git(['add', 'apps']);
+		git(['commit', '-m', 'cart before fix']);
+		fs.mkdirSync(path.join(tmp, shop));
+		fs.writeFileSync(path.join(tmp, cart, 'flag.txt'), 'on\n');
+		fs.writeFileSync(path.join(tmp, cart, 'check.mjs'), "import fs from 'node:fs'; process.exit(fs.readFileSync('flag.txt', 'utf8').trim() === 'on' ? 0 : 1);\n");
+		fs.writeFileSync(path.join(tmp, shop, 'check.mjs'), 'process.exit(1);\n');
+		git(['add', 'apps']);
+		git(['commit', '-m', 'fix cart and add package guards']);
+		const packagesHead = git(['rev-parse', 'HEAD']).trim();
+		const packagesPath = path.join(stateDir, 'packages.md');
+		const pkgItem = (id, field, guard = 'node check.mjs', scope = 'apps') =>
+			`### IC-${id}\n- Commit: ${packagesHead}\n- Scope: ${scope}\n${field}\n- Guard: \`${guard}\`\n- Status: done`;
+		const badFields = [
+			'', '``', '`apps/cart', '`apps/cart` `apps/shop ui`', 'apps/cart, apps/shop ui', 'apps/cart\n- Guard cwd: apps/cart',
+			'../apps', 'apps/../apps/cart', 'apps\\..\\cart', '/apps/cart', 'C:\\apps\\cart', 'C:apps', '\\\\server\\share',
+			'apps/ghost', 'apps/cart/flag.txt', 'escape', 'escape/nested',
+		].map((value) => `- Guard cwd: ${value}`);
+		badFields.push('- Guard cwd apps/cart', '- Guard: npm test\n- Guard cwd: apps/cart');
+		const outside = path.join(fixture, 'outside');
+		fs.mkdirSync(path.join(outside, 'nested'), { recursive: true });
+		fs.symlinkSync(outside, path.join(tmp, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+		const badItems = badFields.map((field, i) => pkgItem(610 + i, field, 'git diff'));
+		fs.writeFileSync(packagesPath, [
 			'## Results per item',
-			'### IC-003 Fail coauthored',
-			`- Commit: \`${badHead}\``,
-			'- Scope: `bad-guard.mjs`',
-			'- Guard: `node bad-guard.mjs`',
-			'- Status: done',
-		].join('\n'));
-		const repFailCo = verifyCycleReport({ repoDir: tmp, reportPath: repFailCoPath });
-		if (repFailCo.ok || repFailCo.items[0].guard.verdict !== 'fail-on-commit') {
-			throw new Error(`expected fail-on-commit for failing co-authored guard, got ${JSON.stringify(repFailCo)}`);
+			pkgItem('003', '- Overlay: `apps/cart/check.mjs`\n- Guard cwd: `apps/cart`'),
+			pkgItem('004', `- Guard cwd: ${shop}`),
+			pkgItem('005', `- Guard cwd: ${cart}`, 'git grep -qF on flag.txt'),
+			...badItems,
+		].join('\r\n'));
+		const packages = verifyCycleReport({ repoDir: tmp, reportPath: packagesPath });
+		const [fixed, failing, functional] = packages.items;
+		if (packages.passed !== 2 || packages.failed !== 1 + badItems.length || !fixed.scopeOk || fixed.fileCount !== 3
+			|| fixed.cwd !== cart || fixed.guard.verdict !== 'proven-red-green' || failing.cwd !== shop
+			|| failing.guard.verdict !== 'fail-on-commit' || functional.guard.verdict !== 'proven-red-green'
+			|| !formatCycleVerificationMarkdown(packages).includes('`apps/shop ui`')
+			|| packages.items.slice(3).some(({ guard }) => !guard.verdict.startsWith('unsafe-guard-cwd') || guard.postExit !== null)) {
+			throw new Error(`unexpected package proofs: ${JSON.stringify(packages)}`);
+		}
+		const noParentDir = proveGuard({ repoDir: tmp, commit: packagesHead, cwd: shop, guardCmd: 'git diff' });
+		if (!noParentDir.verdict.includes('pre-fix worktree') || noParentDir.postExit !== null) {
+			throw new Error(`expected no guard without the pre-fix package: ${JSON.stringify(noParentDir)}`);
 		}
 
 		const repMissCommitPath = path.join(stateDir, 'miss-commit.md');
@@ -758,9 +890,13 @@ function runSelftest() {
 		if (repCli.fromReport !== 'r.md' || repCli.backlogPath !== 'b.md' || repCli.format !== 'md' || repCli.timeoutMs !== 9000) {
 			throw new Error(`unexpected --from-report CLI parse: ${JSON.stringify(repCli)}`);
 		}
+		const direct = parseCliArgs(['--commit', packagesHead, '--guard', 'node check.mjs', '--cwd', '.\\apps\\shop ui']);
+		if (direct.cwd !== shop) throw new Error(`unexpected direct package: ${direct.cwd}`);
 		for (const badRep of [
 			['--from-report', 'r.md', '--guard', 'node x.mjs'],
 			['--from-report', 'r.md', '--commit', 'abc1234'],
+			['--from-report', 'r.md', '--cwd', cart], ['--guard', 'npm test', '--cwd', '../outside'],
+			['--guard', 'npm test', '--cwd', cart, '--cwd', shop],
 			['--backlog', 'b.md', '--guard', 'node x.mjs'],
 			['--format', 'yaml'],
 		]) {
@@ -769,16 +905,88 @@ function runSelftest() {
 			if (!threw) throw new Error(`expected parseCliArgs to reject ${JSON.stringify(badRep)}`);
 		}
 
-		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error, from-report cycle proof');
+		// A tracked script would leave a marker if the planner executed a report command.
+		fs.writeFileSync(path.join(tmp, 'test-guard.mjs'), "import fs from 'node:fs'; fs.writeFileSync('guard-ran', 'yes');\n");
+		fs.writeFileSync(backlogFile, [
+			'| IC-030 | P2 | 3 | Stability | Regression of IC-006 | regression of IC-007 | S | proposed | 003 |',
+			'## Archive',
+			'| IC-002 | P0 | 9 | Security | tracked guard | test-guard.mjs:1 | S | done | 001 |',
+			'| IC-003 | P2 | 3 | Security | safety | a:1; goal: baseline safety | S | done | 002 |',
+			'| IC-004 | P2 | 3 | Stability | essential | b:2; goal: Must not fail: checkout | S | done | 002 |',
+		].join('\n'));
+		const report = (cycle, items) => fs.writeFileSync(path.join(stateDir, `${cycle}-2026-12-28.md`),
+			['## Results per item', ...items].join('\n'));
+		const done = (id, guard, scope = 'other.mjs') => `### IC-${id}\n- Scope: ${scope}\n- Guard: \`${guard}\`\n- Status: done`;
+		report('002', [
+			done('003', 'test -e safety'), done('004', 'test -e essential'),
+			done('005', 'test -e critical') + '\n- Risk: critical',
+			done('006', 'test -e regressed'), done('007', 'test -e again'),
+			done('008', 'test -e shared', '`old/*`'), done('009', 'npm install bad'),
+			'### IC-010\n- Status: done', '### IC-011\n- Guard: npm test\n- Status: blocked',
+			done('012', 'node untracked.mjs'), done('013', 'git diff --output=bad'),
+		]);
+		report('003', [
+			done('014', 'test -e shared'), done('015', 'test -e renamed', 'new/file.mjs'),
+			...Array.from({ length: 21 }, (_, i) => done(100 + i, `test -e recent${i}`, 'oldish/')),
+		]);
+		report('004', [done('400', 'npm test', 'old/')]);
+		report('005', [done('500', 'npm test', 'old/')]);
+		const planArgs = ['--plan', '--state', path.dirname(stateDir), '--before-cycle', '004'];
+		const cliPlan = spawnSync(process.execPath, [selfPath, ...planArgs, '--changed', 'new/file.mjs', '--changed', '.\\old\\deleted.mjs'], { cwd: tmp, encoding: 'utf8' });
+		if (cliPlan.status !== 0 || fs.existsSync(path.join(tmp, 'guard-ran'))) throw new Error(`expected read-only guard plan: ${cliPlan.stderr}`);
+		const { selected, uncovered } = JSON.parse(cliPlan.stdout);
+		const ranks = selected.map((guard) => guard.rankedBy).join(',');
+		if (selected.length !== 20 || new Set(selected.map((guard) => guard.command)).size !== 20
+			|| !ranks.startsWith('IC-015,IC-008,IC-003,IC-004,IC-005,IC-002,IC-006,IC-007,IC-100,')
+			|| selected[1].ids.join(',') !== 'IC-014,IC-008' || !selected[1].reasons.includes('scope overlap: old/deleted.mjs')
+			|| selected.at(-1).rankedBy !== 'IC-111') throw new Error(`unexpected guard ranking: ${cliPlan.stdout}`);
+		const gaps = new Map(uncovered.map(({ id, reason }) => [id, reason]));
+		if (gaps.size !== 14 || !gaps.get('IC-112')?.startsWith('cap:') || !gaps.get('IC-001')?.startsWith('cap:')
+			|| gaps.get('IC-010') !== 'missing guard' || !gaps.get('IC-012')?.includes('not tracked')
+			|| !gaps.get('IC-009')?.includes('not allow-listed') || !gaps.get('IC-013')?.includes('writes files')) {
+			throw new Error(`unexpected guard gaps: ${cliPlan.stdout}`);
+		}
+		report('006', [
+			pkgItem('601', '- Guard cwd: `./apps/cart/`', 'node check.mjs', 'other.mjs'),
+			pkgItem('602', '- Guard cwd: apps\\cart', 'node check.mjs', cart),
+			pkgItem('603', `- Guard cwd: ${shop}`),
+			pkgItem('604', `- Guard cwd: ${cart}`, 'node test-guard.mjs'),
+			...badItems,
+		]);
+		const packagePlan = spawnSync(process.execPath, [selfPath, '--plan', '--state', path.dirname(stateDir), '--before-cycle', '007', '--changed', 'apps/cart/flag.txt'], { cwd: tmp, encoding: 'utf8' });
+		if (packagePlan.status !== 0) throw new Error(`package plan failed: ${packagePlan.stderr}`);
+		const plan = JSON.parse(packagePlan.stdout);
+		const contexts = plan.selected.filter(({ command }) => command === 'node check.mjs');
+		if (contexts.length !== 2 || contexts[0].cwd !== cart || contexts[0].rankedBy !== 'IC-602'
+			|| contexts[0].ids.join(',') !== 'IC-601,IC-602' || contexts[1].cwd !== shop
+			|| !plan.selected.some(({ cwd, command }) => cwd === '.' && command === 'node test-guard.mjs')
+			|| !plan.uncovered.some(({ id, cwd, reason }) => id === 'IC-604' && cwd === cart && reason.includes('not tracked'))
+			|| badItems.some((_, i) => !plan.uncovered.some(({ id, reason }) => id === `IC-${610 + i}` && reason.startsWith('unsafe guard cwd:')))) {
+			throw new Error(`unexpected package plan: ${packagePlan.stdout}`);
+		}
+		for (const invalid of [
+			['--plan'], ['--state', tmp], ['--guard', 'npm test', '--changed', 'a'], ['--before-cycle', '004'],
+			[...planArgs, '--cwd', cart],
+			[...planArgs, '--from-report', 'r.md'], [...planArgs, '--guard', 'npm test'], [...planArgs, '--selftest'],
+			[...planArgs, '--changed', '../outside'], [...planArgs, '--changed', 'C:\\outside'],
+			['--plan', '--state', tmp, '--before-cycle', '4'],
+		]) {
+			let threw = false;
+			try { parseCliArgs(invalid); } catch { threw = true; }
+			if (!threw) throw new Error(`expected invalid plan arguments: ${JSON.stringify(invalid)}`);
+		}
+
+		console.log('prove-guard selftest OK: allow-list, overlay red-green, grep red-green, vacuous detection, exec-error, from-report cycle proof, package cwd, read-only guard plan');
 	} finally {
-		fs.rmSync(tmp, { recursive: true, force: true });
+		fs.rmSync(fixture, { recursive: true, force: true });
 	}
 }
 
-const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs (--commit <hash> --guard "<cmd>" [--overlay <file>] | --from-report <path> [--backlog <path>] [--format json|md]) [--timeout <ms>] | --selftest | --help';
+const PROVE_USAGE = 'usage: node scripts/prove-guard.mjs (--commit <hash> --guard "<cmd>" [--cwd <repo-relative-dir>] [--overlay <file>] | --from-report <path> [--backlog <path>]) [--format json|md] [--timeout <ms>] | --plan --state <dir> --before-cycle <NNN> [--changed <repo-relative-path>]... | --selftest | --help';
 
 export function parseCliArgs(args) {
-	const opts = { commit: 'HEAD', seenCommit: false, guardCmd: '', overlays: [], fromReport: '', backlogPath: '', format: 'json', timeoutMs: DEFAULT_TIMEOUT_MS, selftest: false, help: false };
+	const planning = args.includes('--plan');
+	const opts = planning ? { changed: [] } : { commit: 'HEAD', seenCommit: false, guardCmd: '', overlays: [], fromReport: '', backlogPath: '', format: 'json', timeoutMs: DEFAULT_TIMEOUT_MS, selftest: false, help: false };
 	const requireVal = (flag, idx) => {
 		const v = args[idx + 1];
 		if (!v || v.startsWith('-')) throw new Error(`option ${flag} requires a value`);
@@ -786,10 +994,29 @@ export function parseCliArgs(args) {
 	};
 	for (let i = 0; i < args.length; i++) {
 		const a = args[i];
-		if (a === '--selftest') opts.selftest = true;
-		else if (a === '-h' || a === '--help') opts.help = true;
+		if (a === '-h' || a === '--help') opts.help = true;
+		else if (planning) {
+			if (a === '--plan' && !opts.plan) opts.plan = true;
+			else if (a === '--state' && !opts.stateDir) opts.stateDir = requireVal(a, i++);
+			else if (a === '--before-cycle' && !opts.beforeCycle) {
+				opts.beforeCycle = requireVal(a, i++);
+				if (!/^\d{3}$/.test(opts.beforeCycle) || opts.beforeCycle === '000') throw new Error('--before-cycle must be 001–999');
+			} else if (a === '--changed') {
+				const file = normRel(requireVal(a, i++));
+				if (!file || /^(?:\/|[a-z]:)|[\0\r\n]/i.test(file) || file.split('/').some((part) => part === '..' || part === '.')) {
+					throw new Error('--changed requires a repo-relative path');
+				}
+				opts.changed.push(file);
+			} else throw new Error(`invalid or repeated option for --plan: ${a}`);
+		}
+		else if (a === '--selftest') opts.selftest = true;
 		else if (a === '--commit') { opts.commit = requireVal(a, i); opts.seenCommit = true; i++; }
 		else if (a === '--guard') { opts.guardCmd = requireVal(a, i); i++; }
+		else if (a === '--cwd') {
+			if (opts.cwd) throw new Error('duplicate --cwd');
+			opts.cwd = normalizeGuardCwd(requireVal(a, i++));
+			if (!opts.cwd) throw new Error('--cwd requires a repo-relative directory');
+		}
 		else if (a === '--overlay') { opts.overlays.push(requireVal(a, i)); i++; }
 		else if (a === '--from-report') { opts.fromReport = requireVal(a, i); i++; }
 		else if (a === '--backlog') { opts.backlogPath = requireVal(a, i); i++; }
@@ -809,6 +1036,8 @@ export function parseCliArgs(args) {
 		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
 		else throw new Error(`unexpected argument: ${a}`);
 	}
+	if (planning && !opts.help && (!opts.stateDir || !opts.beforeCycle)) throw new Error('--plan requires --state and --before-cycle');
+	if (opts.cwd && (!opts.guardCmd || opts.fromReport || opts.selftest)) throw new Error('--cwd requires a direct --guard');
 	if (opts.fromReport && (opts.seenCommit || opts.guardCmd || opts.overlays.length > 0)) {
 		throw new Error('cannot combine --from-report with --commit, --guard, or --overlay');
 	}
@@ -834,6 +1063,15 @@ function main() {
 		runSelftest();
 		return;
 	}
+	if (opts.plan) {
+		try {
+			console.log(JSON.stringify(planGuards(opts), null, 2));
+		} catch (err) {
+			process.stderr.write(`error: ${err.message}\n`);
+			process.exitCode = 1;
+		}
+		return;
+	}
 	if (opts.fromReport) {
 		try {
 			const res = verifyCycleReport({ repoDir: process.cwd(), reportPath: opts.fromReport, backlogPath: opts.backlogPath || null, timeoutMs: opts.timeoutMs });
@@ -849,8 +1087,8 @@ function main() {
 		process.exit(2);
 	}
 	try {
-		const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
-		console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict}` : JSON.stringify(res, null, 2));
+		const res = proveGuard({ repoDir: process.cwd(), commit: opts.commit, guardCmd: opts.guardCmd, cwd: opts.cwd, overlays: opts.overlays, timeoutMs: opts.timeoutMs });
+		console.log(opts.format === 'md' ? `${res.ok ? 'PASS' : 'FAIL'}: ${res.verdict} (cwd: \`${res.cwd}\`)` : JSON.stringify(res, null, 2));
 		process.exit(res.ok ? 0 : 1);
 	} catch (err) {
 		process.stderr.write(`error: ${err.message}\n`);

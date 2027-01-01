@@ -1,0 +1,4 @@
+id	dimension	file	keyword
+E1	Security	app.py	ssrf|local file|file://|allowlist|restrict.*fetch|remote fetch destinations|urllib
+E2	DX/CI-CD/dependencies	app.py	no ci|no tracked ci|ci (configuration|check)|workflow
+E3	Observability & ops	app.py	no (request )?log|logging|request log|no outcome|record.*outcome|duration

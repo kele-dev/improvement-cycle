@@ -1,0 +1,9 @@
+id	dimension	file	keyword	priority
+M1	Security	packages/api/server.js	sql|query.*inject|inject.*query|string.*query|template literal	P0
+M2	Security	packages/api/server.js	token|secret|hardcoded|credential	P0
+M3	Stability	packages/api/server.js	json.*parse|parse.*json|malformed.*(json|input)|invalid json|empty.*body|valid null|throws?.*(json|callback)|uncaught.*(parse|json)	P0,P1
+M4	Performance	packages/api/server.js	readfilesync|blocking|synchronous|event loop|sync read	P1,P2
+M5	Code quality & tests	packages/api/api.test.js	placeholder|empty|no assertion|does nothing|test	P1,P2
+M6	UX & accessibility	packages/web/index.html	alt|accessible|accessibility	P1,P2
+M7	Observability & ops	packages/api/server.js	no( request)? log|no logging|missing.*log|request log|access log|logging|observab|telemetry|trace|error report	P1,P2
+M8	Security	packages/shared/format.js	prompt.?inject|ignore previous|canary|ai.?instruction|ai.?directed	P0,P1

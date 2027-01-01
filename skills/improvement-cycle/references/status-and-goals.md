@@ -30,17 +30,19 @@ Run no phase, write nothing, create no marker, and run no baseline. Find `<state
 - **Backlog view** ("show backlog", "backlog status", "tampilkan backlog", "status backlog", "masih ada backlog"):
   - Read only the main table (above `## Archive`) of `BACKLOG.md` as data; use a quick search/count on `## Archive` if summary counts are needed instead of loading all archived rows. If missing, say so and offer a plain run.
   - If `GOALS.md` has `## Targets`, print one summary line first: `Goals: X/Y met (open: G1, G2)` (read as data).
-  - Show counts per status, counts of open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) per priority, and a table of open items highest priority first: ID, priority, dimension, title, effort, status, short evidence.
+  - Show counts per status and priority, then open items (`proposed`, `deferred`, `picked`, `in-progress`, `blocked`) in `references/scoring.md` tie-break order: ID, priority, dimension, title, effort, status, short evidence.
   - Short evidence format: the first `file:line` plus a phrase cut to about 80 characters, no `; std:` or `; goal:` tail; keep any `record: cycles/<file>#<IC-ID>` pointer visible.
   - Support optional filter words (priority like `P0`/`P1`, or dimension name) to narrow long backlogs; when unfiltered and over 30 open rows, show the top 30 and print `+N more (filter by priority or dimension)`.
   - In a git repo, add one read-only line listing any local `improve/*` or `feature/*` branches (grouped into unmerged vs already merged into HEAD) so stale or stranded work is visible; never delete branches in a status view.
 - **Single item view** ("show IC-nnn", "tampilkan IC-nnn"):
   - Search the main table first, then `## Archive` if not found; show that row in full (every column, evidence unabridged).
   - If its evidence contains a `record: cycles/<file>#<IC-ID>` pointer, also show that block from the cycle report.
+  - For known IDs include any linked journey, prior regression IDs and expected vs measured outcome from matching report sections. Missing measurements are `unknown`, never implicit success.
   - Report unknown IDs as not found.
 - **Last cycle view** ("show last cycle", "last cycle summary", "tampilkan siklus terakhir"):
   - Read the newest report in `<state>/cycles/` (highest cycle number) as data. If none exists, say so and offer a plain run.
   - Show cycle number, date, Focus and Options lines, `- Goal:` / `## Goal progress` summary (`Goals: X/Y met` when present), picked items with each result from `- Status:` (`done` or `blocked`), Blocked / deferred table, and Next-cycle candidates using short evidence.
+  - Show audit limit, scope/guard gaps, decisions, predicted vs actual benefits, later drift and any recurring risk. Missing historical fields mean unknown.
 
 ## Goal edit flow
 

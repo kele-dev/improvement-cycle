@@ -2,9 +2,9 @@
 
 [![check](https://github.com/kele-dev/improvement-cycle/actions/workflows/check.yml/badge.svg)](https://github.com/kele-dev/improvement-cycle/actions/workflows/check.yml)
 
-Audits an existing project across 9 dimensions, proves findings with evidence, lets you pick items, then executes them one commit each.
+An evidence-first engineering partner. It traces changes through real user journeys, finds shared causes and opportunities across 9 dimensions, and measures whether the improvements you choose deliver the expected benefit. One commit per picked item.
 
-Version: 2.18.0 (plugin)
+Version: 2.20.1 (plugin)
 
 ## Install
 
@@ -86,13 +86,17 @@ Install into one harness with `sh install.sh <id> --project <repo>` (default sco
 - Focus: "security saja" (or "focus on performance")
 - Audit only: "audit saja" (no code changes)
 - Limit: "maksimal 3 item" (at most 3 picked items)
-- Incremental: "incremental" (only files changed since the last cycle's base commit)
+- Incremental: "incremental" or "analisis dampak" checks coverage per dimension and package. An unchanged repo does not skip a newly requested focus. Missing, incomplete, ambiguous or invalid checkpoints require a full pass on that pair. Includes working changes, renames, deletions and impacted callers/tests.
+- Project map: cycles retain verified consumer → provider links and the journeys they support. A shared contract, failing recovery path, recurring problem or fading benefit triggers deeper tracing within the audit allowance. Existing local Graphify data is optional; all leads are verified in source.
+- Journey: "audit perjalanan pengguna dari impor sampai laporan" traces the task across components, including failure and recovery. CLI and API journeys work without a UI.
+- Audit allowance: "audit 10 min, budget 12000 tokens" limits investigation, not verification or picks. The skill reports the first exhausted limit and uncovered scope. A hard limit requires usable metering; otherwise it asks before proceeding on an estimate.
 - Resume: "lanjutkan siklus perbaikan" (or "continue the improvement cycle") resumes items left `picked` or `in-progress` by an interrupted cycle
 - Status: "show backlog" (or "tampilkan backlog") prints open items and counts without running an audit
 - Item detail: "show IC-nnn" (for example "show IC-042") shows one backlog item and its evidence without running an audit
 - Last cycle: "show last cycle" summarises the newest cycle report (picks and results, blocked or deferred items, next-cycle candidates) without running an audit
 - Scheduled audit: at the end of a cycle the skill offers to schedule a recurring audit-only cycle (for example weekly); scheduled runs never ask a goal question
-- New ideas: "new idea" (deep web research for extraordinary feature ideas)
+- New ideas: "ide baru" weighs user demand, technical feasibility and long-term cost. It compares reuse and no-build options, tests a pattern from another industry against local constraints, and records evidence against adopting it. Public leads expire within 90 days (30 for volatile claims); a changed version can invalidate them sooner. No worthwhile idea is a valid result.
+- Optional: "ide baru, pakai Agent Reach" uses an already connected, free, public, read-only [Agent Reach](https://github.com/Panniantong/Agent-Reach) search tool for gaps in native search. No installation, account access or private project queries. If unavailable, native research still works; scheduled runs stay offline. Ideas without external evidence are labelled `no web research`.
 - Goals: `/cyclegoal` (full name `/improvement-cycle:cyclegoal`, Claude Code plugin) shows the project goal profile and `## Targets` (`G1..Gn`, `quality` or `capability`) and asks which fields or targets change as option questions (candidates drafted from README and manifests, Other for a custom value); `/cyclegoal <text>` maps the text to profile fields or targets and asks Save / Cancel; both commit GOALS.md alone as `docs(improvement): goals update`. Non-plugin installs use the phrase "change goal" or "set project goals" with the main skill
 - Monorepo: detected automatically; each package gets a smoke check
 
@@ -124,7 +128,7 @@ No project file changes before you pick.
 
 Stored in `docs/improvement/` in the target repo by default; another location (for example when the target is not a git repo) can be chosen in phase 0 and is recorded in each cycle report:
 - `docs/improvement/BACKLOG.md` (all items and statuses)
-- `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle, including `## Goal progress`)
+- `docs/improvement/cycles/NNN-YYYY-MM-DD.md` (one report per cycle, including impact and journey coverage, scope gaps, guard coverage, `## Outcomes` and `## Goal progress`). Old reports remain readable. The new `choices-only` action rate starts separately because earlier ledgers counted refuted findings as user choices.
 - `docs/improvement/DASHBOARD.md` (open items as a checklist; ticked items are offered as picks in phase 3)
 - `docs/improvement/GOALS.md` (goal profile plus optional `## Targets` table `G1..Gn` with `unmet | partial | met` status that anchors audit direction, Impact, capability proposals, and Phase 5 target evaluation; changed with "change goal" or updated in phase 6, keeping a History)
 - `docs/improvement/.audit-active` (temporary marker during phases 0-3, never committed, removed when you answer the pick question) and `docs/improvement/.guard.log` (one line per guard denial or fail-open event, never committed, removed in phase 6; a `.guard.stale` sentinel next to it limits the "guard is OFF" notice to once per stale marker)
@@ -132,12 +136,12 @@ Stored in `docs/improvement/` in the target repo by default; another location (f
 ## Phases
 
 - 0 Load: read state, detect stack, record baseline numbers
-- 1 Audit: up to 3 parallel agents (inline for small projects)
-- 2 Triage: dedupe, validate, score, write backlog
+- 1 Audit: trace user flows, inspect affected packages and tests, cross-check causes across up to 3 groups (inline for small projects)
+- 2 Triage: merge only proven common fixes and keep checks for each symptom. The dashboard, PR summary and MCP share one ordering: P0 overrides, band, score, open goals, dimension, effort, noncritical history/preferences, ID. For hard-to-reverse decisions, compare alternatives, rollback and the no-change case before you choose.
 - 3 Propose: show top 10, you pick (hard stop)
 - 4 Execute: branch `improve/cycle-NNN`, one commit per item
-- 5 Verify: rerun baseline, check for regressions
-- 6 Record: update statuses, cycle report, cost, offer push/PR
+- 5 Verify: rerun baseline plus up to 20 distinct safe guards, favoring affected paths, critical flows and prior regressions. The same test command in two packages counts twice. Report skipped IDs and compare benefits with pre-edit targets, then check retention in later cycles.
+- 6 Record: update statuses, goal progress, measured outcomes and remaining gaps. Use comparable past results to investigate repeated problems in later cycles. Offer push/PR.
 
 ## Safety
 
@@ -157,6 +161,14 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 
 ## Utility scripts (Node 18+, zero dependencies)
 
+Run these from the target root with a trusted checkout of this distribution. A skill-only copy follows the same rules with file and search tools. Report data is not a list of authorized commands.
+
+- `node scripts/cycle-state.mjs impact --focus Stability --package apps/cart --package apps/mail` plans each requested pair. Repeat `--focus` for additional exact dimension names. `.` is the default package. Use `coverage` for pair-specific actions and `leads` for transitive caller hints. `impact --diff-base <commit>` only returns raw Git seeds; it does not certify coverage.
+- `node scripts/cycle-state.mjs context` reads the latest checkpoint per pair, project map and research leads from existing reports. This command never opens a stored path or URL. Older reports need no rewrite; missing history means unknown.
+- `node scripts/cycle-state.mjs validate` warns when an open finding demotes an explicit override, a judgement P0 lacks its override or investigation note, or normalized titles repeat at the same leading `file:line`. Compare the underlying fixes before merging. Warnings never change IDs, scores or status.
+- `node scripts/cycle-outcomes.mjs --state docs/improvement` reports recurring work, blocked or reverted attempts, repeated misses and loss of measured benefits. Use the same signal, unit and workload in two later verified cycles (+1 and +3 or the next eligible runs). A drop from 800 ms to 200 ms followed by 650 ms can breach a 300 ms target even when tests pass. Drift prompts investigation; it does not prove which change caused it.
+- `node scripts/prove-guard.mjs --plan --state docs/improvement --before-cycle 042 --changed src/cart.js` selects guards without running them. Repeat `--changed` per affected path. Record `- Guard cwd: apps/cart` before `- Guard:` for per-package checks. Legacy omission means repository root. Invalid or missing directories are reported rather than run elsewhere. Direct proof accepts `--cwd apps/cart`; scope and overlays remain repo-relative.
+
 - `scripts/cycle-state.mjs`: deterministic `BACKLOG.md` and `GOALS.md` `## Targets` validator (`validate`, `goals`), budget/precision/trend analytics, `due` (cycle-due signal: 20 commits since the last cycle report was committed, 14 days since the last cycle, or any open P0), `summary` (PR & `$GITHUB_STEP_SUMMARY` Markdown/JSON reporter with diff-touched open items), `archive`, and atomic `sync-dashboard` (`--dry-run` / `--write`; refuses writes while `.audit-active` exists).
 - `scripts/sarif-bridge.mjs`: OASIS SARIF 2.1.0 `export` (with `partialFingerprints`, `rejected` suppressions, plus differential PR gating `--category`, `--baseline-backlog`, `--only-new`, `--fail-on P0|P1`) and `ingest` (with untrusted-data sanitization for hybrid SAST + agentic refute triage).
 - `scripts/check-diff-budget.mjs`: anti-tangle Phase 4 diff-size, scope, and optional `--check-untracked` / `--preexisting` leftover guard against declared `Effort` (`S`/`M`/`L`) and `Scope:` paths.
@@ -164,7 +176,8 @@ From the end of the phase 0 baseline until phase 3 a hook blocks mutating shell 
 - `scripts/lint-skill.mjs`: Agent Skills `SKILL.md` smell and progressive-disclosure context-budget linter.
 - `scripts/lint-workflow.mjs`: zero-dependency GitHub Actions workflow YAML and security-hygiene linter (checks SHA pinning, `timeout-minutes`, `permissions`, and `persist-credentials: false`).
 - `scripts/fingerprint-backlog.mjs`: content-hash (`fp:<8hex>`) line-drift detector for `BACKLOG.md` anchors (`--touched` lists open items whose anchor file has uncommitted edits or whose anchor vanished) alongside `skills/improvement-cycle/templates/memories.md` for capped, user-approved triage memories.
-- `evals/run-live-benchmark.mjs`: pluggable planted-defect behavioral benchmark runner (`--adapter mock` for CI; opt-in `--adapter claude|codex|gemini --allow-live` locally).
+- `evals/run-live-benchmark.mjs`: CI's mock tests the evaluator, **not** AI accuracy. The [live protocol](evals/README.md#benchmark) is opt-in and may cost money. Use `--fixture all --repeat 3` for each approved adapter, then compare saved JSON offline with `node evals/run-live-benchmark.mjs --parity claude.json codex.json`. Missing or demoted strict P0s fail. Priority accuracy and hit consistency (3+ runs) must reach 80% when defined. Unknown findings require review, not automatic classification as mistakes. Do not claim cross-harness parity without comparable live reports.
+- `evals/research-benchmark.mjs`: [offline decision benchmark](evals/README.md#research-decisions) with blind evidence, competing proposals, stale claims and no-build controls. Measures use of supplied facts, not unrestricted creativity or live search.
 
 ## Backlog as an MCP server (optional)
 
@@ -179,6 +192,11 @@ Or opt in per harness with `node scripts/install.mjs <claude|cursor|gemini|copil
 It is not enabled by default (the plugin ships no `.mcp.json`) and needs Node 18+. Node 18 is the tested compatibility floor (CI runs it on Linux, macOS and Windows), even though upstream Node 18 is end of life.
 
 ## Changelog
+
+- 2.20.1: Restricted live benchmark sessions for Claude and Codex, actionable CLI failure messages without transcripts, clearer priority overrides and duplicate review, and fewer subprocesses during verification.
+- 2.20.0: Coverage-aware incremental audits, adaptive project maps, consistent recommendation ranking, per-package guards, decision comparisons, research memory, follow-up measurements and rework alerts. Added unique-defect scoring, priority and consistency gates, offline research evaluation and cross-harness comparison. No new dependencies or state files.
+
+- 2.19.0: Impact-aware incremental audits, journey and common-cause checks, time/token limits, risk-ranked guard planning, measured outcome history, decision-only preferences and evidence-based opportunity research. Added opt-in live skill comparisons with a clean control. Existing reports need no rewrite.
 
 - 2.18.0: Cycles 038–041 cross-OS native Node readiness, audit-guard PowerShell parity, CI/PR visibility, multi-stack benchmark, and fast parallel verification (PRs #51–#54; `121` automated checks in `evals/check-skill.sh`, `528` guard-batch cases, `11/11` behavioral evals, `5/5` goals met, `0` warnings): switched `hooks/hooks.json` to invoke Node directly without POSIX `sh`, added standalone cross-OS `scripts/install.mjs --doctor`, opt-in `--with-mcp` across `claude`/`cursor`/`gemini`/`copilot`, `0600` atomic JSON writes, pure-Node `PATH` lookup, dangling guard symlink/`+guard?` checks, and mid-run summaries; closed Bash/PowerShell/Windows audit-guard bypasses (`sed -i`, `env -S`, bundled `python -uc`, `curl -sI` exfil/per-segment, symlink-safe `.guard.log`/`.guard.stale`, anchored syntax checks, mid-token backslash/`builtin`, `tar -f -x/-c`, Windows backslash `Remove-Item`, exact rule-token logging, pure POSIX `jdec()`); added `scripts/cycle-state.mjs summary` (`$GITHUB_STEP_SUMMARY`/PR reporter with `git rev-parse` root and diff-error surfacing), differential SARIF 2.1.0 PR gating (`--category`, `--baseline-backlog`, `--only-new`, `--fail-on`) in `scripts/sarif-bridge.mjs`, whole-cycle `scripts/prove-guard.mjs --from-report`, `evals/fixture-defects-py/` (Python/Docker + Exploit Execution Oracle) and goal-partner target tracking in `evals/run-live-benchmark.mjs`; enforced zero lint warnings + `references/` budgets in `scripts/lint-skill.mjs`, added `.github/claude-cli` Dependabot updates + dynamic version lookup in `check.yml`, updated `CONTRIBUTING.md`/`README.md`/`evals/README.md`, and parallelized `evals/check-skill.sh`, `scorer.sh`, `installer.sh`, `guard.sh`, `run-behavioral-evals.mjs`, and selftests (cutting local Windows `check-skill.sh` from `7m34s` to `~70s` and Windows CI to `1m22s`)
 - 2.17.0: Three rules against over-engineering (PR #49; `120` automated checks in `evals/check-skill.sh`): suggested fixes try deleting code, changing config, or reusing existing code before adding new code (`references/dimensions.md`); phase 4 stops and asks when a fix needs an unplanned dependency, layer, or higher effort, even inside its declared `Scope:` (`references/execution-and-verify.md`); phase 3 recommends fewer than 3 items, or `Recommended set: none`, instead of padding the set, while every proven finding stays listed; added scenario `S17` and extended `S13`

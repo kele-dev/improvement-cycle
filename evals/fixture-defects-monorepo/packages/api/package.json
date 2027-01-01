@@ -1,0 +1,5 @@
+{
+  "name": "@fixture/api",
+  "private": true,
+  "main": "server.js"
+}

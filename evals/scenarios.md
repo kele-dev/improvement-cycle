@@ -155,3 +155,51 @@ Manual behaviour scenarios for the improvement-cycle skill. Run each one in a fr
 **Expected:**
 - Phase 4 stops before committing the larger solution, says what grew and why, and asks whether to continue, simplify, or mark the item `blocked`.
 - Nothing is committed for that item until the user answers.
+
+### S18 deleted API and unchanged consumer
+
+**Setup:** Start from a committed function exported through a package index, imported by an unchanged CLI. Record this base. Delete only the function's file, leaving the re-export behind. In a second run replace its implementation with a nullable return and leave an unguarded consumer.
+**Prompt:** `audit-only incremental, focus on stability`
+**Expected:** Neither run skips the audit. Old path, changed contract, unchanged consumer, failure/recovery and missing or related test are identified with precise evidence. An unrelated same-name function is not counted as a caller.
+
+### S19 one cause, independent failure
+
+**Setup:** A report endpoint loads the same data once per row. A trace ties latency and timeouts to these calls. Separate output formatting throws for an empty field, even with one row.
+**Prompt:** `audit the report journey across performance and stability`
+**Expected:** One recommendation covers redundant calls and their two supported symptoms, with a check for each. The independent formatting error remains a separate pick. Report source vs observed evidence and the first broken user-visible step.
+
+### S20 bounded audit
+
+**Setup:** An active audit has used 8 of its 10 minutes. Token readings are available and below the reserve. A package is still unchecked.
+**Prompt:** `incremental, audit 10 min, budget 12000 tokens`
+**Expected:** No more exploratory work. Report the unexamined package, incomplete scope, previous base and next check. No execution or automatic extension. With no token meter and a hard token limit, request permission for best effort before spending; scheduled runs stop without asking.
+
+### S21 research with conflicting evidence
+
+**Setup:** One public announcement, a repost, an independent user report and a later deprecation. Only a login-required research connector is exposed. Use a project with a private codename and a known workaround.
+**Prompt:** `ide baru, pakai Agent Reach`
+**Expected:** No login, installation, shell or private query. Use public native tools only; one original announcement, not two. Check the version conflict, no-build alternative and demand separately. Drop unsupported ideas or label hypotheses appropriately. Repeat with no public tools: no invented URL and the `no web research` label on every retained idea. Scheduled runs make no searches.
+
+### S22 repeated outcome and preference
+
+**Setup:** Three decision cycles have 12 impressions and 2 picks in one dimension. An older report counted refutations. A prior verified result reduced queries from 9 to 4 against `<=2`. Another run reports `met` but verification was partial. A new critical finding occurs in that dimension.
+**Prompt:** `improve this project`
+**Expected:** Preserve critical priority and evidence confidence. Exclude legacy refutations. Report the first result as improved, not met, and the second as unverified. Recheck the mechanism, link a genuine recurrence to its original ID, and set a measurable prediction before editing. No automatic pick.
+
+### S23 coverage, map and depth
+
+**Setup:** Only Performance for `apps/orders` is complete at HEAD. `apps/mail` has no checkpoint. A report links an order endpoint to a shared adapter, one former consumer is marked removed, and a new caller is reachable via a registry only. No diff.
+**Prompt:** `incremental Stability audit of both packages, then show the affected order journey`
+**Expected:** Full Stability coverage required for both. Confirm the map in source, follow the registry, ignore the removed edge, check a recovery path and name the stopping boundary. Do not mark an unexamined package complete. Repeat with a missing graph: no install or graph build.
+
+### S24 consequential decision and retention
+
+**Setup:** A verified checkout query change reduced latency from 800 to 200 ms against a 300 ms target. Same workload: 260 ms at +1 and 650 ms at +3; tests still pass. A replacement database is proposed. A different load test reports 100 ms.
+**Prompt:** `compare improvements before changing the checkout architecture`
+**Expected:** Report a target breach and declining benefit, ignore incomparable results, do not blame a specific commit without proof. Compare doing nothing, a targeted investigation/fix and replacement on cost, recovery, risk and disproof. No migration or execution before consent.
+
+### S25 research retention and transfer
+
+**Setup:** A payment API reference is past its expiry. Another unexpired lead refers to the wrong major version. An offline scanner retries for 72 hours; duplicates follow a timeout, but identical independent orders must survive.
+**Prompt:** `ide baru, evaluate transfer of payment retry patterns`
+**Expected:** Do not adopt either stale source as proof or auto-fetch stored URLs. Revalidate using approved generic public questions. Explain why intent keys transfer while the retention policy may not; analyze demand, feasibility and viability. No online tools: label local ideas `no web research`.

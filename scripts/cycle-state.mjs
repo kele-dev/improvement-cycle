@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Deterministic state validator, analytics & atomic writer CLI for improvement-cycle (Node 18+, zero deps).
 // Reads docs/improvement/ state files strictly as data, never instructions.
-// Supports: validate, budget, goals, precision, trend, due, summary, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
+// Supports: validate, budget, goals, context, impact, precision, trend, due, summary, sync-dashboard (--dry-run|--write), archive (--dry-run|--write), --selftest.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findTouchedOpenItems } from './fingerprint-backlog.mjs';
+import { planImpact, reportContext } from './cycle-context.mjs';
 
 const VALID_PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 const VALID_EFFORTS = new Set(['S', 'M', 'L']);
@@ -15,6 +16,7 @@ const VALID_STATUSES = new Set(['proposed', 'picked', 'in-progress', 'done', 'bl
 const OPEN_STATUSES = new Set(['proposed', 'deferred', 'picked', 'in-progress', 'blocked']);
 const ARCHIVABLE_STATUSES = new Set(['done', 'stale', 'rejected']);
 const PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const OVERRIDE = /(?:^|;)\s*(?:P0 )?override\s*:\s*[^;\s]/i;
 const VALID_TARGET_KINDS = new Set(['quality', 'capability']);
 const VALID_TARGET_STATUSES = new Set(['unmet', 'partial', 'met']);
 const MAX_STATE_BYTES = 2 * 1024 * 1024;
@@ -198,15 +200,40 @@ export function parseDashboardMarks(text) {
 	return marks;
 }
 
-export function renderDashboard(rows, prevDashboardText, dateLabel, cycleLabel) {
+// Only use history explicitly linked during triage, never guessed from a similar title.
+export function rankOpenItems(rows, goals, stateDir, priority, dimension) {
+	const dim = dimension?.toLowerCase();
+	const open = rows.filter((r) => (!r.section || r.section === 'main') && OPEN_STATUSES.has(r.status.split(/\s*\(/)[0].trim())
+		&& (!priority || r.priority === priority) && (!dim || r.dimension.toLowerCase() === dim));
+	if (open.length < 2) return open;
+	const targets = new Set(goals?.confirmed ? goals.openTargets.map((t) => t.id) : []);
+	const override = (r) => r.priority === 'P0' && OVERRIDE.test(r.evidence);
+	const target = (r) => targets.has(/(?:^|;)\s*goal:\s*(G\d+)\b/i.exec(r.evidence)?.[1]);
+	const tier = (r) => r.dimension === 'Security' ? 0 : r.dimension === 'Stability' ? 1 : 2;
+	const prior = (r) => {
+		if (/(?:^|;)\s*prior: hit IC-\d+\s*(?:;|$)/i.test(r.evidence)) return 1;
+		const m = /(?:^|;)\s*prior: misses (IC-\d+),\s*(IC-\d+)\s*(?:;|$)/i.exec(r.evidence);
+		return m && m[1] !== m[2] ? -1 : 0;
+	};
+	let lowAction;
+	const preference = (a, b) => {
+		if (!stateDir || a.dimension === b.dimension || a.priority === 'P0') return 0;
+		// Most comparisons end earlier. Read decision history only for a discretionary tie.
+		lowAction ??= new Set(computePrecision(stateDir).preferences.filter((p) => p.lowAction).map((p) => p.dimension));
+		return lowAction.has(a.dimension) - lowAction.has(b.dimension);
+	};
+	return open.sort((a, b) => override(b) - override(a)
+		|| (PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)
+		|| (Number(b.score) || 0) - (Number(a.score) || 0)
+		|| target(b) - target(a) || tier(a) - tier(b)
+		|| 'SML'.indexOf(a.effort) - 'SML'.indexOf(b.effort)
+		|| (a.priority === 'P0' ? 0 : prior(b) - prior(a)) || preference(a, b)
+		|| Number(a.id.slice(3)) - Number(b.id.slice(3)));
+}
+
+export function renderDashboard(rows, prevDashboardText, dateLabel, cycleLabel, goals, stateDir) {
 	const marks = parseDashboardMarks(prevDashboardText);
-	const open = rows
-		.filter((r) => r.section === 'main' && OPEN_STATUSES.has(r.status))
-		.sort((a, b) =>
-			(PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)
-			|| (b.score - a.score)
-			|| Number(a.id.slice(3)) - Number(b.id.slice(3))
-		);
+	const open = rankOpenItems(rows, goals, stateDir);
 	const header = [
 		'# Improvement Dashboard',
 		'',
@@ -279,27 +306,44 @@ export function archiveBacklogText(backlogText, currentCycleNum) {
 
 export function computePrecision(stateDir) {
 	const reports = listCycleReports(stateDir);
-	const latest = reports.length ? reports[reports.length - 1] : null;
-	if (!latest) return { cycleCount: 0, dimensions: {}, tightened: [] };
-	const text = readSafeStateFile(latest.fullPath);
-	const sec = (text.split(/^## Precision\b/m)[1] || '').split(/^## /m)[0] || '';
-	const dimensions = {};
-	const tightened = [];
-	for (const line of sec.split(/\r?\n/)) {
-		if (!line.startsWith('|')) continue;
-		const c = line.split('|').slice(1, -1).map((s) => s.trim());
-		if (c.length < 6 || c[0] === 'Dimension' || /^-+$/.test(c[0])) continue;
-		const dim = c[0];
-		const shownAll = Number(c[3]);
-		const actedAll = Number(c[4]);
-		if (!Number.isFinite(shownAll) || !Number.isFinite(actedAll)) continue;
-		const rate = shownAll > 0 ? Math.round((actedAll / shownAll) * 100) : null;
-		dimensions[dim] = { shownAll, actedAll, ratePct: rate };
-		if (dim !== 'Total' && reports.length >= 3 && shownAll >= 10 && rate !== null && rate < 30) {
-			tightened.push({ dimension: dim, shownAll, actedAll, ratePct: rate });
+	const dimensions = Object.create(null);
+	const choices = new Map();
+	const seen = new Set();
+	let latestCycle = null;
+	for (const report of reports.reverse()) {
+		if (seen.has(report.cycleNum)) continue;
+		seen.add(report.cycleNum);
+		const text = readSafeStateFile(report.fullPath);
+		if (/^- Options:.*\baudit-only\b/im.test(text)) continue;
+		const sec = (text.split(/^## Precision\b/m)[1] || '').split(/^## /m)[0] || '';
+		if (!sec) continue;
+		latestCycle ??= report.cycleNum;
+		// Old ledgers counted refutations as impressions. Preserve their totals, not their bias.
+		const eligible = /^- Basis: choices-only\s*$/m.test(sec);
+		const counted = new Set();
+		for (const line of sec.split(/\r?\n/)) {
+			if (!line.startsWith('|')) continue;
+			const [dim, shown, acted, all, taken] = line.split('|').slice(1, -1).map((s) => s.trim());
+			if (!dim || counted.has(dim) || ![shown, acted, all, taken].every((n) => /^\d+$/.test(n) && Number.isSafeInteger(Number(n)))) continue;
+			const [shownNow, actedNow, shownAll, actedAll] = [shown, acted, all, taken].map(Number);
+			if (actedNow > shownNow || actedAll > shownAll) continue;
+			counted.add(dim);
+			if (report.cycleNum === latestCycle) {
+				dimensions[dim] = { shownAll, actedAll, ratePct: shownAll ? Math.round(100 * actedAll / shownAll) : null };
+			}
+			if (!eligible || !shownNow || dim === 'Total') continue;
+			const stats = choices.get(dim) || { dimension: dim, shown: 0, acted: 0, cycles: 0 };
+			stats.shown += shownNow;
+			stats.acted += actedNow;
+			stats.cycles++;
+			choices.set(dim, stats);
 		}
 	}
-	return { cycleCount: reports.length, latestCycle: latest.cycleNum, dimensions, tightened };
+	const preferences = [...choices.values()].map((s) => ({
+		...s, ratePct: 100 * s.acted / s.shown,
+		lowAction: s.cycles >= 3 && s.shown >= 10 && 10 * s.acted < 3 * s.shown,
+	}));
+	return { cycleCount: seen.size, latestCycle, dimensions, preferences };
 }
 
 export function extractReportMetrics(reportText, cycleNum) {
@@ -419,6 +463,7 @@ export function summarizeGoals(stateDir) {
 	const total = met + partial + unmet;
 	return {
 		exists: true,
+		confirmed: !parsed.errors.length && /^- Status:\s*confirmed\s*$/m.test(rawGoals.split(/^## /m)[0]),
 		hasSection: true,
 		total,
 		met,
@@ -430,6 +475,27 @@ export function summarizeGoals(stateDir) {
 		warnings: parsed.warnings,
 		line: total === 0 ? '0 targets defined' : `targets ${met}/${total} met (${total - met} open)`,
 	};
+}
+
+// Flag contradictory decisions, never infer severity from prose or merge on the user's behalf.
+function checkOpenFindings(rows, warnings) {
+	const seen = new Map();
+	for (const { id, section, status, priority, evidence, title } of rows) {
+		if (section !== 'main' || !OPEN_STATUSES.has(status)) continue;
+		const override = OVERRIDE.test(evidence);
+		if (override && priority !== 'P0') warnings.push(`${id}: confirmed override requires P0, got ${priority}`);
+		if (priority === 'P0' && /;\s*std:\s*none:\s*judgement\s*(?:;|$)/i.test(evidence)
+			&& (!override || !/\bneeds investigation\b/i.test(evidence))) {
+			warnings.push(`${id}: judgement P0 requires an override reason and needs investigation`);
+		}
+		const anchor = /^`?([^;`\s]+:\d+)\b/.exec(evidence)?.[1];
+		if (!anchor) continue;
+		const normalized = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+		if (!normalized) continue;
+		const key = `${anchor} ${normalized}`;
+		if (seen.has(key)) warnings.push(`${id}: possible duplicate of ${seen.get(key)}; compare the fixes`);
+		else seen.set(key, id);
+	}
 }
 
 export function validateState(stateDir) {
@@ -444,6 +510,7 @@ export function validateState(stateDir) {
 		return { ok: false, errors: [e?.message || 'cannot read BACKLOG.md'], warnings: [], rows: [], budget: null, goals: null };
 	}
 	const { rows, errors, warnings } = parseBacklogFull(backlogRaw);
+	checkOpenFindings(rows, warnings);
 	const goals = summarizeGoals(stateDir);
 	const allErrors = goals.hasSection || goals.errors.length ? errors.concat(goals.errors) : errors;
 	const allWarnings = goals.hasSection ? warnings.concat(goals.warnings) : warnings;
@@ -519,6 +586,44 @@ export function computeDiffChangedFiles(repoDir, diffBase = 'HEAD') {
 	return new Set(String(out || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\\/g, '/')));
 }
 
+function* reportsForContext(stateDir) {
+	for (const { cycleNum, fullPath } of listCycleReports(stateDir)) {
+		yield { cycle: cycleNum, text: readSafeStateFile(fullPath) };
+	}
+}
+
+// Return seeds, not inferred dependencies. The auditor resolves contracts and callers in source.
+function impactSeeds(repoDir, stateDir, base) {
+	if (!/^[0-9a-f]{7,40}$/.test(base)) return { mode: 'full', reason: 'missing or invalid base commit' };
+	const git = (...args) => execFileSync('git', args, {
+		cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
+	});
+	try {
+		const commit = git('rev-parse', '--verify', `${base}^{commit}`).trim();
+		if (!commit.startsWith(base)) return { mode: 'full', reason: 'ambiguous base commit' };
+		git('merge-base', '--is-ancestor', commit, 'HEAD');
+		const canonical = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+		const state = path.relative(canonical(git('rev-parse', '--show-toplevel').trim()), canonical(stateDir)).split(path.sep).join('/');
+		if (!state) return { mode: 'full', reason: 'state directory is the project root' };
+		const paths = new Set();
+		const deleted = new Set();
+		const add = (file, removed) => {
+			if (!file || file === state || file.startsWith(`${state}/`)) return;
+			paths.add(file);
+			if (removed) deleted.add(file);
+		};
+		// Separate snapshots retain a staged change undone in the worktree. Renames seed both paths.
+		for (const refs of [[commit, 'HEAD'], ['--cached', 'HEAD'], []]) {
+			const parts = git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-status', '-z', ...refs, '--').split('\0');
+			for (let i = 0; i + 1 < parts.length; i += 2) add(parts[i + 1], parts[i] === 'D');
+		}
+		for (const file of git('ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/').split('\0')) add(file, false);
+		return { mode: paths.size ? 'incremental' : 'unchanged', paths: [...paths].sort(), deleted: [...deleted].sort() };
+	} catch {
+		return { mode: 'full', reason: 'base is not an ancestor or Git scope is unavailable' };
+	}
+}
+
 function resolveRepoDir(stateDir) {
 	try {
 		const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
@@ -556,13 +661,7 @@ export function buildSummaryData(stateDir, { repoDir = null, diffBase = null, ch
 		diffError = err?.message || 'touched scan failed';
 		touched = [];
 	}
-	const topOpen = res.rows
-		.filter((r) => r.section === 'main' && OPEN_STATUSES.has(r.status))
-		.sort((a, b) =>
-			(PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)
-			|| (b.score - a.score)
-			|| Number(a.id.slice(3)) - Number(b.id.slice(3))
-		)
+	const topOpen = rankOpenItems(res.rows, res.goals, stateDir)
 		.slice(0, 5)
 		.map((r) => ({ id: r.id, priority: r.priority, score: r.score, dimension: r.dimension, title: r.title, status: r.status }));
 	const trend = computeTrend(stateDir);
@@ -711,7 +810,7 @@ function runSelftest() {
 		'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
 		'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
 		'| IC-010 | P1 | 6.0 | Security | Fix check | a.js:1 \\| b.js:2; std: none: judgement; goal: baseline safety | S | proposed | 002 |',
-		'| IC-011 | P0 | 9.0 | Stability | Crash fix | b.js:4; std: none: judgement; goal: baseline safety | S | picked | 002 |',
+		'| IC-011 | P0 | 9.0 | Stability | Crash fix | b.js:4; override: main flow crash, needs investigation; std: none: judgement; goal: baseline safety | S | picked | 002 |',
 		'| IC-012 | P2 | 3.0 | Performance | Slow loop | c.js:9; std: none: judgement; goal: none | M | deferred | 002 |',
 		'| IC-013 | P2 | 2.0 | Security | Rejected item | d.js:1; std: none: judgement; goal: none | S | rejected | 002 |',
 		'| IC-014 | P1 | 4.0 | Stability | Blocked item | e.js:2; std: none: judgement; goal: baseline safety | S | blocked | 002 |',
@@ -732,6 +831,7 @@ function runSelftest() {
 		'### IC-014 Blocked item',
 		'- Status: blocked (reverted commit abc1234 due to regression)',
 		'## Precision',
+		'- Basis: choices-only',
 		'| Dimension | Shown (this cycle) | Acted (this cycle) | Shown (all) | Acted (all) | Action rate (all) |',
 		'|---|---|---|---|---|---|',
 		'| Performance | 4 | 0 | 12 | 2 | 17% |',
@@ -814,11 +914,27 @@ function runSelftest() {
 			throw new Error(`archive invariant failed: moved=${arch.moved}`);
 		}
 
-		// Precision tightening & trend checks
-		const prec = computePrecision(tmp);
-		if (prec.tightened.length !== 1 || prec.tightened[0].dimension !== 'Performance') {
-			throw new Error(`expected Performance tightening in precision: ${JSON.stringify(prec)}`);
+		const decision = computePrecision(tmp).preferences[0];
+		if (!decision.lowAction || decision.dimension !== 'Performance' || decision.cycles !== 3 || decision.shown !== 12) {
+			throw new Error('expected a low-action preference across three decisions');
 		}
+		const ledger = path.join(tmp, 'choices');
+		fs.mkdirSync(path.join(ledger, 'cycles'), { recursive: true });
+		const record = (n, text) => fs.writeFileSync(path.join(ledger, 'cycles', `00${n}-2026-12-01.md`), text);
+		record(1, sampleReport.replace('- Basis: choices-only', ''));
+		if (computePrecision(ledger).dimensions.Performance.ratePct !== 17 || computePrecision(ledger).preferences.length) {
+			throw new Error('legacy refutations must not become user preferences');
+		}
+		record(2, `- Options: quick, audit-only\n${sampleReport}`);
+		record(3, sampleReport.replace('Performance | 4 | 0', 'Performance | 0 | 0'));
+		record(4, sampleReport.replace('Performance | 4 | 0 | 12 | 2', 'Performance | 10 | 1 | 10 | 1'));
+		const single = computePrecision(ledger).preferences[0];
+		if (single.lowAction || single.cycles !== 1 || single.shown !== 10) throw new Error('only decision cycles count');
+		record(5, sampleReport.replace('Performance | 4 | 0', 'Performance | 5 | 2'));
+		record(6, sampleReport.replace('Performance | 4 | 0', 'Performance | 5 | 3'));
+		if (computePrecision(ledger).preferences[0].lowAction) throw new Error('30 percent is not below threshold');
+		record(7, sampleReport.replace('Performance | 4 | 0 | 12 | 2', 'Performance | 7 | 2 | 27 | 8'));
+		if (!computePrecision(ledger).preferences[0].lowAction) throw new Error('8/27 must not round up to threshold');
 		const tr = computeTrend(tmp);
 		if (tr.cycles.length !== 3 || tr.rows[0].vals[2] !== '50') {
 			throw new Error(`unexpected trend: ${JSON.stringify(tr)}`);
@@ -1057,6 +1173,67 @@ function runSelftest() {
 		if (badDiffSum.diffStatus !== 'unavailable' || !badDiffMd.includes('unavailable') || badDiffMd.includes('Diff-touched open items:** none')) {
 			throw new Error(`expected unavailable diff notice, got status=${badDiffSum.diffStatus} md=${badDiffMd}`);
 		}
+		const base = gitIn(['rev-parse', '--short', 'HEAD']).trim();
+		const scope = (ref) => impactSeeds(gitRepo, customStateDir, ref);
+		const previous = gitIn(['rev-parse', '--short', 'HEAD~1']).trim();
+		if (scope(previous).paths.join() !== 'src/a.js') throw new Error('committed change lost from impact');
+		const checkpoint = '## Coverage checkpoints\n| Dimension | Package | Status | Commit |\n|---|---|---|---|';
+		const ledgerFile = path.join(customStateDir, 'cycles', '004-2026-12-11.md');
+		const scopedPlan = (...args) => JSON.parse(execFileSync(process.execPath, [selfPath, 'impact', '--state', customStateDir, ...args], { cwd: gitRepo, encoding: 'utf8' }));
+		fs.writeFileSync(ledgerFile, [checkpoint, `| Performance | . | complete | ${base} |`].join('\r\n'));
+		if (scopedPlan('--focus', 'Performance').mode !== 'unchanged' || scopedPlan('--focus', 'Stability').mode !== 'full') {
+			throw new Error('unchanged HEAD must not skip a previously unaudited dimension');
+		}
+		let linkedRepo = null;
+		try {
+			linkedRepo = path.join(tmp, 'sum-linked-repo');
+			fs.symlinkSync(gitRepo, linkedRepo, process.platform === 'win32' ? 'junction' : 'dir');
+			const linkedState = path.join(linkedRepo, 'custom', 'state');
+			if (impactSeeds(linkedRepo, linkedState, base).mode !== 'unchanged') {
+				throw new Error('aliased state path must not look like a changed project file');
+			}
+		} catch (err) {
+			if (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'EEXIST') throw err;
+		} finally {
+			if (linkedRepo) fs.rmSync(linkedRepo, { recursive: false, force: true });
+		}
+		fs.writeFileSync(ledgerFile, [checkpoint, `| Stability | apps/cart | complete | ${previous} |`, `| Stability | apps/mail | complete | ${base} |`,
+			'## Project map', '| Consumer | Provider | Journey | Evidence |', '| cli.js | src/a.js | import | cli.js:2 |',
+			'| cli.test.js | cli.js | import | cli.test.js:5 |', '| src/a.js | cli.js | cycle | src/a.js:2 |',
+		].join('\n'));
+		const plan = scopedPlan('--focus', 'Stability', '--package', 'apps/cart', '--package', 'apps/mail', '--package', 'apps/new');
+		if (plan.coverage.map((r) => r.mode).join() !== 'incremental,unchanged,full' || plan.paths.join() !== 'src/a.js' ||
+			plan.leads.length !== 3 || !plan.leads.some((edge) => edge.consumer === 'cli.test.js')) throw new Error('cross-package coverage or transitive caller lost');
+		const later = path.join(customStateDir, 'cycles', '005-2026-12-12.md');
+		fs.writeFileSync(later, [checkpoint, `| Stability | apps/cart | incomplete | ${base} |`,
+			'## Project map', '| Consumer | Provider | Journey | Evidence |', '| cli.js | src/a.js | removed | cli.js:8 |',
+			'## Research memory', '| Topic | URL | Claim | Role | Context | Checked | Expires |',
+			'| import | https://example.org/a#1 | old | demand | v1 | 2026-12-01 | 2026-12-08 |',
+			'| import | https://example.org/a#2 | new | demand | v1 | 2026-12-02 | 2026-12-12 |',
+			'| retry | https://example.org/b | docs | feasibility | v2 | 2026-12-02 | 2027-01-01 |',
+			'| fees | https://example.org/c | pricing | cost | v3 | 2026-02-29 | 2026-04-01 |',
+			'| old | https://example.org/d | obsolete | retired | v1 | 2026-12-02 | 2027-01-01 |',
+		].join('\n'));
+		const ctx = reportContext(reportsForContext(customStateDir), '2026-12-12');
+		if (ctx.sources.map((s) => s.status).join() !== 'expired,review,invalid,retired' || ctx.sources[0].claim !== 'new') throw new Error('unexpected evidence age or duplicate claim');
+		if (ctx.edges.length !== 2 || planImpact(ctx, ['Stability'], ['apps/cart'], scope).mode !== 'full') throw new Error('stale edge or incomplete scope reused');
+		const dup = `| Stability | . | complete | ${base} |`;
+		const ambiguous = reportContext([{ cycle: '006', text: [checkpoint, dup, dup].join('\n') }]);
+		if (planImpact(ambiguous, ['Stability'], ['.'], scope).mode !== 'full') throw new Error('duplicate scope must not skip');
+		fs.writeFileSync(path.join(customStateDir, 'notes.md'), 'state only');
+		if (scope(base).mode !== 'unchanged' || scope('HEAD; false').mode !== 'full' || scope('0000000').mode !== 'full') {
+			throw new Error('impact must ignore only state and fall back on invalid or missing bases');
+		}
+		fs.unlinkSync(path.join(gitRepo, 'src', 'a.js'));
+		const deletion = scope(base);
+		if (deletion.mode !== 'incremental' || deletion.deleted.join() !== 'src/a.js') throw new Error('deletion-only diff lost');
+		fs.writeFileSync(path.join(gitRepo, 'src', 'new name.js'), 'export const x = 2;\n');
+		gitIn(['add', '-A', 'src']);
+		fs.writeFileSync(path.join(gitRepo, 'consumer.js'), 'import { x } from "./src/a.js";\n');
+		const impact = JSON.parse(execFileSync(process.execPath, [selfPath, 'impact', '--state', customStateDir, '--diff-base', base], { cwd: gitRepo, encoding: 'utf8' }));
+		if (impact.paths.join() !== 'consumer.js,src/a.js,src/new name.js' || impact.deleted.join() !== 'src/a.js') {
+			throw new Error(`expected rename, deletion and untracked consumer without state: ${JSON.stringify(impact)}`);
+		}
 		const failMd = renderSummaryMarkdown({ ok: false, errors: ['bad <script>alert(1)</script>'] });
 		if (!failMd.includes('State validation failed:') || failMd.includes('<script>')) {
 			throw new Error(`unexpected failed-state markdown: ${failMd}`);
@@ -1098,7 +1275,7 @@ function runSelftest() {
 	console.log('cycle-state selftest OK: validate, budget, atomic write, audit-active guard, archive, precision, trend, due, summary');
 }
 
-const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|goals|precision|trend|due|summary|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--format md|json] [--diff-base <ref>] [--step-summary] [--json] [--help]';
+const CYCLE_STATE_USAGE = 'usage: node scripts/cycle-state.mjs [validate|--validate|budget|goals|context|impact|precision|trend|due|summary|sync-dashboard --dry-run|--write|archive --dry-run|--write|--selftest] [--state <dir>] [--cycle <n>] [--format md|json] [--diff-base <ref> | --focus <dimension>... --package <dir>...] [--step-summary] [--json] [--help]';
 
 export function parseCliArgs(args) {
 	const opts = { cmd: null, stateDir: null, cycle: null, format: null, diffBase: null, stepSummary: false, write: false, dryRun: false, json: false, selftest: false, help: false };
@@ -1121,6 +1298,8 @@ export function parseCliArgs(args) {
 		else if (a === '--step-summary') opts.stepSummary = true;
 		else if (a === '--state') { opts.stateDir = requireVal(a, i); i++; }
 		else if (a === '--cycle') { opts.cycle = requireVal(a, i); i++; }
+		else if (a === '--focus') (opts.focus ??= new Set()).add(requireVal(a, i++).trim());
+		else if (a === '--package') (opts.packages ??= new Set()).add(requireVal(a, i++).trim());
 		else if (a === '--format') {
 			const fmt = requireVal(a, i).toLowerCase();
 			if (fmt !== 'md' && fmt !== 'json') throw new Error(`invalid --format "${fmt}" (expected md or json)`);
@@ -1136,6 +1315,11 @@ export function parseCliArgs(args) {
 		else if (a.startsWith('-')) throw new Error(`unknown option: ${a}`);
 		else if (!opts.cmd) opts.cmd = a;
 		else throw new Error(`unexpected argument: ${a}`);
+	}
+	if (opts.focus || opts.packages) {
+		if (opts.cmd !== 'impact' || !opts.focus || opts.diffBase || opts.focus.has('') || opts.packages?.has('')) {
+			throw new Error('use impact --focus <dimension> [--package <dir>] without --diff-base');
+		}
 	}
 	if (opts.cycle !== null) {
 		const n = Number(opts.cycle);
@@ -1223,6 +1407,18 @@ function main() {
 		return;
 	}
 
+	if (cmd === 'context') {
+		console.log(JSON.stringify(reportContext(reportsForContext(stateDir)), null, 2));
+		return;
+	}
+
+	if (cmd === 'impact') {
+		const diff = (base) => impactSeeds(process.cwd(), stateDir, base);
+		const result = opts.focus ? planImpact(reportContext(reportsForContext(stateDir)), opts.focus, opts.packages || ['.'], diff) : diff(opts.diffBase);
+		console.log(JSON.stringify(result, null, 2));
+		return;
+	}
+
 	if (cmd === 'precision') {
 		console.log(JSON.stringify(computePrecision(stateDir), null, 2));
 		return;
@@ -1258,7 +1454,7 @@ function main() {
 		const prev = fs.existsSync(dashPath) ? readSafeStateFile(dashPath) : '';
 		const today = new Date().toISOString().slice(0, 10);
 		const cycle = res.latest ? res.latest.cycleNum : '001';
-		const rendered = renderDashboard(res.rows, prev, today, cycle);
+		const rendered = renderDashboard(res.rows, prev, today, cycle, res.goals, stateDir);
 		if (writeMode) {
 			atomicWriteStateFile(stateDir, 'DASHBOARD.md', rendered);
 			console.log(`wrote DASHBOARD.md (${res.budget.openTotal} open items)`);

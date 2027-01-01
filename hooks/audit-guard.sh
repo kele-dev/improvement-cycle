@@ -44,13 +44,23 @@ if command -v node >/dev/null 2>&1; then
 		GUARD_PROJ_DIR="$proj_dir" GUARD_FS_PROJ_DIR="$fs_proj_dir" GUARD_MARKER="M:$marker" GUARD_FS_MARKER="$fs_marker" exec node "$here/audit-guard.mjs"
 	fi
 fi
-input=$(cat)
+# Most hook payloads are one unterminated JSON line. Keep any remaining lines for pretty-printed input.
+if IFS= read -r input; then
+	remaining=$(cat)
+	[ -z "$remaining" ] || input="$input
+$remaining"
+fi
 # One line per denial in the guard log next to the marker: date, tool, reason class. Never the command or path.
 guard_log() {
 	[ -L "${marker%/*}/.guard.log" ] && return 0
 	tclean=${tool:-Bash}
 	case $tclean in *[!A-Za-z0-9_-]*) tclean=$(printf '%s' "$tclean" | tr -cd 'A-Za-z0-9_-') ;; esac
-	{ printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)" "$tclean" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
+	# Git Bash can format UTC without starting date for every denial. Other shells keep the POSIX path.
+	# shellcheck disable=SC3045
+	if [ -z "${BASH_VERSION:-}" ] || ! TZ=UTC0 printf -v stamp '%(%Y-%m-%d %H:%M)T' -1 2>/dev/null; then
+		stamp=$(date -u '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown-date)
+	fi
+	{ printf '%s %s %s\n' "$stamp" "$tclean" "$1" >>"${marker%/*}/.guard.log"; } 2>/dev/null
 	return 0
 }
 # Exit-0 notices go to stdout as JSON {"systemMessage": ...} so the harness shows them to the user.
@@ -76,7 +86,7 @@ nl='
 '
 flat=$input
 case $input in *"$nl"*) flat=$(printf '%s' "$input" | tr '\n' ' ') ;; esac
-# No-node fallback: decode JSON \u0020-\u007f escapes (printable ASCII) via pure POSIX sh (0 external forks).
+# No-node fallback: decode JSON \u0020-\u007f escapes. Avoid two subshells per byte on Git Bash.
 jdec() {
 	s=$1
 	out=""
@@ -88,7 +98,10 @@ jdec() {
 				rest=${s#"$pre"'\u00'}
 				h=${rest%"${rest#??}"}
 				s=${rest#??}
-				c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
+				# shellcheck disable=SC3045
+				if [ -z "${BASH_VERSION:-}" ] || ! printf -v c '%b' "\\x$h" 2>/dev/null; then
+					c=$(printf '%b' "\\0$(printf '%03o' "0x$h")")
+				fi
 				out="$out$pre$c"
 				i=$((i + 1))
 				;;
@@ -144,13 +157,16 @@ esac
 if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 	# Windows paths: backslashes become /, and a leading X:/ becomes /x/ (the Git Bash form).
 	norm() {
-		n=$(printf '%s\n' "$1" | tr '\\' '/' | sed -E 's#//+#/#g')
-		d=$(printf '%s\n' "$n" | sed -n -E 's#^([A-Za-z]):/.*#\1#p' | tr 'A-Z' 'a-z')
-		[ -n "$d" ] && n="/$d/${n#?:/}"
-		printf '%s\n' "$n"
+		n=$1
+		case $n in *\\*|*//*) n=$(printf '%s\n' "$n" | sed -E 's#\\#/#g; s#//+#/#g') ;; esac
+		case $n in
+			[A-Za-z]:/*)
+				d=$(printf '%s' "${n%%:*}" | tr 'A-Z' 'a-z')
+				n="/$d/${n#?:/}" ;;
+		esac
 	}
-	base=$(norm "$proj_dir")
-	path=$(norm "$path")
+	norm "$proj_dir"; base=$n
+	norm "$path"; path=$n
 	p=${path#"$base/"}
 	case "/$p/" in */../*) p="" ;; esac
 	case "$(printf '%s' "$p" | tr 'A-Z' 'a-z')" in
@@ -163,25 +179,26 @@ if [ -n "$tool" ] && [ "$tool" != Bash ] && [ "$tool" != PowerShell ]; then
 fi
 
 extract_json_cmd() {
+	ex=""
 	case $flat in
-		*'"command"'*) ;;
-		*) return 0 ;;
+		*'"command"'*)
+			ex=$(sed -n -E -e 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/' \
+				-e 't found' -e 'b' -e ':found' -e 's/\\"/"/g' -e 's/\\n/;/g' -e 'p' <<EOF
+$flat
+EOF
+			) ;;
 	esac
-	c=$(printf '%s\n' "$flat" | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|[\\].)*)".*/\1/p')
-	case $c in
-		*\\*) c=$(printf '%s\n' "$c" | sed -e 's/\\"/"/g' -e 's/\\n/;/g') ;;
-	esac
-	printf '%s\n' "$c"
 }
 
 if [ -z "$cmd" ] && ! command -v node >/dev/null 2>&1; then
-	cmd=$(extract_json_cmd)
+	extract_json_cmd
+	cmd=$ex
 	case $cmd in *'\u00'*) cmd=$(jdec "$cmd") ;; esac
 fi
 if [ -z "$cmd" ]; then
 	[ -n "${logged_open:-}" ] || guard_log open-raw
 	# Unparsed payload (for example a bare \x that is not valid JSON): also check the command text on its own line, so command-position rules see it.
-	ex=$(extract_json_cmd)
+	extract_json_cmd
 	cmd=$input
 	[ -z "$ex" ] || cmd="$input
 $ex"
@@ -248,7 +265,7 @@ FEXEC:/g' | sed -n -E 's/^FEXEC://p' | sed -E -e 's/[[:space:]]+(\\;|[+])([[:spa
 	[ -z "$fexec" ] || cmdboth="$cmdboth
 $fexec"
 fi
-if printf '%s\n' "$cmdboth" | grep -Eq \
+if grep -Eq \
 	-e "${cmdpos}(rm|mv|cp|chmod|chown|truncate|dd|tee) " \
 	-e "${cmdpos}(rmdir|unlink|ln|install|touch|mkdir|ed|ex|shred|split|scp|ssh|sponge|rename)( |\$)" \
 	-e "${cmdpos}openssl( [^;&|]*)? -(out|keyout)( |\$)" \
@@ -288,7 +305,10 @@ if printf '%s\n' "$cmdboth" | grep -Eq \
 	-e "${cmdpos}(patch|rsync|unzip|zip|gzip|gunzip|docker|kubectl)( |\$)" \
 	-e "${cmdpos}gh +(pr +(create|merge|close|edit|comment|review|reopen|ready)|release|repo +(create|delete|edit|fork|rename|archive)|issue +(create|close|edit|comment|reopen|delete|transfer))( |\$)" \
 	-e "${cmdpos}yarn *(\$|[;&|)])" \
-	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF]|--(request|data[a-z-]*|form[a-z-]*|upload-file|json)([ =]|$))"; then
+	-e "${cmdpos}curl[^;&|]* (-[a-zA-Z]*[XdTF]|--(request|data[a-z-]*|form[a-z-]*|upload-file|json)([ =]|$))" <<EOF
+$cmdboth
+EOF
+then
 	if has git && printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}git(\.exe)? +"; then deny_by git-write
 	elif printf '%s\n' "$cmdboth" | grep -Eq "${cmdpos}(npm|pnpm|yarn|bun|npx|bunx|uvx|uv|pip3?|pipx|cargo|go|gem|composer|brew|apt|apt-get|make|gmake)( |\$)"; then deny_by package-or-build
 	else deny_by write-command; fi

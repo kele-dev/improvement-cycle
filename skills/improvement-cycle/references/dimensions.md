@@ -166,7 +166,7 @@ Evidence:
 ## 8. DX/CI-CD/dependencies
 
 Inspect:
-- CI presence and steps (lint, test, build, audit, cache); required checks; deploy pipeline safety.
+- CI presence and steps (lint, test, build, audit, cache); required checks; deploy pipeline safety. For a tiny standalone library with no manifest, scripts, or deployment config, absent CI, lockfile, or lint tooling is not a finding unless an open GOALS target requires it; record `n/a` in the baseline instead.
 - Dependency freshness, unused or duplicated deps, lockfile committed, license risks, pinned versions.
 - Onboarding: README setup steps accuracy, `.env.example`, scripts, pre-commit hooks, Makefile, devcontainer.
 - Reproducible builds, Docker image size and caching.

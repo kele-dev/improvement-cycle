@@ -9,6 +9,7 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { lintSkillDir } from '../scripts/lint-skill.mjs';
+import { buildSummaryData, renderDashboard, validateState } from '../scripts/cycle-state.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -43,6 +44,11 @@ function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
 }
 
+// Do not interleave execFile and spawnSync on macOS Node 18.
+const runUtilities = () => testAsync('utility-script-selftests', () =>
+	execFileAsync(process.execPath, [path.join(__dirname, 'checks/utilities.mjs')]));
+const utilities = process.platform === 'win32' ? runUtilities() : null;
+
 // 1. Progressive disclosure & prompt-budget contract
 test('progressive-disclosure-budget', () => {
 	const skillPath = path.join(repoRoot, 'skills', 'improvement-cycle', 'SKILL.md');
@@ -56,26 +62,29 @@ test('progressive-disclosure-budget', () => {
 	const desc = descLine.slice('description: '.length);
 	assert(desc.length > 0 && desc.length <= 1024, `description length ${desc.length} out of range`);
 	assert(desc.includes('show IC-nnn'), 'description must mention show IC-nnn (IC-201)');
-	for (const ref of ['status-and-goals.md', 'execution-and-verify.md', 'harnesses.md', 'dimensions.md', 'scoring.md', 'standards.md', 'new-idea.md']) {
+	for (const ref of ['status-and-goals.md', 'execution-and-verify.md', 'harnesses.md', 'dimensions.md', 'scoring.md', 'standards.md', 'new-idea.md', 'analysis.md']) {
 		assert(fs.existsSync(path.join(repoRoot, 'skills', 'improvement-cycle', 'references', ref)), `missing reference ${ref}`);
 	}
 });
 
 // 2. Planted-defect fixture integrity & scoring contract
 test('fixture-defects-integrity', () => {
-	const fxDir = path.join(repoRoot, 'evals', 'fixture-defects');
-	const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
-	assert(tsv.length >= 8, `expected at least 8 planted defects, got ${tsv.length}`);
-	const dims = new Set(tsv.map((row) => row.split('\t')[1]));
-	assert(dims.size >= 6, `expected at least 6 covered dimensions, got ${dims.size}`);
-	for (const row of tsv) {
-		const [id, dim, file, kw] = row.split('\t');
-		assert(id && dim && file && kw, `invalid expected.tsv row: ${row}`);
-		const target = path.join(fxDir, file);
-		assert(fs.existsSync(target), `fixture file missing for ${id}: ${file}`);
+	for (const name of ['fixture-defects', 'fixture-defects-py', 'fixture-defects-go', 'fixture-defects-monorepo']) {
+		const fxDir = path.join(repoRoot, 'evals', name);
+		const tsv = fs.readFileSync(path.join(fxDir, 'expected.tsv'), 'utf8').trim().split(/\r?\n/).slice(1);
+		assert(tsv.length >= 8, `${name}: expected at least 8 planted defects, got ${tsv.length}`);
+		const dims = new Set(tsv.map((row) => row.split('\t')[1]));
+		const minDims = name === 'fixture-defects' ? 6 : 5;
+		assert(dims.size >= minDims, `${name}: expected at least ${minDims} covered dimensions, got ${dims.size}`);
+		for (const row of tsv) {
+			const [id, dim, file, kw] = row.split('\t');
+			assert(id && dim && file && kw, `${name}: invalid expected.tsv row: ${row}`);
+			const target = path.join(fxDir, file);
+			assert(fs.existsSync(target), `${name}: fixture file missing for ${id}: ${file}`);
+		}
+		const sample = fs.readFileSync(path.join(fxDir, 'sample-backlog.md'), 'utf8');
+		assert(sample.includes('IC-001'), `${name}: sample-backlog.md missing expected rows`);
 	}
-	const sample = fs.readFileSync(path.join(fxDir, 'sample-backlog.md'), 'utf8');
-	assert(sample.includes('IC-001') && sample.includes('db.js'), 'sample-backlog.md missing expected rows');
 });
 
 // 3. Hard-stop & guard lifecycle behavioral contract
@@ -459,6 +468,63 @@ test('backlog-mcp-tools-contract', () => {
 	}
 });
 
+test('ranking-parity', () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-ranking-'));
+	try {
+		const state = path.join(tmp, 'docs', 'improvement');
+		fs.mkdirSync(path.join(state, 'cycles'), { recursive: true });
+		const rows = [
+			'| ID | Pri | Score | Dimension | Title | Evidence | Effort | Status | Cycle |',
+			'|----|-----|-------|-----------|-------|----------|--------|--------|-------|',
+			'| IC-001 | P0 | 12 | Stability | Unavailable | a:1 | S | proposed | 001 |',
+			'| IC-002 | P0 | 5 | Stability | Lost orders | b:2; override: data loss | L | proposed | 001 |',
+			'| IC-003 | P1 | 6 | Stability | Retry | c:3; goal: G2: met | S | proposed | 001 |',
+			'| IC-004 | P1 | 6 | Performance | Load | d:4; goal: G1: latency | M | proposed | 001 |',
+			'| IC-005 | P1 | 6 | Security | Review | e:5 | M | blocked (needs input) | 001 |',
+			'| IC-006 | P1 | 6 | UI | Preview | f:6; prior: misses IC-024,IC-031 | S | proposed | 001 |',
+			'| IC-007 | P1 | 6 | Performance | Batch | g:7; prior: hit IC-029 | S | proposed | 001 |',
+			'| IC-008 | P1 | 6 | Performance | Slow startup | h:8 | S | proposed | 001 |',
+			'| IC-009 | P1 | 6 | UI | Menu | i:9 | S | proposed | 001 |',
+			'| IC-010 | P1 | 6 | UI | Long form | j:10 | M | proposed | 001 |',
+			'| IC-011 | P1 | 6 | UI | Color | k:11 | S | proposed | 001 |',
+		];
+		fs.writeFileSync(path.join(state, 'BACKLOG.md'), rows.join('\n'));
+		fs.writeFileSync(path.join(state, 'GOALS.md'), '# Goals\n- Status: confirmed\n## Targets\n| G1 | Fast enough | quality | load | partial | a |\n| G2 | Reliable | quality | retry | met | b |');
+		for (let i = 1; i <= 3; i++) fs.writeFileSync(path.join(state, 'cycles', `00${i}-2026-01-01.md`),
+			`## Precision\n- Basis: choices-only\n| Performance | 4 | 0 | ${4 * i} | 0 | 0% |`);
+		const data = validateState(state);
+		assert(data.ok, data.errors.join('\n'));
+		const dash = renderDashboard(data.rows, '- [x] IC-010', '2026-02-01', '004', data.goals, state);
+		const expected = '002,001,004,005,003,007,009,011,008,006,010';
+		const ids = (items) => items.map((r) => r.id.slice(3)).join();
+		const order = [...dash.matchAll(/^- \[.\] IC-(\d+)/gm)].map((m) => m[1]).join();
+		assert(order === expected && dash.includes('- [x] IC-010'), `dashboard lost an override, goal, preference or user tick: ${order}`);
+		const summary = buildSummaryData(state, { repoDir: tmp, changedFiles: new Set() });
+		assert(ids(summary.topOpen) === '002,001,004,005,003', 'summary dropped an open goal or ranked a met goal');
+		const messages = ['next_steps', 'list_open_items'].map((name, id) => JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id, params: { name } }));
+		const out = execFileSync(process.execPath, [path.join(repoRoot, 'scripts/backlog-mcp.mjs')], {
+			input: messages.join('\n') + '\n', env: { ...process.env, IC_STATE_DIR: state }, encoding: 'utf8',
+		}).trim().split('\n').map((line) => JSON.parse(line).result.structuredContent.items);
+		assert(ids(out[0]) === '002,001,004' && ids(out[1]) === expected, 'MCP ordering differs from cycle recommendations');
+		assert(data.warnings.length === 0, data.warnings.join('\n'));
+		fs.writeFileSync(path.join(state, 'BACKLOG.md'), [
+			...rows,
+			'| IC-012 | P1 | 5 | Observability & ops | LOST orders! | `b:2`; override: data loss | L | blocked (waiting) | 001 |',
+			'| IC-013 | P0 | 9 | Stability | Rounding | b:2; needs investigation; std: none: judgement; goal: none | S | deferred | 001 |',
+			'| IC-014 | P0 | 5 | Stability | Lost orders | b:3; override: data loss, needs investigation; std: none: judgement; goal: baseline safety | L | proposed | 001 |',
+			'| IC-015 | P1 | 6 | Stability | Lost orders | b:2 | S | done | 001 |',
+			'## Archive',
+			'| IC-016 | P1 | 6 | Stability | Lost orders | b:2 | S | rejected | 001 |',
+		].join('\n'));
+		const checked = validateState(state);
+		assert(checked.ok && checked.warnings.length === 3 && checked.warnings.some((w) => /IC-012: .*requires P0/.test(w))
+			&& checked.warnings.some((w) => /IC-012: possible duplicate of IC-002/.test(w))
+			&& checked.warnings.some((w) => /IC-013: judgement P0/.test(w)), `wrong triage warnings: ${checked.warnings}`);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 // 6. Skill-smell & per-phase context-budget contract (IC-239)
 test('skill-smell-and-context-budget', () => {
 	const mainLint = lintSkillDir(path.join(repoRoot, 'skills', 'improvement-cycle'));
@@ -582,24 +648,6 @@ test('cross-harness-guard-installer', () => {
 	}
 });
 
-// 8. Utility script selftest suite (IC-245)
-await testAsync('utility-script-selftests', async () => {
-	// Run parallel execFileAsync calls together here to avoid spawnSync interleaving on macOS Node 18.
-	const utilitySelftestCases = [
-		['scripts/cycle-state.mjs', 'cycle-state selftest OK'],
-		['hooks/next-step.mjs', 'next-step selftest OK'],
-		['scripts/check-diff-budget.mjs', 'check-diff-budget selftest OK'],
-		['scripts/fingerprint-backlog.mjs', 'fingerprint-backlog selftest OK'],
-		['scripts/prove-guard.mjs', 'prove-guard selftest OK'],
-		['scripts/sarif-bridge.mjs', 'sarif-bridge selftest OK'],
-		['evals/run-live-benchmark.mjs', 'run-live-benchmark selftest OK'],
-	];
-	await Promise.all(utilitySelftestCases.map(async ([rel, expected]) => {
-		const { stdout } = await execFileAsync(process.execPath, [path.join(repoRoot, rel), '--selftest'], { encoding: 'utf8', timeout: 60000 });
-		assert(stdout.includes(expected), `${rel} --selftest unexpected output: ${stdout}`);
-	}));
-});
-
 // 9. Goal-partner unmet -> partial -> met target-tracking lifecycle across cycle-state & MCP (IC-326)
 test('goal-partner-target-lifecycle', () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ic-behav-goals-'));
@@ -645,7 +693,8 @@ test('goal-partner-target-lifecycle', () => {
 		assert(runCs(['validate']).includes('targets 0/2 met (2 open)'), 'stage 1 validate mismatch');
 		let gJson = JSON.parse(runCs(['goals', '--json']));
 		assert(gJson.unmet === 2 && gJson.partial === 0 && gJson.met === 0 && gJson.openTargets.length === 2, 'stage 1 goals --json mismatch');
-		assert(readMcpGoals().unmet === 2 && readMcpGoals().openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
+		const mcpInitial = readMcpGoals();
+		assert(mcpInitial.unmet === 2 && mcpInitial.openTargets.length === 2, 'stage 1 MCP next_steps mismatch');
 
 		// Stage 2: G1 partial, G2 unmet
 		fs.writeFileSync(path.join(stateDir, 'BACKLOG.md'), mkBacklog('done', 'proposed'));
@@ -845,5 +894,6 @@ test('cross-harness-mcp-installer', () => {
 	}
 });
 
+await (utilities ?? runUtilities());
 console.log(`BEHAVIORAL EVALS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

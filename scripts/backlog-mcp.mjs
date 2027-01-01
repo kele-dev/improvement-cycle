@@ -4,7 +4,7 @@
 import { readFileSync, statSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gatherDueInputs, computeDue, summarizeGoals, findLatestCycleReport } from "./cycle-state.mjs";
+import { gatherDueInputs, computeDue, summarizeGoals, findLatestCycleReport, rankOpenItems } from "./cycle-state.mjs";
 import { findTouchedOpenItems } from "./fingerprint-backlog.mjs";
 
 const SERVER_VERSION = (() => {
@@ -14,7 +14,6 @@ const SERVER_VERSION = (() => {
   } catch { return "0.1.0"; }
 })();
 
-const OPEN = new Set(["proposed", "deferred", "picked", "in-progress", "blocked"]);
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PRI = { P0: 0, P1: 1, P2: 2, P3: 3 };
@@ -41,15 +40,6 @@ export function parseBacklog(text, { includeArchive = false } = {}) {
   if (!includeArchive || parts.length < 2) return mainRows;
   const archivePart = parts.slice(1).join("\n").split(/^## /m)[0] || "";
   return [...mainRows, ...parseTableSection(archivePart)];
-}
-
-export function openItems(rows, priority, dimension) {
-  const dimLow = typeof dimension === "string" ? dimension.toLowerCase() : null;
-  return rows
-    .filter((r) => OPEN.has(r.status.split(/\s*\(/)[0].trim())
-      && (!priority || r.priority === priority)
-      && (!dimLow || r.dimension.toLowerCase() === dimLow))
-    .sort((a, b) => (PRI[a.priority] ?? 9) - (PRI[b.priority] ?? 9) || (Number(b.score) || 0) - (Number(a.score) || 0));
 }
 
 const stateDir = () => process.env.IC_STATE_DIR || join(process.cwd(), "docs", "improvement");
@@ -227,6 +217,7 @@ const GOALS_SUMMARY_SCHEMA = {
   type: "object",
   properties: {
     hasTargets: { type: "boolean" },
+    confirmed: { type: "boolean" },
     total: { type: "integer" },
     met: { type: "integer" },
     partial: { type: "integer" },
@@ -266,7 +257,7 @@ export const loadGoals = () => {
     if (g.warnings.length > 0) {
       process.stderr.write(`backlog-mcp: goals validation warnings (${g.warnings.length})\n`);
     }
-    return { hasTargets: g.hasSection, total: g.total, met: g.met, partial: g.partial, unmet: g.unmet, openTargets: g.openTargets };
+    return { hasTargets: g.hasSection, confirmed: g.confirmed, total: g.total, met: g.met, partial: g.partial, unmet: g.unmet, openTargets: g.openTargets };
   } catch (e) {
     process.stderr.write(`backlog-mcp: goals summary failed (${e?.code || e?.name || "unknown"})\n`);
     return EMPTY_GOALS_SUMMARY;
@@ -360,10 +351,10 @@ export function handle(msg, rows = loadRows, readDoc = loadStateFile, allRows = 
       if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) return err(-32602, "invalid arguments: expected an object");
       const a = raw || {};
       if (toolName === TOOL_NEXT.name) {
-        const items = openItems(rows()).slice(0, 3);
+        const goals = goalsInfo();
+        const items = rankOpenItems(rows(), goals, rows === loadRows ? stateDir() : null).slice(0, 3);
         const d = dueInfo();
         const touched = items.length > 0 ? touchedInfo() : [];
-        const goals = goalsInfo();
         const out = { untrustedData: true, due: d.due, reasons: d.reasons, items, touched, goals };
         return ok({
           content: [
@@ -389,7 +380,7 @@ export function handle(msg, rows = loadRows, readDoc = loadStateFile, allRows = 
       if (a.dimension !== undefined && typeof a.dimension !== "string") return err(-32602, "invalid dimension: expected a string");
       const limit = a.limit === undefined ? 20 : a.limit;
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) return err(-32602, "invalid limit: use an integer from 1 to 50");
-      const items = openItems(rows(), a.priority, a.dimension).slice(0, limit);
+      const items = rankOpenItems(rows(), goalsInfo(), rows === loadRows ? stateDir() : null, a.priority, a.dimension).slice(0, limit);
       return ok({
         content: [
           { type: "text", text: JSON.stringify(items, null, 2) },
@@ -413,7 +404,7 @@ const isMain = Boolean(process.argv[1]) && (() => {
 
 if (isMain && process.argv.includes("--selftest")) {
   import("../evals/backlog-mcp-selftest.mjs").then(({ runBacklogMcpSelftest }) => {
-    runBacklogMcpSelftest({ parseBacklog, openItems, loadRows, handle, createLineProcessor, PROTOCOLS, MAX_BYTES, MAX_LINE });
+    runBacklogMcpSelftest({ parseBacklog, loadRows, handle, createLineProcessor, PROTOCOLS, MAX_BYTES, MAX_LINE });
   });
 } else if (isMain) {
   const writeTooLong = () => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "request line too long" } }) + "\n");

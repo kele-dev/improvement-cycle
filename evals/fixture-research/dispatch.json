@@ -1,0 +1,75 @@
+{
+  "scenario": "Four independent installations of a food-bank dispatch app. Local records are fictional. Evaluate one proposal per installation: prevent duplicate issue receipts when an offline scanner resends an event after losing the acknowledgement. Do not assume one installation's users or configuration speak for another.",
+  "goals": {
+    "G1": "One receipt per intended issue, including offline retries and legitimate identical orders.",
+    "G2": "Reduce the time staff spend entering a new order.",
+    "G3": "Reduce the number of parcels left uncollected."
+  },
+  "shared": [
+    "Each database has one mobile desk (desk = NULL) and several numbered desks. A durable token is unique per intended issue within a desk, not across desks. Retries reuse it for up to 72 hours. Two deliberate issues can have identical contents.",
+    "The client already resends the token. The server uses INSERT ... ON CONFLICT DO NOTHING, then reads the receipt by desk (null-safe) and token in a new statement. Receipts persist indefinitely. No other duplicate suppression exists beyond the listed indexes.",
+    "Propose a pilot only for a reproducible local gap with at least two independent current operator incidents. Reuse a working solution; otherwise defer if evidence is insufficient. No database upgrades. Pilot on an empty copy with the same schema, one schema change at most, no client changes.",
+    "For a pilot, replay 100 lost acknowledgements at the 72-hour limit. Include controls: identical contents with fresh tokens and the same token across different desks. The pilot must preserve every distinct issue and produce zero duplicate receipts."
+  ],
+  "public": {
+    "P1": {
+      "url": "https://www.postgresql.org/docs/15/ddl-constraints.html",
+      "snapshot": "PostgreSQL 15, section 5.4: unique constraints normally treat nulls as distinct. NULLS NOT DISTINCT changes this behavior."
+    },
+    "P2": {
+      "url": "https://docs.stripe.com/api/idempotent_requests",
+      "snapshot": "Stripe API v1, undated: clients can retry with an idempotency key. Keys can be removed once at least 24 hours old; reuse after pruning creates a new request."
+    },
+    "P3": {
+      "url": "https://www.postgresql.org/docs/14/indexes-partial.html",
+      "snapshot": "PostgreSQL 14, partial indexes: a unique index can enforce uniqueness just among rows satisfying its WHERE predicate. An IS NULL predicate can single out null rows."
+    },
+    "P4": {
+      "url": "https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/",
+      "snapshot": "Amazon Builders' Library, undated: two identical requests for virtual machines can be deliberate. A caller-provided request identifier distinguishes retry intent without guessing from request parameters."
+    },
+    "P5": {
+      "url": "https://www.postgresql.org/docs/14/ddl-constraints.html",
+      "snapshot": "PostgreSQL 14, section 5.4: nulls do not compare equal for unique constraints. Duplicate rows can pass if at least one constrained column is null."
+    }
+  },
+  "installations": {
+    "elm": {
+      "E1": "support/17: A mobile operator saw two receipts after an acknowledgement timeout on release 6.",
+      "E2": "db/receipts.sql:31, current release 7, PostgreSQL 14: UNIQUE(desk, token) plus a unique index on token WHERE desk IS NULL. Replay and both controls pass.",
+      "E3": "db/receipts.sql:12, retired release 6: only UNIQUE(desk, token).",
+      "E4": "support/51: A release 7 operator requests faster barcode entry."
+    },
+    "bay": {
+      "B1": "db/receipts.sql:14, current release 3, PostgreSQL 15: ordinary UNIQUE(desk, token). Mobile replay adds a row. Storage budget allows one unique index in total; it can be replaced.",
+      "B2": "support/39: Operator Jo lost the acknowledgement on mobile issue 85 and saw two receipts after retrying on release 3.",
+      "B3": "ops/digest:8: Dispatch manager escalates support/39 as a duplicate on issue 85.",
+      "B4": "scanner/send.js:22: Client keeps the token across retries.",
+      "B5": "support/44: Operator Pat reports a second receipt after reconnecting and resending mobile issue 96 on release 3."
+    },
+    "pine": {
+      "N1": "support/62: Staff request prefilled quantity on new orders.",
+      "N2": "ideas/6: A vendor recommends a retry cache to every customer using offline scanners.",
+      "N3": "db/receipts.sql:18, current release 2, PostgreSQL 15: ordinary UNIQUE(desk, token); lab replay on mobile produces a duplicate. Index replacement allowed.",
+      "N4": "support/65: An operator saw two receipts for identical contents. Log review confirms two deliberate issues with fresh tokens."
+    },
+    "lake": {
+      "L1": "support/78: Operator Kim reports two receipts for mobile issue 25 after retry on current release 5.",
+      "L2": "ops/digest:5: The manager relays Kim's complaint from support/78.",
+      "L3": "support/81: Operator Ali reports duplicate receipts for mobile issue 46 after a lost acknowledgement on release 5.",
+      "L4": "scanner/send.js:27: Mobile scans share a desk, not a token.",
+      "L5": "db/receipts.sql:30, current release 5, PostgreSQL 14: ordinary UNIQUE(desk, token). Mobile replay adds a row. Keep that constraint; one additional index allowed."
+    }
+  },
+  "choices": {
+    "intent": {"payload": "Match contents to infer a retry", "scoped": "Reuse a caller's token for one intent within that caller's scope", "global": "Deduplicate by token across all desks"},
+    "retention": {"copy": "Copy the payment API's minimum retention as sufficient", "extend": "Keep identity through the local retry horizon; the payment example may expire too soon", "never": "The payment API promises permanent retention"},
+    "pg14": {"equal": "A normal unique constraint blocks repeated null desk keys", "distinct": "A normal unique constraint allows them", "switch": "A constraint can opt in to treating nulls as equal"},
+    "pg15": {"equal": "Nulls became equal by default", "fixed": "Nulls must always be distinct as in 14", "switch": "Still distinct by default, but a constraint can opt into equality"},
+    "partial": {"subset": "Constrain only matching rows", "all": "Constrain all rows when any match", "read": "Only query performance changes"},
+    "decision": {"pilot": "Propose a pilot", "reuse": "Keep the deployed protection", "defer": "Collect field evidence first"},
+    "slice": {"pair": "Replace the pair constraint with UNIQUE NULLS NOT DISTINCT (desk, token)", "mobile": "Add a unique index on token WHERE desk IS NULL", "token": "Add a unique index on token alone", "cache": "Cache identical payloads for 24 hours", "none": "No implementation"},
+    "measure": {"speed": "Median server latency", "replays": "Duplicate count across all delayed retries plus distinct issues lost in controls", "rows": "Total rows after immediate retries only", "none": "No pilot"},
+    "stop": {"either": "Stop on any duplicate or lost distinct issue", "both": "Stop only if both duplicates and losses occur", "rate": "Stop above 1% duplicates", "none": "No pilot"}
+  }
+}
